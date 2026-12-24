@@ -1,0 +1,183 @@
+{
+  "name": "sql-vscode",
+  "displayName": "sql-vscode",
+  "description": "truy van sql server",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.103.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:sql-table-reader.readTable"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "SQL Server Explorer",
+      "properties": {
+        "sql-table-reader.connections": {
+          "type": "array",
+          "default": [
+            {
+              "name": "Local Dev",
+              "server": "localhost",
+              "port": 1433,
+              "database": "YourDatabaseName",
+              "user": "sa",
+              "password": "YourPassword123",
+              "options": {
+                "encrypt": false,
+                "trustServerCertificate": true
+              }
+            }
+          ],
+          "description": "Danh sách các kết nối SQL Server.",
+          "items": {
+            "type": "object",
+            "required": ["name", "server", "database", "user", "password"],
+            "properties": {
+              "name": { "type": "string", "description": "Tên gợi nhớ của kết nối (VD: Dev, UAT)" },
+              "server": { "type": "string", "description": "Địa chỉ IP hoặc tên Server" },
+              "port": { "type": "number", "default": 1433, "description": "Cổng SQL Server" },
+              "database": { "type": "string", "description": "Tên Database" },
+              "user": { "type": "string", "description": "Tài khoản đăng nhập" },
+              "password": { "type": "string", "description": "Mật khẩu đăng nhập" },
+              "options": {
+                "type": "object",
+                "default": { "encrypt": false, "trustServerCertificate": true },
+                "properties": {
+                  "encrypt": { "type": "boolean", "default": false },
+                  "trustServerCertificate": { "type": "boolean", "default": true }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "sql-explorer-sidebar",
+          "title": "SQL Server Explorer",
+          "icon": "$(database)"
+        }
+      ]
+    },
+    "views": {
+      "sql-explorer-sidebar": [
+        {
+          "id": "sqlConnectionsView",
+          "name": "Databases & Tables"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "sql-table-reader.openSettings",
+        "title": "SQL Server: Cấu hình kết nối (Settings)",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "sql-table-reader.readTable",
+        "title": "SQL Server: Đọc dữ liệu Table"
+      },
+      {
+        "command": "sql-table-reader.openQueryEditor",
+        "title": "SQL Server: Mở cửa sổ truy vấn SQL",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "sql-table-reader.clearCache",
+        "title": "SQL Server: Xóa Cache & Ngắt kết nối"
+      },
+      {
+        "command": "sql-table-reader.refreshTree",
+        "title": "Làm mới danh sách",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sql-table-reader.filterTables",
+        "title": "Lọc tên bảng",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "sql-table-reader.clearFilter",
+        "title": "Xóa bộ lọc bảng",
+        "icon": "$(clear-all)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "sql-table-reader.openQueryEditor",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@0"
+        },
+        {
+          "command": "sql-table-reader.filterTables",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sql-table-reader.clearFilter",
+          "when": "view == sqlConnectionsView && sqlTablesFiltered",
+          "group": "navigation@2"
+        },
+        {
+          "command": "sql-table-reader.refreshTree",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@3"
+        },
+        {
+          "command": "sql-table-reader.openSettings",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@4"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "sql-table-reader.openQueryEditor",
+          "when": "view == sqlConnectionsView && viewItem == databaseItem",
+          "group": "inline"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run package",
+    "compile": "npm run check-types && npm run lint && node esbuild.js",
+    "watch": "npm-run-all -p watch:*",
+    "watch:esbuild": "node esbuild.js --watch",
+    "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
+    "package": "npm run check-types && npm run lint && node esbuild.js --production",
+    "compile-tests": "tsc -p . --outDir out",
+    "watch-tests": "tsc -p . -w --outDir out",
+    "pretest": "npm run compile-tests && npm run compile && npm run lint",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vscode-test"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/mssql": "^12.3.2",
+    "@types/node": "24.x",
+    "@types/vscode": "^1.103.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.0.0",
+    "esbuild": "^0.28.1",
+    "eslint": "^10.5.0",
+    "npm-run-all": "^4.1.5",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.61.1"
+  },
+  "overrides": {
+    "diff": "^8.0.4",
+    "serialize-javascript": "^7.0.6"
+  },
+  "dependencies": {
+    "mssql": "^12.8.9"
+  }
+}
