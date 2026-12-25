@@ -1,0 +1,78 @@
+﻿PROJECT STRUCTURE
+Root: F:\sql-vscode
+Generated: 2026-12-25 10:28:44
+
+|-- src/
+|   |-- commands/
+|   |   |-- queryEditor/
+|   |   |   |-- queryEditorRunner.ts
+|   |   |   |-- queryEditorSession.ts
+|   |   |   |-- queryEditorView.ts
+|   |   |   |-- queryExecution.ts
+|   |   |   |-- queryExport.ts
+|   |   |   |-- queryExportHandler.ts
+|   |   |   |-- queryMessageHandler.ts
+|   |   |   |-- queryWebview.ts
+|   |   |   |-- resultSetCrud.ts
+|   |   |   |-- resultSetMetadata.ts
+|   |   |   |-- resultSetRefresh.ts
+|   |   |   |-- resultSetSaveHandler.ts
+|   |   |   \-- types.ts
+|   |   |-- dbCommands.ts
+|   |   |-- fileCommands.ts
+|   |   |-- gridCommands.ts
+|   |   |-- gridHelpers.ts
+|   |   |-- queryEditorPanel.ts
+|   |   \-- tableGridPanel.ts
+|   |-- database/
+|   |   |-- query/
+|   |   |   |-- exportQueryService.ts
+|   |   |   |-- exportValidation.ts
+|   |   |   |-- multiResultExecution.ts
+|   |   |   |-- queryExecution.ts
+|   |   |   |-- queryHelpers.ts
+|   |   |   \-- streamEngine.ts
+|   |   |-- configService.ts
+|   |   |-- connectionPool.ts
+|   |   |-- crudService.ts
+|   |   |-- metadataService.ts
+|   |   |-- queryCache.ts
+|   |   |-- queryService.ts
+|   |   |-- resultSetSource.ts
+|   |   |-- tableDataService.ts
+|   |   \-- types.ts
+|   |-- export/
+|   |   |-- fullExportController.ts
+|   |   \-- streamExportWriter.ts
+|   |-- test/
+|   |   \-- extension.test.ts
+|   |-- dbTreeProvider.ts
+|   |-- extension.ts
+|   |-- fileTreeProvider.ts
+|   |-- gridView.ts
+|   \-- sqlService.ts
+|-- wwwroot/
+|   |-- js/
+|   |   |-- cellEditor.js
+|   |   |-- exportManager.js
+|   |   |-- rowActions.js
+|   |   |-- sqlEditor.js
+|   |   |-- sqlGenerator.js
+|   |   |-- stateAndHelpers.js
+|   |   \-- toolbarActions.js
+|   |-- grid.css
+|   \-- index.html
+|-- .gitignore
+|-- .vscodeignore
+|-- .vscode-test.mjs
+|-- CHANGELOG.md
+|-- esbuild.js
+|-- eslint.config.mjs
+|-- LICENSE.txt
+|-- package.json
+|-- PROJECT_STRUCTURE.txt
+|-- README.md
+|-- sql-vscode-0.0.1.vsix
+|-- sql-vscode-0.0.2.vsix
+|-- tsconfig.json
+\-- vsc-extension-quickstart.md

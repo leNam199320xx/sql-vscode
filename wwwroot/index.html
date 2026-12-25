@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Chính sách bảo mật chuẩn của VS Code Webview -->
+    <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; style-src {{cspSource}} 'unsafe-inline'; script-src {{cspSource}} 'unsafe-inline';">
+    <link rel="stylesheet" href="{{cssUri}}">
+</head>
+
+<body>
+    <!-- Vùng hiển thị thông báo Toast -->
+    <div id="toastContainer" class="toast-container"></div>
+
+    <!-- Thanh công cụ trên cùng -->
+    <div class="toolbar">
+        <div class="left-group">
+            <span class="title">{{title}} ({{rowCount}} dòng)</span>
+            {{badgeHtml}}
+            {{modeBadgeHtml}}
+        </div>
+        <div class="right-group">
+            {{crudButtonsHtml}}
+            <button onclick="exportData('csv')" title="Xuất dữ liệu ra tệp CSV">📥 CSV</button>
+            <button onclick="exportData('json')" title="Xuất dữ liệu ra tệp JSON">📥 JSON</button>
+            <!-- Export toàn bộ dữ liệu SQL Server -->
+            {{fullExportButtonsHtml}}
+            <input type="text" id="searchInput" class="search-box" placeholder="Lọc nhanh dữ liệu..."
+                onkeyup="filterTable()" />
+        </div>
+    </div>
+
+    <!-- Khung nhập lệnh SQL có tô màu từ khóa, co dãn chiều cao & Autocomplete -->
+    <div class="sql-editor-box">
+        <div class="sql-editor-header">
+            <span>📝 <b>SQL Command</b> (Nhấn <b>Ctrl + Enter</b> để thực thi, <b>Ctrl + Space</b> để gợi ý)</span>
+            <button class="btn-create" style="padding: 3px 10px;" onclick="runSqlCommand()">▶ Chạy SQL</button>
+        </div>
+        <div id="sqlEditorWrapper" class="sql-highlight-wrapper">
+            <div id="sqlBackdrop" class="sql-backdrop" aria-hidden="true"></div>
+            <textarea id="sqlCommandInput" class="sql-textarea" spellcheck="false"
+                placeholder="Nhập câu lệnh SQL (VD: SELECT TOP 100 * FROM dbo.Users WHERE Status = 1)...">{{currentQuery}}</textarea>
+        </div>
+        <div id="sqlResizer" class="sql-resizer" title="Kéo lên/xuống để thay đổi chiều cao khung SQL"></div>
+        <div id="sqlAutocompleteBox" class="autocomplete-list"></div>
+    </div>
+
+    {{hintHtml}}
+
+    <!-- Thanh sinh câu lệnh SQL cho dòng / nhóm dòng đang tích chọn -->
+   {{sqlGenBarHtml}}
+
+    <!-- Vùng lưới dữ liệu -->
+    <div class="table-container">
+        {{tableBodyContent}}
+    </div>
+    
+    <!-- Thanh điều hướng phân trang (tự động hiện khi SELECT không có TOP) -->
+    <div id="paginationBar" class="pagination-bar" style="display: none;">
+        <span id="pageInfoText"></span>
+        <div class="page-controls">
+            <button id="btnFirstPage" onclick="changeQueryPage(1)">⏮ Đầu</button>
+            <button id="btnPrevPage" onclick="changeQueryPage(currentPage - 1)">◀ Trước</button>
+            <span id="pageNumberLabel" style="font-weight: bold; padding: 0 8px;"></span>
+            <button id="btnNextPage" onclick="changeQueryPage(currentPage + 1)">Sau ▶</button>
+            <button id="btnLastPage" onclick="changeQueryPage(totalPages)">Cuối ⏭</button>
+        </div>
+    </div>
+    <!-- Dữ liệu khởi tạo từ Extension (src/gridView.ts) -->
+    <script id="initial-state" type="application/json">{{initialStateJson}}</script>
+    <!-- Nạp từng file JS thật theo đúng thứ tự phụ thuộc -->
+     
+    <script src="{{stateJsUri}}"></script>
+    <script src="{{sqlLexerJsUri}}"></script>
+    <script src="{{sqlTableResolverJsUri}}"></script>
+    <script src="{{sqlHighlighterJsUri}}"></script>6
+    <script src="{{sqlAutocompleteJsUri}}"></script> 
+    <script src="{{rowActionsJsUri}}"></script>
+    <script src="{{cellEditorJsUri}}"></script>
+    <script src="{{exportManagerJsUri}}"></script>
+    <script src="{{toolbarActionsJsUri}}"></script>
+    <script src="{{sqlFormatterJsUri}}"></script>
+    <script src="{{sqlEditorActionsJsUri}}"></script>
+    <script src="{{sqlEditorUIJsUri}}"></script>
+    <script src="{{sqlPaginationJsUri}}"></script>
+    <script src="{{sqlEditorEntryJsUri}}"></script>
+    <script src="{{sqlGeneratorJsUri}}"></script>
+</body>
+
+</html>

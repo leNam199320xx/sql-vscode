@@ -1,0 +1,66 @@
+
+import * as sql from 'mssql';
+
+import type {
+    NamedSqlConfig
+} from './types';
+
+/**
+ * Connection Pool registry.
+ *
+ * Mỗi database connection có một Pool riêng.
+ */
+const connectionPools = new Map<string, sql.ConnectionPool>();
+
+/**
+ * Tạo khóa định danh kết nối.
+ */
+export function getConnectionKey(
+    cfg: NamedSqlConfig
+): string {
+    return `${cfg.server}:${cfg.port || 1433}:${cfg.database}:${cfg.user}`;
+}
+
+/**
+ * Lấy trạng thái kết nối hiện tại.
+ */
+export function isPoolConnected(
+    cfg: NamedSqlConfig
+): boolean {
+    return connectionPools.get(getConnectionKey(cfg))?.connected === true;
+}
+
+/**
+ * Lấy Pool đang hoạt động hoặc tạo kết nối mới.
+ */
+export async function getOrCreatePool(
+    cfg: NamedSqlConfig
+): Promise<sql.ConnectionPool> {
+    const key = getConnectionKey(cfg);
+    const existingPool = connectionPools.get(key);
+
+    if (existingPool && existingPool.connected) {
+        return existingPool;
+    }
+
+    const { name, ...sqlConfig } = cfg;
+
+    const newPool = new sql.ConnectionPool(sqlConfig);
+
+    await newPool.connect();
+
+    connectionPools.set(key, newPool);
+
+    return newPool;
+}
+
+/**
+ * Đóng tất cả Connection Pool.
+ */
+export async function closeAllPools(): Promise<void> {
+    for (const pool of connectionPools.values()) {
+        await pool.close();
+    }
+
+    connectionPools.clear();
+}

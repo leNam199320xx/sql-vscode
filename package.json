@@ -2,7 +2,11 @@
   "name": "sql-vscode",
   "displayName": "sql-vscode",
   "description": "truy van sql server",
-  "version": "0.0.1",
+  "version": "0.0.2",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com"
+  },
   "engines": {
     "vscode": "^1.103.0"
   },
@@ -36,20 +40,54 @@
           "description": "Danh sách các kết nối SQL Server.",
           "items": {
             "type": "object",
-            "required": ["name", "server", "database", "user", "password"],
+            "required": [
+              "name",
+              "server",
+              "database",
+              "user",
+              "password"
+            ],
             "properties": {
-              "name": { "type": "string", "description": "Tên gợi nhớ của kết nối (VD: Dev, UAT)" },
-              "server": { "type": "string", "description": "Địa chỉ IP hoặc tên Server" },
-              "port": { "type": "number", "default": 1433, "description": "Cổng SQL Server" },
-              "database": { "type": "string", "description": "Tên Database" },
-              "user": { "type": "string", "description": "Tài khoản đăng nhập" },
-              "password": { "type": "string", "description": "Mật khẩu đăng nhập" },
+              "name": {
+                "type": "string",
+                "description": "Tên gợi nhớ của kết nối (VD: Dev, UAT)"
+              },
+              "server": {
+                "type": "string",
+                "description": "Địa chỉ IP hoặc tên Server"
+              },
+              "port": {
+                "type": "number",
+                "default": 1433,
+                "description": "Cổng SQL Server"
+              },
+              "database": {
+                "type": "string",
+                "description": "Tên Database"
+              },
+              "user": {
+                "type": "string",
+                "description": "Tài khoản đăng nhập"
+              },
+              "password": {
+                "type": "string",
+                "description": "Mật khẩu đăng nhập"
+              },
               "options": {
                 "type": "object",
-                "default": { "encrypt": false, "trustServerCertificate": true },
+                "default": {
+                  "encrypt": false,
+                  "trustServerCertificate": true
+                },
                 "properties": {
-                  "encrypt": { "type": "boolean", "default": false },
-                  "trustServerCertificate": { "type": "boolean", "default": true }
+                  "encrypt": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "trustServerCertificate": {
+                    "type": "boolean",
+                    "default": true
+                  }
                 }
               }
             }
@@ -70,7 +108,13 @@
       "sql-explorer-sidebar": [
         {
           "id": "sqlConnectionsView",
-          "name": "Databases & Tables"
+          "name": "Databases & Tables",
+          "icon": "$(database)"
+        },
+        {
+          "id": "sqlFilesView",
+          "name": "SQL Scripts & Files",
+          "icon": "$(folder)"
         }
       ]
     },
@@ -107,9 +151,46 @@
         "command": "sql-table-reader.clearFilter",
         "title": "Xóa bộ lọc bảng",
         "icon": "$(clear-all)"
+      },
+      {
+        "command": "sql-table-reader.createSqlFile",
+        "title": "Tạo File mới (.sql)",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "sql-table-reader.createSqlFolder",
+        "title": "Tạo Thư mục mới",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "sql-table-reader.renameFileItem",
+        "title": "Đổi tên",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "sql-table-reader.deleteFileItem",
+        "title": "Xóa",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "sql-table-reader.refreshFiles",
+        "title": "Làm mới thư mục",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sql-table-reader.runSqlFileNow",
+        "title": "SQL Server: Run Now (Chọn kết nối & Schema)",
+        "icon": "$(play)"
       }
     ],
     "menus": {
+      "editor/title": [
+        {
+          "command": "sql-table-reader.runSqlFileNow",
+          "when": "resourceExtname == .sql",
+          "group": "navigation@1"
+        }
+      ],
       "view/title": [
         {
           "command": "sql-table-reader.openQueryEditor",
@@ -135,6 +216,21 @@
           "command": "sql-table-reader.openSettings",
           "when": "view == sqlConnectionsView",
           "group": "navigation@4"
+        },
+        {
+          "command": "sql-table-reader.createSqlFile",
+          "when": "view == sqlFilesView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sql-table-reader.createSqlFolder",
+          "when": "view == sqlFilesView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "sql-table-reader.refreshFiles",
+          "when": "view == sqlFilesView",
+          "group": "navigation@3"
         }
       ],
       "view/item/context": [
@@ -142,6 +238,31 @@
           "command": "sql-table-reader.openQueryEditor",
           "when": "view == sqlConnectionsView && viewItem == databaseItem",
           "group": "inline"
+        },
+        {
+          "command": "sql-table-reader.createSqlFile",
+          "when": "view == sqlFilesView && viewItem == folderItem",
+          "group": "inline@1"
+        },
+        {
+          "command": "sql-table-reader.createSqlFolder",
+          "when": "view == sqlFilesView && viewItem == folderItem",
+          "group": "inline@2"
+        },
+        {
+          "command": "sql-table-reader.renameFileItem",
+          "when": "view == sqlFilesView && (viewItem == fileItem || viewItem == folderItem)",
+          "group": "inline@3"
+        },
+        {
+          "command": "sql-table-reader.deleteFileItem",
+          "when": "view == sqlFilesView && (viewItem == fileItem || viewItem == folderItem)",
+          "group": "inline@4"
+        },
+        {
+          "command": "sql-table-reader.runSqlFileNow",
+          "when": "view == sqlFilesView && viewItem == fileItem",
+          "group": "inline@0"
         }
       ]
     }
@@ -167,6 +288,7 @@
     "@types/vscode": "^1.103.0",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.0.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.1",
     "eslint": "^10.5.0",
     "npm-run-all": "^4.1.5",
@@ -178,6 +300,7 @@
     "serialize-javascript": "^7.0.6"
   },
   "dependencies": {
-    "mssql": "^12.8.9"
+    "mssql": "^12.8.9",
+    "xlsx": "^0.18.5"
   }
 }
