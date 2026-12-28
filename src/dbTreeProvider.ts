@@ -5,14 +5,23 @@ import {
     fetchTableList,
     loadConfigsFromFile
 } from './sqlService';
+import {
+    GroupMember,
+    getGroups,
+    onDidChangeTableGroups
+} from './database/tableGroups';
 
 export class DbTreeItem extends vscode.TreeItem {
+    /** Tên nhóm khi item là nhóm hoặc thành viên của nhóm. */
+    public groupName?: string;
+
     constructor(
         public readonly label: string,
         public readonly collapsibleState: vscode.TreeItemCollapsibleState,
-        public readonly itemType: 'database' | 'table' | 'message',
+        public readonly itemType: 'database' | 'table' | 'message' | 'group',
         public readonly dbConfig?: NamedSqlConfig,
-        public readonly tableName?: string
+        public readonly tableName?: string,
+        public readonly members?: GroupMember[]
     ) {
         super(label, collapsibleState);
 
@@ -28,6 +37,10 @@ export class DbTreeItem extends vscode.TreeItem {
                 title: 'Mở bảng dữ liệu',
                 arguments: [this.dbConfig, this.tableName]
             };
+        } else if (itemType === 'group') {
+            this.iconPath = new vscode.ThemeIcon('folder');
+            this.contextValue = 'groupItem';
+            this.description = `${members?.length ?? 0} bảng`;
         } else {
             this.iconPath = new vscode.ThemeIcon('info');
         }
@@ -41,7 +54,9 @@ export class SqlTreeDataProvider implements vscode.TreeDataProvider<DbTreeItem> 
     private static readonly CACHE_PREFIX = 'sqlTableListCache::';
     private filterText: string = '';
 
-    constructor(private context: vscode.ExtensionContext) {}
+    constructor(private context: vscode.ExtensionContext) {
+        onDidChangeTableGroups.event(() => this._onDidChangeTreeData.fire());
+    }
 
     /**
      * Thiết lập từ khóa lọc và cập nhật giao diện Sidebar
@@ -71,12 +86,84 @@ export class SqlTreeDataProvider implements vscode.TreeDataProvider<DbTreeItem> 
         return element;
     }
 
+    private tableMatchesFilter(tableName: string): boolean {
+        return !this.filterText || tableName.toLowerCase().includes(this.filterText);
+    }
+
+    /**
+     * Các nhóm nghiệp vụ, hiển thị ở đầu sidebar.
+     * Khi đang lọc, nhóm không có thành viên khớp sẽ bị ẩn.
+     */
+    private buildGroupRootItems(): DbTreeItem[] {
+        const items: DbTreeItem[] = [];
+
+        for (const [name, members] of Object.entries(getGroups())) {
+            const matching = members.filter(member => this.tableMatchesFilter(member.table));
+
+            if (this.filterText && matching.length === 0) {
+                continue;
+            }
+
+            const item = new DbTreeItem(
+                name,
+                vscode.TreeItemCollapsibleState.Expanded,
+                'group',
+                undefined,
+                undefined,
+                matching
+            );
+            item.groupName = name;
+            items.push(item);
+        }
+
+        return items;
+    }
+
+    /**
+     * Thành viên của một nhóm. Thành viên có kết nối đã cấu hình thì mở được,
+     * còn lại chỉ hiển thị để người dùng biết.
+     */
+    private buildMemberItems(group: DbTreeItem): DbTreeItem[] {
+        const configs = loadConfigsFromFile();
+
+        return (group.members ?? []).map(member => {
+            const cfg = configs.find(c => getConnectionKey(c) === member.connectionKey);
+
+            if (!cfg) {
+                const missing = new DbTreeItem(
+                    member.table,
+                    vscode.TreeItemCollapsibleState.None,
+                    'message'
+                );
+                missing.description = `${member.connectionName} (chưa có cấu hình)`;
+                missing.contextValue = 'groupMemberItem';
+                missing.groupName = group.groupName;
+                return missing;
+            }
+
+            const item = new DbTreeItem(
+                member.table,
+                vscode.TreeItemCollapsibleState.None,
+                'table',
+                cfg,
+                member.table
+            );
+            item.description = member.connectionName;
+            item.contextValue = 'groupMemberItem';
+            item.groupName = group.groupName;
+            return item;
+        });
+    }
+
     async getChildren(element?: DbTreeItem): Promise<DbTreeItem[]> {
-        // Cấp 1: Danh sách Database
+        // Cấp 1: Nhóm nghiệp vụ, rồi đến danh sách Database
         if (!element) {
             const configs = loadConfigsFromFile();
+            const groupItems = this.buildGroupRootItems();
+
             if (configs.length === 0) {
                 return [
+                    ...groupItems,
                     new DbTreeItem(
                         'Chưa có dbconfig.json (Chạy lệnh Read Table để tạo mẫu)',
                         vscode.TreeItemCollapsibleState.None,
@@ -85,7 +172,7 @@ export class SqlTreeDataProvider implements vscode.TreeDataProvider<DbTreeItem> 
                 ];
             }
 
-            const items: DbTreeItem[] = [];
+            const items: DbTreeItem[] = [...groupItems];
 
             // Nếu đang lọc, hiển thị thêm 1 dòng thông báo từ khóa ở trên cùng
             if (this.filterText) {
@@ -95,7 +182,7 @@ export class SqlTreeDataProvider implements vscode.TreeDataProvider<DbTreeItem> 
                     'message'
                 );
                 filterBanner.iconPath = new vscode.ThemeIcon('filter-filled');
-                items.push(filterBanner);
+                items.unshift(filterBanner);
             }
 
             for (const cfg of configs) {
@@ -118,6 +205,11 @@ export class SqlTreeDataProvider implements vscode.TreeDataProvider<DbTreeItem> 
             }
 
             return items;
+        }
+
+        // Cấp 2: Thành viên của một nhóm
+        if (element.itemType === 'group') {
+            return this.buildMemberItems(element);
         }
 
         // Cấp 2: Danh sách Table của Database (có áp dụng bộ lọc)

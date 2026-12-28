@@ -1,4 +1,6 @@
 
+import type * as sql from 'mssql';
+
 import type {
     NamedSqlConfig,
     PaginatedQueryResult
@@ -8,12 +10,71 @@ import { getOrCreatePool } from '../connectionPool';
 
 import {
     normalizeQuery,
-    getRecordsetColumns
+    getRecordsetColumns,
+    splitGoBatches,
+    QueryControl,
+    SqlBatch
 } from './queryHelpers';
+
+/**
+ * Tạo request và báo cho `control` biết để có thể hủy.
+ */
+function createRequest(
+    pool: sql.ConnectionPool,
+    control?: QueryControl
+): sql.Request {
+    const request = pool.request();
+    control?.onRequest?.(request);
+    return request;
+}
+
+/**
+ * Chạy lần lượt các batch tách bởi GO. Kết quả là recordset của batch cuối
+ * và tổng số dòng bị ảnh hưởng.
+ */
+async function executeGoBatches(
+    pool: sql.ConnectionPool,
+    batches: SqlBatch[],
+    control?: QueryControl
+): Promise<PaginatedQueryResult> {
+    let lastRecordset: any[] = [];
+    let rowsAffected = 0;
+
+    for (const batch of batches) {
+        const query = normalizeQuery(batch.sql);
+
+        for (let run = 0; run < batch.repeat; run++) {
+            const result = await createRequest(pool, control).query(query);
+
+            const recordsets = Array.isArray(result.recordsets)
+                ? result.recordsets
+                : [];
+
+            if (recordsets.length > 0) {
+                lastRecordset = recordsets[recordsets.length - 1];
+            }
+
+            rowsAffected += Array.isArray(result.rowsAffected)
+                ? result.rowsAffected.reduce((sum, value) => sum + value, 0)
+                : 0;
+        }
+    }
+
+    return {
+        rows: lastRecordset,
+        columns: getRecordsetColumns(lastRecordset),
+        rowsAffected,
+        isPaginated: false,
+        page: 1,
+        pageSize: lastRecordset.length,
+        totalRows: lastRecordset.length
+    };
+}
 
 /**
  * Thực thi Custom SQL với cơ chế phân trang.
  *
+ * - SQL có dòng GO: chạy từng batch theo thứ tự.
  * - SELECT không có TOP/OFFSET: tự động phân trang.
  * - SELECT có TOP/OFFSET: thực thi trực tiếp.
  * - INSERT/UPDATE/DELETE: thực thi trực tiếp.
@@ -23,9 +84,20 @@ export async function executeCustomSql(
     cfg: NamedSqlConfig,
     rawQuery: string,
     page: number = 1,
-    pageSize: number = 100
+    pageSize: number = 100,
+    control?: QueryControl
 ): Promise<PaginatedQueryResult> {
     const pool = await getOrCreatePool(cfg);
+
+    const batches = splitGoBatches(rawQuery);
+
+    if (batches.length === 0) {
+        throw new Error('Câu SQL không được để trống.');
+    }
+
+    if (batches.length > 1 || batches[0].repeat > 1) {
+        return executeGoBatches(pool, batches, control);
+    }
 
     const cleanedQuery = normalizeQuery(rawQuery);
 
@@ -83,7 +155,7 @@ export async function executeCustomSql(
             FROM (${baseQuery}) AS _CountSub
         `;
 
-        const countRes = await pool.request().query(countSql);
+        const countRes = await createRequest(pool, control).query(countSql);
 
         const totalRows: number =
             countRes.recordset[0]?.TotalCount || 0;
@@ -97,7 +169,7 @@ export async function executeCustomSql(
             FETCH NEXT ${safePageSize} ROWS ONLY
         `;
 
-        const dataRes = await pool.request().query(pagedSql);
+        const dataRes = await createRequest(pool, control).query(pagedSql);
 
         const rows = dataRes.recordset || [];
 
@@ -113,7 +185,7 @@ export async function executeCustomSql(
     }
 
     // Trường hợp TOP, OFFSET hoặc các câu lệnh khác.
-    const result = await pool.request().query(cleanedQuery);
+    const result = await createRequest(pool, control).query(cleanedQuery);
 
     const recordsets = Array.isArray(result.recordsets)
         ? result.recordsets

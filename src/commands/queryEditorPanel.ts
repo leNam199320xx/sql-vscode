@@ -58,6 +58,7 @@ import {
 import {
     QueryMessageHandler
 } from './queryEditor/queryMessageHandler';
+import { getCreateTableScript } from '../database/createTableScript';
 
 
 export async function openCustomQueryEditor(
@@ -223,6 +224,9 @@ SELECT TOP 100 * FROM INFORMATION_SCHEMA.TABLES`;
         runner,
         saveHandler,
         exportHandler,
+
+        createTableScript: (schema: string, table: string) =>
+            getCreateTableScript(selectedConfig, schema, table),
 
         getTableSchemas: async (
             tableNames: string[]

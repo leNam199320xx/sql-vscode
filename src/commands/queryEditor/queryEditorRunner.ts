@@ -14,7 +14,8 @@ import {
 } from './queryEditorSession';
 
 import {
-    QueryExecution
+    QueryExecution,
+    QUERY_CANCELLED_MESSAGE
 } from './queryExecution';
 
 import {
@@ -165,6 +166,11 @@ export class QueryEditorRunner {
                 ? error.message
                 : String(error);
 
+            if (errorMessage === QUERY_CANCELLED_MESSAGE) {
+                postWebviewToast(this.panel, 'info', errorMessage);
+                return false;
+            }
+
             this.view.renderEmpty(queryText);
 
             postWebviewToast(
@@ -175,6 +181,10 @@ export class QueryEditorRunner {
 
             return false;
         }
+    }
+
+    cancel(): boolean {
+        return this.execution.cancel();
     }
 
     getGeneration(): number {

@@ -7,6 +7,59 @@
  */
 
 /**
+ * Một batch SQL Server được tách bởi dòng `GO` (hoặc `GO n`).
+ * `repeat` là số lần chạy batch, lấy từ `GO n`.
+ */
+export interface SqlBatch {
+    sql: string;
+    repeat: number;
+}
+
+/**
+ * Điều khiển truy vấn đang chạy. `onRequest` được gọi với mỗi request
+ * SQL để bên ngoài có thể gọi `cancel()` khi người dùng bấm Hủy.
+ */
+export interface QueryControl {
+    onRequest?: (request: { cancel(): void }) => void;
+}
+
+const GO_LINE_PATTERN = /^\s*GO(?:\s+(\d+))?\s*$/i;
+
+/**
+ * Tách SQL thành các batch theo dòng `GO`.
+ *
+ * Chỉ nhận dạng `GO` đứng riêng trên một dòng. Batch rỗng bị bỏ qua.
+ * Không kiểm tra `GO` nằm trong chuỗi hoặc comment nhiều dòng.
+ */
+export function splitGoBatches(rawQuery: string): SqlBatch[] {
+    const batches: SqlBatch[] = [];
+    let current: string[] = [];
+
+    const flush = (repeat: number) => {
+        const sql = current.join('\n').trim();
+        if (sql.length > 0) {
+            batches.push({ sql, repeat });
+        }
+        current = [];
+    };
+
+    for (const line of rawQuery.split(/\r?\n/)) {
+        const match = GO_LINE_PATTERN.exec(line);
+
+        if (match) {
+            const repeat = match[1] ? Math.max(1, Number(match[1])) : 1;
+            flush(repeat);
+        } else {
+            current.push(line);
+        }
+    }
+
+    flush(1);
+
+    return batches;
+}
+
+/**
  * Chuẩn hóa câu SQL hiện tại.
  *
  * Giữ nguyên cách xử lý GO của phiên bản cũ.

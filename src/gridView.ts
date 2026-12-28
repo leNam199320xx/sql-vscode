@@ -165,6 +165,21 @@ export function getWebviewContent(
             📦 Full Table JSON
         </button>
       `;
+    const followButtonsHtml = fullExportMode === 'table' && tableName
+        ? `
+        <button
+            onclick="followCurrentTable()"
+            title="Theo dõi bảng này. Có dữ liệu mới sẽ có thông báo.">
+            🔔 Theo dõi
+        </button>
+
+        <button
+            onclick="unfollowCurrentTable()"
+            title="Bỏ theo dõi bảng này">
+            🔕 Bỏ theo dõi
+        </button>
+      `
+        : '';
     const sqlGenBarHtml = isMultiResult
         ? ''
         : `
@@ -174,6 +189,7 @@ export function getWebviewContent(
             <button onclick="generateBatchSql('INSERT')">INSERT</button>
             <button onclick="generateBatchSql('UPDATE')">UPDATE</button>
             <button onclick="generateBatchSql('DELETE')">DELETE</button>
+            <button onclick="generateCreateTableSql()" title="Sinh lệnh CREATE TABLE của bảng hiện tại">CREATE TABLE</button>
             <span style="opacity: 0.7; font-size: 11px;">
                 (Tự động đưa lên ô SQL Editor &amp; Copy vào Clipboard)
             </span>
@@ -214,6 +230,9 @@ export function getWebviewContent(
         '{{sqlPaginationJsUri}}': getWebviewUri(
             'js', 'sqlEditor', 'sqlPagination.js'
         ),
+        '{{sqlFormatterLibJsUri}}': getWebviewUri(
+            'js', 'vendor', 'sql-formatter.min.js'
+        ),
         '{{sqlFormatterJsUri}}': getWebviewUri(
             'js', 'sqlEditor', 'sqlFormatter.js'
         ),
@@ -223,6 +242,7 @@ export function getWebviewContent(
         '{{modeBadgeHtml}}': modeBadgeHtml,
         '{{crudButtonsHtml}}': crudButtonsHtml,
         '{{fullExportButtonsHtml}}': fullExportButtonsHtml,
+        '{{followButtonsHtml}}': followButtonsHtml,
         '{{sqlGenBarHtml}}': sqlGenBarHtml,
         '{{hintHtml}}': hintHtml,
         '{{currentQuery}}': escapeTextarea(currentQuery),

@@ -9,6 +9,7 @@ import {
     getCachedTableData,
     setCachedTableData
 } from './queryCache';
+import { quoteTableName } from './sqlIdentifiers';
 
 /**
  * Đọc dữ liệu của một Table có hỗ trợ Cache.
@@ -49,10 +50,7 @@ export async function fetchTableData(
     const pool = await getOrCreatePool(cfg);
 
     // 3. Chuẩn hóa tên bảng.
-    const safeTableName = tableName
-        .split('.')
-        .map(part => `[${part.replace(/[\[\]]/g, '')}]`)
-        .join('.');
+    const safeTableName = quoteTableName(tableName);
 
     // 4. Truy vấn dữ liệu.
     const result = await pool.request().query(

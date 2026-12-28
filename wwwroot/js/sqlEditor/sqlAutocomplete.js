@@ -29,6 +29,15 @@ let sqlAutocompleteItems = [];
 let sqlAutocompleteIndex = -1;
 let sqlAutocompleteVisible = false;
 
+// Nhãn ngắn hiển thị trước mỗi gợi ý, kèm màu theo loại trong grid.css.
+const SQL_AUTOCOMPLETE_KIND_BADGE = {
+    table: 'TBL',
+    system: 'SYS',
+    schema: 'SCH',
+    column: 'COL',
+    keyword: 'KEY'
+};
+
 // Metadata cache: normalized table name -> ColumnSchema[]
 const sqlTableMetadataCache = new Map();
 
@@ -115,6 +124,39 @@ function getSqlCurrentWord(text, cursor) {
         ) {
             end++;
         }
+    }
+
+    return {
+        word: text.slice(start, cursor),
+        start,
+        end
+    };
+}
+
+/**
+ * Lấy identifier đủ dạng schema.table đang gõ, gồm cả dấu chấm và ngoặc vuông.
+ */
+function getSqlQualifiedWord(text, cursor) {
+    let start = cursor;
+    let end = cursor;
+
+    while (
+        start > 0 &&
+        (
+            isSqlIdentifierChar(text[start - 1]) ||
+            text[start - 1] === '.' ||
+            text[start - 1] === '[' ||
+            text[start - 1] === ']'
+        )
+    ) {
+        start--;
+    }
+
+    while (
+        end < text.length &&
+        isSqlIdentifierChar(text[end])
+    ) {
+        end++;
     }
 
     return {
@@ -1023,13 +1065,27 @@ function filterSqlAutocompleteItems(items, prefix) {
         return items;
     }
 
-    return items.filter(item => {
-        const normalizedItem = String(item)
-            .replace(/^\[/, '')
-            .toLowerCase();
+    // Xếp hạng: khớp đầu chuỗi trước, sau đó khớp một phần ở bất kỳ vị trí nào.
+    const rank = item => {
+        const label = String(item.label).replace(/[\[\]]/g, '').toLowerCase();
+        const name = label.includes('.') ? label.slice(label.lastIndexOf('.') + 1) : label;
 
-        return normalizedItem.startsWith(normalizedPrefix);
-    });
+        if (label.startsWith(normalizedPrefix) || name.startsWith(normalizedPrefix)) {
+            return 0;
+        }
+
+        if (label.includes(normalizedPrefix) || name.includes(normalizedPrefix)) {
+            return 1;
+        }
+
+        return -1;
+    };
+
+    return items
+        .map(item => ({ item, rank: rank(item) }))
+        .filter(entry => entry.rank >= 0)
+        .sort((a, b) => a.rank - b.rank)
+        .map(entry => entry.item);
 }
 
 
@@ -1072,10 +1128,69 @@ function getSqlAutocompleteSuggestions(context, prefix) {
             return [];
     }
 
-    return filterSqlAutocompleteItems(
-        items,
-        prefix
-    ).slice(0, 50);
+    const suggestions = items.map(item => toSqlSuggestion(item, context.type));
+
+    // Khi chưa gõ schema, gợi ý thêm tên schema (ví dụ dbo, sys).
+    if (context.type === 'table' && !String(prefix).includes('.')) {
+        const schemas = new Set();
+
+        suggestions.forEach(item => {
+            const label = String(item.label);
+
+            if (label.includes('.')) {
+                schemas.add(label.slice(0, label.indexOf('.')).replace(/[\[\]]/g, ''));
+            }
+        });
+
+        schemas.forEach(schema => {
+            const isSystem = ['sys', 'information_schema'].includes(schema.toLowerCase());
+
+            suggestions.push({
+                label: schema,
+                insert: schema + '.',
+                kind: isSystem ? 'system' : 'schema',
+                replaceQualified: true
+            });
+        });
+    }
+
+    return filterSqlAutocompleteItems(suggestions, prefix).slice(0, 50);
+}
+
+/**
+ * Chuyển một giá trị gợi ý thô thành object có nhãn loại.
+ *
+ * - table: tên bảng dạng schema.table, schema sys/INFORMATION_SCHEMA là system.
+ * - column: tên cột, thay thế từ đang gõ sau dấu chấm.
+ * - keyword: từ khóa SQL.
+ */
+function toSqlSuggestion(item, type) {
+    if (item && typeof item === 'object' && item.label) {
+        return item;
+    }
+
+    const label = String(item);
+
+    if (type === 'table') {
+        const schema = label.includes('.')
+            ? label.slice(0, label.indexOf('.')).replace(/[\[\]]/g, '')
+            : '';
+        const isSystem = ['sys', 'information_schema'].includes(schema.toLowerCase());
+
+        return {
+            label,
+            insert: label,
+            kind: isSystem ? 'system' : 'table',
+            replaceQualified: true
+        };
+    }
+
+    return {
+        label,
+        insert: label,
+        kind: type === 'column' ? 'column' : 'keyword',
+        replaceQualified: false
+    };
 }
 
 
@@ -1113,7 +1228,16 @@ function renderSqlAutocomplete(items) {
             element.classList.add('active');
         }
 
-        element.textContent = item;
+        const badge = document.createElement('span');
+        badge.className = 'ac-kind ac-kind-' + (item.kind || 'keyword');
+        badge.textContent = SQL_AUTOCOMPLETE_KIND_BADGE[item.kind] || '';
+
+        const label = document.createElement('span');
+        label.className = 'ac-label';
+        label.textContent = item.label;
+
+        element.appendChild(badge);
+        element.appendChild(label);
 
         element.addEventListener('mousedown', event => {
             event.preventDefault();
@@ -1227,12 +1351,16 @@ function applyAutocomplete(index) {
     const cursor = editor.selectionStart;
     const text = editor.value;
 
-    const current = getSqlCurrentWord(text, cursor);
+    // Bảng và schema thay cả tiền tố đã gõ (ví dụ "dbo.Us" -> "dbo.Users").
+    // Cột chỉ thay phần sau dấu chấm để giữ alias/bảng phía trước.
+    const range = selectedItem.replaceQualified
+        ? getSqlQualifiedWord(text, cursor)
+        : getSqlCurrentWord(text, cursor);
 
-    const before = text.slice(0, current.start);
-    const after = text.slice(current.end);
+    const before = text.slice(0, range.start);
+    const after = text.slice(range.end);
 
-    const replacement = String(selectedItem);
+    const replacement = String(selectedItem.insert);
 
     editor.value =
         before +
@@ -1311,8 +1439,9 @@ function triggerAutocomplete(force = false) {
     const prefix = force && context.type === 'keyword'
         ? (context.prefix || '')
         : (
-            context.type === 'column' &&
-            context.qualifier
+            // Bảng dùng toàn bộ tiền tố (ví dụ "dbo.Us"), không chỉ phần sau dấu chấm.
+            context.type === 'table' ||
+            (context.type === 'column' && context.qualifier)
                 ? context.prefix
                 : current.word || context.prefix || ''
         );

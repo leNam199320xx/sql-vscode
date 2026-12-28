@@ -13,6 +13,9 @@ import {
     executeCustomSql
 } from '../sqlService';
 import { getCachedOrLiveTables, postWebviewToast, handleExportMessage, extractSingleTableName } from './gridHelpers';
+import { addQueryHistory } from '../database/queryHistory';
+import { getCreateTableScript } from '../database/createTableScript';
+import { followTarget, parseTableName, unfollowTarget } from './followActions';
 
 export async function openTableGrid(
     context: vscode.ExtensionContext,
@@ -22,6 +25,7 @@ export async function openTableGrid(
     const dbLabel = selectedConfig.name || selectedConfig.database || 'SQL Server';
     const defaultQuery = `SELECT TOP 200 * FROM ${tableName}`;
     let lastExecutedQuery: string | undefined;
+    let activeGridRequest: { cancel(): void } | undefined;
     await vscode.window.withProgress(
         {
             location: vscode.ProgressLocation.Notification,
@@ -117,7 +121,11 @@ export async function openTableGrid(
                                 const targetTable = detectedTable || tableName;
 
                                 const [queryResult, detectedPks, detectedSchemas] = await Promise.all([
-                                    executeCustomSql(selectedConfig, queryText, message.page || 1),
+                                    executeCustomSql(selectedConfig, queryText, message.page || 1, 100, {
+                                        onRequest: request => {
+                                            activeGridRequest = request;
+                                        }
+                                    }),
                                     detectedTable
                                         ? fetchPrimaryKeys(selectedConfig, detectedTable)
                                         : Promise.resolve(primaryKeys),
@@ -128,6 +136,14 @@ export async function openTableGrid(
 
                                 // Chỉ cập nhật khi truy vấn thực thi thành công.
                                 lastExecutedQuery = queryText;
+                                void addQueryHistory({
+                                    sql: queryText,
+                                    connection: selectedConfig.name || selectedConfig.server,
+                                    database: selectedConfig.database,
+                                    timestamp: Date.now(),
+                                    status: 'success',
+                                    rowCount: queryResult.rows.length
+                                });
 
                                 const displayRows = queryResult.rows.length > 0
                                     ? queryResult.rows
@@ -158,8 +174,48 @@ export async function openTableGrid(
                                 postWebviewToast(panel, 'success', msg);
 
                             } catch (err: any) {
-                                postWebviewToast(panel, 'error', `Lỗi SQL: ${err.message}`);
+                                const cancelled = err?.code === 'ECANCEL' || err?.message === 'Canceled.';
+                                void addQueryHistory({
+                                    sql: typeof message.query === 'string' ? message.query : '',
+                                    connection: selectedConfig.name || selectedConfig.server,
+                                    database: selectedConfig.database,
+                                    timestamp: Date.now(),
+                                    status: cancelled ? 'cancelled' : 'error',
+                                    error: cancelled ? undefined : String(err?.message ?? err)
+                                });
+                                if (cancelled) {
+                                    postWebviewToast(panel, 'info', 'Đã hủy truy vấn.');
+                                } else {
+                                    postWebviewToast(panel, 'error', `Lỗi SQL: ${err.message}`);
+                                }
                             }
+                        } else if (message.command === 'cancelQuery') {
+                            if (activeGridRequest) {
+                                activeGridRequest.cancel();
+                                postWebviewToast(panel, 'info', 'Đã hủy truy vấn.');
+                            } else {
+                                postWebviewToast(panel, 'info', 'Không có truy vấn nào đang chạy.');
+                            }
+                        } else if (message.command === 'getCreateTableScript') {
+                            try {
+                                const script = await getCreateTableScript(
+                                    selectedConfig,
+                                    String(message.schema || 'dbo'),
+                                    String(message.table || '')
+                                );
+                                panel.webview.postMessage({ command: 'createTableScript', script });
+                            } catch (err: any) {
+                                panel.webview.postMessage({
+                                    command: 'createTableScriptError',
+                                    error: err?.message ?? String(err)
+                                });
+                            }
+                        } else if (message.command === 'followTable') {
+                            const { schema, table } = parseTableName(tableName);
+                            await followTarget({ cfg: selectedConfig, schema, table });
+                        } else if (message.command === 'unfollowTable') {
+                            const { schema, table } = parseTableName(tableName);
+                            unfollowTarget({ cfg: selectedConfig, schema, table });
                         } else if (message.command === 'exportData') {
                             await handleExportMessage(
                                 panel,

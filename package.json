@@ -2,7 +2,7 @@
   "name": "sql-vscode",
   "displayName": "sql-vscode",
   "description": "truy van sql server",
-  "version": "0.0.2",
+  "version": "0.0.4",
   "repository": {
     "type": "git",
     "url": "https://github.com"
@@ -21,6 +21,12 @@
     "configuration": {
       "title": "SQL Server Explorer",
       "properties": {
+        "sql-table-reader.followIntervalSeconds": {
+          "type": "number",
+          "default": 60,
+          "minimum": 10,
+          "description": "Số giây giữa các lần kiểm tra dữ liệu mới của bảng đang theo dõi (tối thiểu 10)."
+        },
         "sql-table-reader.connections": {
           "type": "array",
           "default": [
@@ -30,7 +36,6 @@
               "port": 1433,
               "database": "YourDatabaseName",
               "user": "sa",
-              "password": "YourPassword123",
               "options": {
                 "encrypt": false,
                 "trustServerCertificate": true
@@ -44,8 +49,7 @@
               "name",
               "server",
               "database",
-              "user",
-              "password"
+              "user"
             ],
             "properties": {
               "name": {
@@ -125,6 +129,53 @@
         "icon": "$(gear)"
       },
       {
+        "command": "sql-table-reader.createTableGroup",
+        "title": "SQL Server: Tạo nhóm bảng",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "sql-table-reader.exportTableGroups",
+        "title": "SQL Server: Xuất nhóm bảng ra JSON",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "sql-table-reader.importTableGroups",
+        "title": "SQL Server: Nhập nhóm bảng từ JSON",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "sql-table-reader.addTableToGroup",
+        "title": "SQL Server: Thêm bảng vào nhóm"
+      },
+      {
+        "command": "sql-table-reader.removeTableFromGroup",
+        "title": "SQL Server: Bỏ bảng khỏi nhóm"
+      },
+      {
+        "command": "sql-table-reader.deleteTableGroup",
+        "title": "SQL Server: Xóa nhóm bảng"
+      },
+      {
+        "command": "sql-table-reader.followTable",
+        "title": "SQL Server: Theo dõi bảng (thông báo khi có dữ liệu mới)"
+      },
+      {
+        "command": "sql-table-reader.unfollowTable",
+        "title": "SQL Server: Bỏ theo dõi bảng"
+      },
+      {
+        "command": "sql-table-reader.showQueryHistory",
+        "title": "SQL Server: Lịch sử truy vấn"
+      },
+      {
+        "command": "sql-table-reader.clearQueryHistory",
+        "title": "SQL Server: Xóa lịch sử truy vấn"
+      },
+      {
+        "command": "sql-table-reader.setPassword",
+        "title": "SQL Server: Đặt mật khẩu kết nối (lưu an toàn)"
+      },
+      {
         "command": "sql-table-reader.readTable",
         "title": "SQL Server: Đọc dữ liệu Table"
       },
@@ -193,6 +244,21 @@
       ],
       "view/title": [
         {
+          "command": "sql-table-reader.createTableGroup",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@5"
+        },
+        {
+          "command": "sql-table-reader.importTableGroups",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@6"
+        },
+        {
+          "command": "sql-table-reader.exportTableGroups",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@7"
+        },
+        {
           "command": "sql-table-reader.openQueryEditor",
           "when": "view == sqlConnectionsView",
           "group": "navigation@0"
@@ -234,6 +300,31 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "sql-table-reader.addTableToGroup",
+          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|groupMemberItem/",
+          "group": "2_group"
+        },
+        {
+          "command": "sql-table-reader.removeTableFromGroup",
+          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|groupMemberItem/",
+          "group": "2_group"
+        },
+        {
+          "command": "sql-table-reader.deleteTableGroup",
+          "when": "view == sqlConnectionsView && viewItem == groupItem",
+          "group": "2_group"
+        },
+        {
+          "command": "sql-table-reader.followTable",
+          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|groupMemberItem/",
+          "group": "1_follow"
+        },
+        {
+          "command": "sql-table-reader.unfollowTable",
+          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|groupMemberItem/",
+          "group": "1_follow"
+        },
         {
           "command": "sql-table-reader.openQueryEditor",
           "when": "view == sqlConnectionsView && viewItem == databaseItem",
@@ -301,6 +392,7 @@
   },
   "dependencies": {
     "mssql": "^12.8.9",
+    "sql-formatter": "^15.10.1",
     "xlsx": "^0.18.5"
   }
 }

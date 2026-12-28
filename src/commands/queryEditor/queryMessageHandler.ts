@@ -26,6 +26,7 @@ export interface QueryMessageHandlerOptions {
     runner: QueryEditorRunner;
     saveHandler: ResultSetSaveHandler;
     exportHandler: QueryExportHandler;
+    createTableScript: (schema: string, table: string) => Promise<string>;
     getTableSchemas: (
         tableNames: string[]
     ) => Promise<Record<string, ColumnSchema[]>>;
@@ -37,6 +38,7 @@ export class QueryMessageHandler {
     private readonly runner: QueryEditorRunner;
     private readonly saveHandler: ResultSetSaveHandler;
     private readonly exportHandler: QueryExportHandler;
+    private readonly createTableScript: (schema: string, table: string) => Promise<string>;
     private readonly getTableSchemas: (
         tableNames: string[]
     ) => Promise<Record<string, ColumnSchema[]>>;
@@ -47,6 +49,7 @@ export class QueryMessageHandler {
         this.runner = options.runner;
         this.saveHandler = options.saveHandler;
         this.exportHandler = options.exportHandler;
+        this.createTableScript = options.createTableScript;
         this.getTableSchemas = options.getTableSchemas;
     }
 
@@ -82,6 +85,35 @@ export class QueryMessageHandler {
                             message.query,
                             page
                         );
+
+                        break;
+                    }
+
+                    case 'getCreateTableScript': {
+                        try {
+                            const script = await this.createTableScript(
+                                String(message.schema || 'dbo'),
+                                String(message.table || '')
+                            );
+                            this.panel.webview.postMessage({ command: 'createTableScript', script });
+                        } catch (error: unknown) {
+                            this.panel.webview.postMessage({
+                                command: 'createTableScriptError',
+                                error: error instanceof Error ? error.message : String(error)
+                            });
+                        }
+
+                        break;
+                    }
+
+                    case 'cancelQuery': {
+                        if (!this.runner.cancel()) {
+                            postWebviewToast(
+                                this.panel,
+                                'info',
+                                'Không có truy vấn nào đang chạy.'
+                            );
+                        }
 
                         break;
                     }

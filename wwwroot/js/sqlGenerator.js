@@ -138,6 +138,78 @@ function generateSqlForRows(indices, sqlType) {
     showToast('Đã sinh lệnh ' + sqlType + ' cho ' + indices.length + ' dòng (đã copy vào Clipboard).', 'success');
 }
 
+/**
+ * Yêu cầu Extension Host sinh lệnh CREATE TABLE của bảng hiện tại.
+ * Kết quả trả về qua message `createTableScript` (xem listener bên dưới).
+ */
+function generateCreateTableSql() {
+    const parts = String(currentTableName || '').split('.');
+    const tableName = parts.pop() || '';
+    const schemaName = parts.pop() || 'dbo';
+
+    if (!tableName) {
+        showToast('Không xác định được tên bảng.', 'error');
+        return;
+    }
+
+    if (typeof vscode === 'undefined' || !vscode || typeof vscode.postMessage !== 'function') {
+        showToast('VS Code API chưa sẵn sàng.', 'error');
+        return;
+    }
+
+    showToast('Đang lấy lệnh CREATE TABLE của ' + schemaName + '.' + tableName + '...', 'info');
+    vscode.postMessage({
+        command: 'getCreateTableScript',
+        schema: schemaName,
+        table: tableName
+    });
+}
+
+window.addEventListener('message', event => {
+    const message = event.data;
+
+    if (!message || typeof message !== 'object') {
+        return;
+    }
+
+    if (message.command === 'createTableScript') {
+        const script = String(message.script || '');
+
+        const textarea = document.getElementById('sqlCommandInput');
+        if (textarea) {
+            textarea.value = script;
+            const backdrop = document.getElementById('sqlBackdrop');
+            if (backdrop) backdrop.innerHTML = highlightSqlText(script);
+            textarea.focus();
+        }
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(script).catch(() => {});
+        }
+
+        showToast('Đã sinh lệnh CREATE TABLE (đã copy vào Clipboard).', 'success');
+    } else if (message.command === 'createTableScriptError') {
+        showToast('Không lấy được CREATE TABLE: ' + (message.error || ''), 'error');
+    }
+});
+
+/**
+ * Theo dõi bảng đang mở. Extension Host sẽ thông báo khi có dữ liệu mới.
+ */
+function followCurrentTable() {
+    if (typeof vscode === 'undefined' || !vscode || typeof vscode.postMessage !== 'function') {
+        return;
+    }
+    vscode.postMessage({ command: 'followTable' });
+}
+
+function unfollowCurrentTable() {
+    if (typeof vscode === 'undefined' || !vscode || typeof vscode.postMessage !== 'function') {
+        return;
+    }
+    vscode.postMessage({ command: 'unfollowTable' });
+}
+
 function generateBatchSql(sqlType) {
     const sortedIndices = Array.from(selectedRowIndices).sort((a, b) => a - b);
     generateSqlForRows(sortedIndices, sqlType);

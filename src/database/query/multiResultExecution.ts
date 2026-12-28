@@ -11,45 +11,56 @@ import { splitSqlStatements } from '../resultSetSource';
 import {
     normalizeQuery,
     getRecordsetColumns,
-    shouldAutoPaginate
+    shouldAutoPaginate,
+    splitGoBatches,
+    QueryControl
 } from './queryHelpers';
 
 import { executeCustomSql } from './queryExecution';
 
 /**
- * Thực thi Custom SQL và trả về nhiều Result Sets.
- *
- * Quy tắc:
- *
- * 1. Một SELECT thông thường:
- *    Giữ nguyên cơ chế phân trang hiện tại.
- *
- * 2. SELECT có TOP/OFFSET:
- *    Thực thi trực tiếp và trả về một Result Set.
- *
- * 3. Nhiều câu SQL:
- *    Sử dụng request.multiple để nhận toàn bộ Result Sets.
- *
- * 4. Không có Result Set:
- *    Trả về mảng rỗng và giữ rowsAffected.
- *
- * API cũ executeCustomSql() vẫn được giữ nguyên.
+ * Tạo Result Set mặc định Read-only.
  */
-export async function executeCustomSqlWithResultSets(
+const createResultSet = (
+    recordset: any,
+    index: number
+): QueryResultSet => {
+    const rows = Array.isArray(recordset)
+        ? recordset
+        : [];
+
+    const columns = getRecordsetColumns(recordset);
+
+    return {
+        index,
+        name: `Result ${index + 1}`,
+        columns,
+        rows,
+        rowCount: rows.length,
+
+        sourceTable: undefined,
+        primaryKeys: [],
+        schema: [],
+
+        canEdit: false,
+        readOnlyReason: 'Chưa xác định metadata bảng nguồn.'
+    };
+};
+
+/**
+ * Thực thi một batch (không chứa dòng GO) và trả về Result Sets.
+ */
+async function executeBatchWithResultSets(
     cfg: NamedSqlConfig,
-    rawQuery: string,
-    page: number = 1,
-    pageSize: number = 100
+    batchSql: string,
+    page: number,
+    pageSize: number,
+    control?: QueryControl
 ): Promise<MultiResultQueryResult> {
 
-    // 1. Validate đầu vào
-    if (!rawQuery || !rawQuery.trim()) {
-        throw new Error('Câu SQL không được để trống.');
-    }
-
-    // 2. Tách SQL trước khi chuẩn hóa.
+    // 1. Tách SQL trước khi chuẩn hóa.
     // Giữ nguyên xuống dòng để nhận diện nhiều câu SELECT.
-    const rawStatements = splitSqlStatements(rawQuery);
+    const rawStatements = splitSqlStatements(batchSql);
 
     const statements = rawStatements
         .map(statement => normalizeQuery(statement))
@@ -59,37 +70,10 @@ export async function executeCustomSqlWithResultSets(
         throw new Error('Không tìm thấy câu lệnh SQL hợp lệ.');
     }
 
-    // 3. Chuẩn hóa batch cho SQL Server.
+    // 2. Chuẩn hóa batch cho SQL Server.
     const executionQuery = statements.join(';\n');
 
-    // 4. Tạo Result Set mặc định Read-only
-    const createResultSet = (
-        recordset: any,
-        index: number
-    ): QueryResultSet => {
-        const rows = Array.isArray(recordset)
-            ? recordset
-            : [];
-
-        const columns = getRecordsetColumns(recordset);
-
-        return {
-            index,
-            name: `Result ${index + 1}`,
-            columns,
-            rows,
-            rowCount: rows.length,
-
-            sourceTable: undefined,
-            primaryKeys: [],
-            schema: [],
-
-            canEdit: false,
-            readOnlyReason: 'Chưa xác định metadata bảng nguồn.'
-        };
-    };
-
-    // 5. CASE 1: Một SELECT thông thường
+    // 3. CASE 1: Một SELECT thông thường
     // Giữ nguyên cơ chế phân trang hiện tại.
     if (
         statements.length === 1 &&
@@ -99,7 +83,8 @@ export async function executeCustomSqlWithResultSets(
             cfg,
             statements[0],
             page,
-            pageSize
+            pageSize,
+            control
         );
 
         const resultSet: QueryResultSet = {
@@ -139,15 +124,17 @@ export async function executeCustomSqlWithResultSets(
         };
     }
 
-    // 6. CASE 2: TOP, OFFSET hoặc nhiều câu SQL
+    // 4. CASE 2: TOP, OFFSET hoặc nhiều câu SQL
     const pool = await getOrCreatePool(cfg);
     const request = pool.request();
+
+    control?.onRequest?.(request);
 
     request.multiple = true;
 
     const result = await request.query(executionQuery);
 
-    // 7. Lấy tất cả Result Sets
+    // 5. Lấy tất cả Result Sets
     const recordsets = Array.isArray(result.recordsets)
         ? result.recordsets
         : (
@@ -161,7 +148,7 @@ export async function executeCustomSqlWithResultSets(
             createResultSet(recordset, index)
     );
 
-    // 8. Tổng hợp số dòng ảnh hưởng
+    // 6. Tổng hợp số dòng ảnh hưởng
     const rowsAffected = Array.isArray(result.rowsAffected)
         ? result.rowsAffected
         : [];
@@ -171,7 +158,101 @@ export async function executeCustomSqlWithResultSets(
         0
     );
 
-    // 9. Trả kết quả
+    return {
+        resultSets,
+        resultSetCount: resultSets.length,
+        isMultiResult: resultSets.length > 1,
+        rowsAffected,
+        isPaginated: false,
+        page: 1,
+        pageSize: 0,
+        totalRows
+    };
+}
+
+/**
+ * Thực thi Custom SQL và trả về nhiều Result Sets.
+ *
+ * Quy tắc:
+ *
+ * 1. SQL có dòng GO:
+ *    Chạy từng batch theo thứ tự, gộp Result Sets của tất cả batch.
+ *
+ * 2. Một SELECT thông thường:
+ *    Giữ nguyên cơ chế phân trang hiện tại.
+ *
+ * 3. SELECT có TOP/OFFSET:
+ *    Thực thi trực tiếp và trả về một Result Set.
+ *
+ * 4. Nhiều câu SQL:
+ *    Sử dụng request.multiple để nhận toàn bộ Result Sets.
+ *
+ * 5. Không có Result Set:
+ *    Trả về mảng rỗng và giữ rowsAffected.
+ *
+ * API cũ executeCustomSql() vẫn được giữ nguyên.
+ */
+export async function executeCustomSqlWithResultSets(
+    cfg: NamedSqlConfig,
+    rawQuery: string,
+    page: number = 1,
+    pageSize: number = 100,
+    control?: QueryControl
+): Promise<MultiResultQueryResult> {
+
+    // 1. Validate đầu vào
+    if (!rawQuery || !rawQuery.trim()) {
+        throw new Error('Câu SQL không được để trống.');
+    }
+
+    const batches = splitGoBatches(rawQuery);
+
+    if (batches.length === 0) {
+        throw new Error('Không tìm thấy câu lệnh SQL hợp lệ.');
+    }
+
+    // 2. Một batch, chạy một lần: giữ nguyên đường xử lý cũ.
+    if (batches.length === 1 && batches[0].repeat === 1) {
+        return executeBatchWithResultSets(
+            cfg,
+            batches[0].sql,
+            page,
+            pageSize,
+            control
+        );
+    }
+
+    // 3. Nhiều batch hoặc GO n: chạy tuần tự và gộp Result Sets.
+    const resultSets: QueryResultSet[] = [];
+    const rowsAffected: number[] = [];
+
+    for (const batch of batches) {
+        for (let run = 0; run < batch.repeat; run++) {
+            const batchResult = await executeBatchWithResultSets(
+                cfg,
+                batch.sql,
+                1,
+                pageSize,
+                control
+            );
+
+            for (const resultSet of batchResult.resultSets) {
+                resultSets.push({
+                    ...resultSet,
+                    index: resultSets.length,
+                    name: `Result ${resultSets.length + 1}`
+                });
+            }
+
+            rowsAffected.push(...batchResult.rowsAffected);
+        }
+    }
+
+    const totalRows = resultSets.reduce(
+        (total, item) => total + item.rowCount,
+        0
+    );
+
     return {
         resultSets,
         resultSetCount: resultSets.length,

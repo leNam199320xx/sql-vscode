@@ -63,6 +63,21 @@ function runSqlCommand() {
 }
 
 /**
+ * Gửi yêu cầu hủy truy vấn đang chạy đến Extension Host.
+ */
+function cancelSqlCommand() {
+    if (
+        typeof vscode !== 'undefined' &&
+        vscode &&
+        typeof vscode.postMessage === 'function'
+    ) {
+        vscode.postMessage({
+            command: 'cancelQuery'
+        });
+    }
+}
+
+/**
  * Khởi tạo resizer.
  */
 function initializeSqlEditorResizer() {

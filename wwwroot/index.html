@@ -27,6 +27,7 @@
             <button onclick="exportData('json')" title="Xuất dữ liệu ra tệp JSON">📥 JSON</button>
             <!-- Export toàn bộ dữ liệu SQL Server -->
             {{fullExportButtonsHtml}}
+        {{followButtonsHtml}}
             <input type="text" id="searchInput" class="search-box" placeholder="Lọc nhanh dữ liệu..."
                 onkeyup="filterTable()" />
         </div>
@@ -36,6 +37,7 @@
     <div class="sql-editor-box">
         <div class="sql-editor-header">
             <span>📝 <b>SQL Command</b> (Nhấn <b>Ctrl + Enter</b> để thực thi, <b>Ctrl + Space</b> để gợi ý)</span>
+            <button class="btn-create" style="padding: 3px 10px;" onclick="cancelSqlCommand()" title="Hủy truy vấn đang chạy">Hủy</button>
             <button class="btn-create" style="padding: 3px 10px;" onclick="runSqlCommand()">▶ Chạy SQL</button>
         </div>
         <div id="sqlEditorWrapper" class="sql-highlight-wrapper">
@@ -81,7 +83,8 @@
     <script src="{{cellEditorJsUri}}"></script>
     <script src="{{exportManagerJsUri}}"></script>
     <script src="{{toolbarActionsJsUri}}"></script>
-    <script src="{{sqlFormatterJsUri}}"></script>
+    <script src="{{sqlFormatterLibJsUri}}"></script>
+<script src="{{sqlFormatterJsUri}}"></script>
     <script src="{{sqlEditorActionsJsUri}}"></script>
     <script src="{{sqlEditorUIJsUri}}"></script>
     <script src="{{sqlPaginationJsUri}}"></script>

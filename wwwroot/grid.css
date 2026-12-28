@@ -425,6 +425,24 @@ tr.deleted-row td {
     color: var(--vscode-editorSuggestWidget-foreground, #cccccc);
 }
 
+.autocomplete-item .ac-kind {
+    display: inline-block;
+    min-width: 34px;
+    margin-right: 8px;
+    padding: 0 4px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: 600;
+    text-align: center;
+    color: #fff;
+}
+
+.autocomplete-item .ac-kind-table { background: #2b7de9; }
+.autocomplete-item .ac-kind-system { background: #8a5cf6; }
+.autocomplete-item .ac-kind-schema { background: #16a085; }
+.autocomplete-item .ac-kind-column { background: #d68910; }
+.autocomplete-item .ac-kind-keyword { background: #7f8c8d; }
+
 .autocomplete-item:hover,
 .autocomplete-item.active {
     background-color: var(--vscode-editorSuggestWidget-selectedBackground, #04395e);

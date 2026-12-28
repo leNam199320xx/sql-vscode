@@ -14,18 +14,9 @@ import {
     invalidateTableCache
 } from './queryCache';
 
-/**
- * Chuẩn hóa tên bảng SQL Server.
- *
- * Ví dụ:
- * dbo.Users -> [dbo].[Users]
- */
-function quoteTableName(tableName: string): string {
-    return tableName
-        .split('.')
-        .map(part => `[${part.replace(/[\[\]]/g, '')}]`)
-        .join('.');
-}
+import {
+    quoteTableName
+} from './sqlIdentifiers';
 
 /**
  * Chuẩn hóa tên cột SQL Server.

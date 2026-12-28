@@ -33,8 +33,7 @@ function isDefaultSampleConfig(
 ): boolean {
     return (
         configs.length === 1 &&
-        configs[0].database === 'YourDatabaseName' &&
-        configs[0].password === 'YourPassword123'
+        configs[0].database === 'YourDatabaseName'
     );
 }
 
