@@ -2,15 +2,20 @@
 /**
  * SQL Service Facade
  *
- * Public entry point for SQL Server services.
+ * Public entry point for SQL services.
  *
  * Business logic is implemented in src/database/.
  * Existing consumers should continue importing from this file.
+ *
+ * Các hàm được dispatch dựa trên cfg.provider:
+ * - Nếu provider là 'mssql' (hoặc không có): dùng đường dẫn legacy (mssql).
+ * - Nếu provider là 'sqlite' | 'mysql' | 'postgres': dùng Provider abstraction.
  */
 
 // ============================================================
 // TYPES
 // ============================================================
+
 export type {
     NamedSqlConfig,
     PaginatedQueryResult,
@@ -27,7 +32,13 @@ export type {
 
 export {
     getConnectionKey,
-    getOrCreatePool
+    getOrCreatePool,
+    closePool,
+    closeAllPools,
+    isPoolConnected,
+    initSecretStorage,
+    storePassword,
+    withDatabase
 } from './database/connectionPool';
 
 // ============================================================
@@ -40,59 +51,70 @@ export {
 } from './database/configService';
 
 // ============================================================
-// METADATA
+// METADATA (Provider-aware dispatch)
 // ============================================================
 
 export {
-    fetchDatabaseList,
-    fetchTableListInDatabase,
-    fetchTableColumnsInDatabase,
-    fetchTableList,
-    fetchViewList,
-    fetchStoredProcedureList,
-    fetchStoredProcedureTableList,
-    fetchPrimaryKeys,
-    fetchTableSchema,
-    fetchViewDefinition,
-    fetchStoredProcedureDefinition
-} from './database/metadataService';
+    providerFetchDatabaseList as fetchDatabaseList,
+    providerFetchSchemaList as fetchSchemaList,
+    providerFetchTableList as fetchTableList,
+    providerFetchTableListInDatabase as fetchTableListInDatabase,
+    providerFetchViewList as fetchViewList,
+    providerFetchStoredProcedureList as fetchStoredProcedureList,
+    providerFetchStoredProcedureTableList as fetchStoredProcedureTableList,
+    providerFetchPrimaryKeys as fetchPrimaryKeys,
+    providerFetchTableSchema as fetchTableSchema,
+    providerFetchForeignKeys as fetchForeignKeys,
+    providerFetchIndexObjects as fetchIndexObjects,
+    providerFetchViewDefinition as fetchViewDefinition,
+    providerFetchStoredProcedureDefinition as fetchStoredProcedureDefinition,
+    providerFetchFunctionDefinition as fetchFunctionDefinition
+} from './database/providerService';
 
 // ============================================================
-// TABLE DATA
-// ============================================================
-
-export {
-    fetchTableData
-} from './database/tableDataService';
-
-// ============================================================
-// CRUD
+// TABLE DATA (Provider-aware dispatch)
 // ============================================================
 
 export {
-    insertTableRow,
-    updateTableRow,
-    deleteTableRow,
-    saveTableChanges
-} from './database/crudService';
+    providerFetchTableData as fetchTableData
+} from './database/providerService';
 
 // ============================================================
-// QUERY ENGINE
+// CRUD (Provider-aware dispatch)
 // ============================================================
 
 export {
-    executeCustomSql,
+    providerInsertTableRow as insertTableRow,
+    providerUpdateTableRow as updateTableRow,
+    providerDeleteTableRow as deleteTableRow,
+    providerSaveTableChanges as saveTableChanges,
+    type TableChanges,
+    type TableSaveResult
+} from './database/providerService';
+
+// ============================================================
+// QUERY ENGINE (Provider-aware dispatch)
+// ============================================================
+
+export {
+    providerExecuteCustomSql as executeCustomSql,
+    providerExecuteCustomSqlWithResultSets as executeCustomSqlWithResultSets
+} from './database/providerService';
+
+export {
     streamFullTableData,
-    streamFullCustomQueryData,
-    executeCustomSqlWithResultSets
-} from './database/queryService';
+    streamFullCustomQueryData
+} from './database/query/exportQueryService';
 
 // ============================================================
 // CACHE
 // ============================================================
 
-import {
-    clearQueryCache
+export {
+    clearQueryCache,
+    invalidateTableCache,
+    getCachedTableData,
+    setCachedTableData
 } from './database/queryCache';
 
 // ============================================================
@@ -100,15 +122,21 @@ import {
 // ============================================================
 
 import {
-    closeAllPools
-} from './database/connectionPool';
+    clearQueryCache as clearQueryCacheFn
+} from './database/queryCache';
+import { closeAllPools as closeAllPoolsFn } from './database/connectionPool';
 
-/**
- * Backward-compatible cleanup API.
- *
- * Clears query cache and closes all SQL Server pools.
- */
 export async function clearAllPoolsAndCache(): Promise<void> {
-    clearQueryCache();
-    await closeAllPools();
+    clearQueryCacheFn();
+    await closeAllPoolsFn();
 }
+
+// ============================================================
+// PROVIDER REGISTRY
+// ============================================================
+
+export {
+    createProvider,
+    providerGetRegisteredProviderTypes as getRegisteredProviderTypes,
+    type IDatabaseProvider
+} from './database/providerService';

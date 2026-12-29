@@ -2,7 +2,7 @@
   "name": "sql-vscode",
   "displayName": "sql-vscode",
   "description": "truy van sql server",
-  "version": "0.0.6",
+  "version": "0.1.0",
   "repository": {
     "type": "git",
     "url": "https://github.com"
@@ -32,6 +32,7 @@
           "default": [
             {
               "name": "Local Dev",
+              "provider": "mssql",
               "server": "localhost",
               "port": 1433,
               "database": "YourDatabaseName",
@@ -42,32 +43,37 @@
               }
             }
           ],
-          "description": "Danh sách các kết nối SQL Server.",
+          "description": "Danh sách các kết nối cơ sở dữ liệu.",
           "items": {
             "type": "object",
             "required": [
               "name",
-              "server",
-              "database",
-              "user"
+              "provider",
+              "database"
             ],
             "properties": {
               "name": {
                 "type": "string",
                 "description": "Tên gợi nhớ của kết nối (VD: Dev, UAT)"
               },
+              "provider": {
+                "type": "string",
+                "enum": ["mssql", "sqlite", "mysql", "postgres"],
+                "default": "mssql",
+                "description": "Loại provider cơ sở dữ liệu (mssql, sqlite, mysql, postgres)"
+              },
               "server": {
                 "type": "string",
-                "description": "Địa chỉ IP hoặc tên Server"
+                "description": "Địa chỉ IP hoặc tên Server (dùng cho mssql, mysql, postgres)"
               },
               "port": {
                 "type": "number",
                 "default": 1433,
-                "description": "Cổng SQL Server"
+                "description": "Cổng kết nối (mssql: 1433, mysql: 3306, postgres: 5432)"
               },
               "database": {
                 "type": "string",
-                "description": "Tên Database"
+                "description": "Tên Database (dùng cho mssql, mysql, postgres) hoặc đường dẫn file .db (dùng cho sqlite)"
               },
               "user": {
                 "type": "string",
@@ -86,11 +92,28 @@
                 "properties": {
                   "encrypt": {
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "description": "MSSQL: bật/tắt mã hóa kết nối"
                   },
                   "trustServerCertificate": {
                     "type": "boolean",
-                    "default": true
+                    "default": true,
+                    "description": "MSSQL: tin chứng chỉ server tự ký"
+                  },
+                  "readOnly": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "SQLite: mở database ở chế độ chỉ đọc"
+                  },
+                  "busyTimeoutMs": {
+                    "type": "number",
+                    "default": 5000,
+                    "description": "SQLite: thời gian chờ khi database bị khóa (ms)"
+                  },
+                  "ssl": {
+                    "type": ["boolean", "object"],
+                    "default": undefined,
+                    "description": "MySQL/PostgreSQL: cấu hình SSL (true/false/options)"
                   }
                 }
               }
@@ -421,6 +444,7 @@
     "test": "vscode-test"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/mocha": "^10.0.10",
     "@types/mssql": "^12.3.2",
     "@types/node": "24.x",
@@ -439,7 +463,11 @@
     "serialize-javascript": "^7.0.6"
   },
   "dependencies": {
+    "@types/pg": "^8.23.1",
+    "better-sqlite3": "^13.2.0",
     "mssql": "^12.8.9",
+    "mysql2": "^3.27.0",
+    "pg": "^8.23.1",
     "sql-formatter": "^15.10.1",
     "xlsx": "^0.18.5"
   }

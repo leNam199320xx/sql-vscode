@@ -11,6 +11,9 @@
  */
 
 let sqlEditorUIInitialized = false;
+let sqlCommandHistory = [];
+let sqlCommandHistoryIndex = -1;
+try { sqlCommandHistory = JSON.parse(localStorage.getItem('sqlCommandHistory') || '[]'); } catch (e) { sqlCommandHistory = []; }
 
 function getSqlEditorUIElement() {
     return document.getElementById('sqlCommandInput');
@@ -119,8 +122,35 @@ function formatSqlEditor() {
 }
 
 /**
- * Xử lý keyboard shortcuts.
+ * Lưu một lệnh SQL vào lịch sử.
  */
+function pushSqlCommandHistory(query) {
+    if (!query || !query.trim()) return;
+    const trimmed = query.trim();
+    if (sqlCommandHistory[sqlCommandHistory.length - 1] !== trimmed) {
+        sqlCommandHistory.push(trimmed);
+        if (sqlCommandHistory.length > 100) sqlCommandHistory.shift();
+        try { localStorage.setItem('sqlCommandHistory', JSON.stringify(sqlCommandHistory)); } catch (e) {}
+    }
+    sqlCommandHistoryIndex = sqlCommandHistory.length;
+}
+
+/**
+ * Điều hướng lịch sử lệnh SQL bằng Alt+↑/↓.
+ */
+function navigateSqlCommandHistory(direction) {
+    const editor = getSqlEditorUIElement();
+    if (!editor || sqlCommandHistory.length === 0) return;
+    if (sqlCommandHistoryIndex < 0) sqlCommandHistoryIndex = sqlCommandHistory.length;
+    sqlCommandHistoryIndex = Math.max(0, Math.min(sqlCommandHistory.length, sqlCommandHistoryIndex + direction));
+    const value = sqlCommandHistory[sqlCommandHistoryIndex];
+    if (value !== undefined) {
+        editor.value = value;
+        editor.setSelectionRange(value.length, value.length);
+        if (typeof syncSqlHighlight === 'function') syncSqlHighlight();
+        saveSqlEditorState();
+    }
+}
 function handleSqlEditorKeydown(event) {
     const editor = getSqlEditorUIElement();
 
@@ -148,11 +178,11 @@ function handleSqlEditorKeydown(event) {
     // Ctrl/Command + Enter: Execute SQL.
     if (modifier && event.key === 'Enter') {
         event.preventDefault();
-
+        const editor = getSqlEditorUIElement();
+        if (editor) pushSqlCommandHistory(editor.value);
         if (typeof executeSelectedSql === 'function') {
             executeSelectedSql();
         }
-
         return;
     }
 
@@ -181,7 +211,12 @@ function handleSqlEditorKeydown(event) {
         return;
     }
 
-    // Escape: Close autocomplete.
+    // Alt + ArrowUp/ArrowDown: lịch sử lệnh SQL.
+    if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        event.preventDefault();
+        navigateSqlCommandHistory(event.key === 'ArrowUp' ? -1 : 1);
+        return;
+    }
     if (event.key === 'Escape') {
         if (typeof hideAutocomplete === 'function') {
             hideAutocomplete();

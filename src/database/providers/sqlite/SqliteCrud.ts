@@ -1,0 +1,352 @@
+import type {
+    DatabaseColumnInfo,
+    QualifiedObjectName
+} from '../contracts/providerTypes';
+import { DatabaseError } from '../contracts/providerTypes';
+import type { ICrudProvider, CrudOptions, CrudResult } from '../contracts/ICrudProvider';
+import { toDatabaseError } from '../common/errors';
+import type { SqliteConnection } from './SqliteConnection';
+import type { SqliteMetadata } from './SqliteMetadata';
+import { SqliteDialect } from './SqliteDialect';
+import { bindSqliteValue } from './sqliteBinding';
+
+type Row = Record<string, unknown>;
+
+export class SqliteCrud implements ICrudProvider {
+    private readonly dialect = new SqliteDialect();
+
+    constructor(
+        private readonly config: { database: string },
+        private readonly connection: SqliteConnection,
+        private readonly metadata: SqliteMetadata
+    ) {}
+
+    private async getColumns(
+        table: QualifiedObjectName
+    ): Promise<DatabaseColumnInfo[]> {
+        return this.metadata.getColumns(table.name, table.schema);
+    }
+
+    private async getPrimaryKeys(
+        table: QualifiedObjectName
+    ): Promise<string[]> {
+        const primaryKeys = await this.metadata.getPrimaryKeys(
+            table.name,
+            table.schema
+        );
+
+        return primaryKeys.flatMap(primaryKey => primaryKey.columns);
+    }
+
+    private qualify(table: QualifiedObjectName): string {
+        if (
+            table.database &&
+            table.database !== 'main' &&
+            table.database !== this.config.database
+        ) {
+            throw new DatabaseError(
+                `Cross-database CRUD on "${table.database}" is not supported.`,
+                'NOT_SUPPORTED',
+                { provider: 'sqlite' }
+            );
+        }
+
+        return table.schema && table.schema !== 'main'
+            ? this.dialect.quoteQualifiedName([table.schema, table.name])
+            : this.dialect.quoteIdentifier(table.name);
+    }
+
+    private validateData(
+        data: Record<string, unknown>,
+        columns: DatabaseColumnInfo[],
+        operation: string
+    ): void {
+        const allowed = new Set(
+            columns.map(column => column.name.toLowerCase())
+        );
+
+        for (const key of Object.keys(data)) {
+            if (!allowed.has(key.toLowerCase())) {
+                throw new DatabaseError(
+                    `${operation}: unknown column "${key}".`,
+                    'QUERY_FAILED',
+                    { provider: 'sqlite' }
+                );
+            }
+        }
+    }
+
+    private generatedColumns(columns: DatabaseColumnInfo[]): Set<string> {
+        return new Set(
+            columns
+                .filter(column =>
+                    Boolean(
+                        column.isGenerated ||
+                        column.isComputed ||
+                        column.isRowVersion
+                    )
+                )
+                .map(column => column.name.toLowerCase())
+        );
+    }
+
+    private buildCondition(
+        columns: string[],
+        values: unknown[]
+    ): { clause: string; params: unknown[] } {
+        const clause = columns
+            .map((column, index) =>
+                `${this.dialect.quoteIdentifier(column)} = ${this.dialect.parameterPlaceholder(index)}`
+            )
+            .join(' AND ');
+
+        return { clause, params: values };
+    }
+
+    private hasRowid(table: QualifiedObjectName): boolean {
+        try {
+            this.connection
+                .getDatabase()
+                .prepare(`SELECT rowid FROM ${this.qualify(table)} LIMIT 1`)
+                .get();
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    private buildWhere(
+        table: QualifiedObjectName,
+        where: Record<string, unknown>,
+        primaryKeyColumns: string[],
+        columns: DatabaseColumnInfo[]
+    ): { clause: string; params: unknown[] } {
+        const allowed = new Set(
+            columns.map(column => column.name.toLowerCase())
+        );
+
+        if (primaryKeyColumns.length > 0) {
+            const missing = primaryKeyColumns.filter(
+                primaryKey => !Object.keys(where).some(
+                    key => key.toLowerCase() === primaryKey.toLowerCase()
+                )
+            );
+
+            if (missing.length > 0) {
+                throw new DatabaseError(
+                    `UPDATE/DELETE requires all primary key columns in WHERE: ${missing.join(', ')}.`,
+                    'NOT_SUPPORTED',
+                    { provider: 'sqlite' }
+                );
+            }
+
+            const selected = primaryKeyColumns.map(primaryKey => {
+                const match = Object.keys(where).find(
+                    key => key.toLowerCase() === primaryKey.toLowerCase()
+                );
+
+                return match === undefined
+                    ? undefined
+                    : { column: primaryKey, value: where[match] };
+            }).filter((entry): entry is { column: string; value: unknown } => entry !== undefined);
+
+            return this.buildCondition(
+                selected.map(entry => entry.column),
+                selected.map(entry => entry.value)
+            );
+        }
+
+        if (!this.hasRowid(table)) {
+            throw new DatabaseError(
+                `Table "${table.name}" has no primary key and no rowid; update/delete requires a primary key.`,
+                'NOT_SUPPORTED',
+                { provider: 'sqlite' }
+            );
+        }
+
+        for (const key of Object.keys(where)) {
+            if (!allowed.has(key.toLowerCase())) {
+                throw new DatabaseError(
+                    `UPDATE/DELETE: unknown column "${key}".`,
+                    'QUERY_FAILED',
+                    { provider: 'sqlite' }
+                );
+            }
+        }
+
+        const keys = Object.keys(where);
+        const direct = this.buildCondition(
+            keys,
+            keys.map(key => where[key])
+        );
+        const qualified = this.qualify(table);
+
+        return {
+            clause: `rowid IN (SELECT rowid FROM ${qualified} WHERE ${direct.clause} LIMIT 1)`,
+            params: direct.params
+        };
+    }
+
+    private returningClause(
+        options: CrudOptions | undefined,
+        columns: DatabaseColumnInfo[]
+    ): string {
+        const requested = options?.returningColumns;
+
+        const columnsToReturn: string[] = (requested && requested.length > 0)
+            ? requested
+            : columns.map(column => column.name);
+
+        const allowed = new Set(
+            columns.map(column => column.name.toLowerCase())
+        );
+
+        for (const column of columnsToReturn) {
+            if (!allowed.has(column.toLowerCase())) {
+                throw new DatabaseError(
+                    `RETURNING column not found: ${column}.`,
+                    'QUERY_FAILED',
+                    { provider: 'sqlite' }
+                );
+            }
+        }
+
+        return this.dialect.buildReturning(columnsToReturn);
+    }
+
+    private execute(
+        sql: string,
+        params: unknown[],
+        returning: boolean
+    ): { rowsAffected: number; rows?: Row[] } {
+        const statement = this.connection.getDatabase().prepare(sql);
+
+        if (returning) {
+            const rows = statement.all(...params) as Row[];
+            return { rowsAffected: rows.length, rows };
+        }
+
+        const result = statement.run(...params);
+        return { rowsAffected: result.changes };
+    }
+
+    async insert(
+        table: QualifiedObjectName,
+        data: Record<string, unknown>,
+        options?: CrudOptions
+    ): Promise<CrudResult> {
+        try {
+            const columns = await this.getColumns(table);
+            const generated = this.generatedColumns(columns);
+            const entries = Object.entries(data)
+                .filter(([key]) => !generated.has(key.toLowerCase()));
+
+            this.validateData(data, columns, 'INSERT');
+
+            const qualified = this.qualify(table);
+            const returning = this.returningClause(options, columns);
+            const columnList = entries
+                .map(([column]) => this.dialect.quoteIdentifier(column));
+            const placeholders = entries.map(
+                (_, index) => this.dialect.parameterPlaceholder(index)
+            );
+
+            const sql = entries.length === 0
+                ? `INSERT INTO ${qualified} DEFAULT VALUES${returning}`
+                : `INSERT INTO ${qualified} (${columnList.join(', ')}) VALUES (${placeholders.join(', ')})${returning}`;
+
+            const result = this.execute(
+                sql,
+                entries.map(([, value]) => bindSqliteValue(value)),
+                Boolean(returning)
+            );
+
+            return result;
+        } catch (error) {
+            throw toDatabaseError(error, 'INSERT', 'QUERY_FAILED', 'sqlite');
+        }
+    }
+
+    async update(
+        table: QualifiedObjectName,
+        data: Record<string, unknown>,
+        where: Record<string, unknown>,
+        options?: CrudOptions
+    ): Promise<CrudResult> {
+        try {
+            const columns = await this.getColumns(table);
+            const primaryKeyColumns = await this.getPrimaryKeys(table);
+            const generated = this.generatedColumns(columns);
+
+            for (const key of Object.keys(data)) {
+                if (generated.has(key.toLowerCase())) {
+                    throw new DatabaseError(
+                        `Cannot update generated column "${key}".`,
+                        'NOT_SUPPORTED',
+                        { provider: 'sqlite' }
+                    );
+                }
+            }
+
+            this.validateData(data, columns, 'UPDATE');
+
+            const whereClause = this.buildWhere(
+                table,
+                where,
+                primaryKeyColumns,
+                columns
+            );
+            const qualified = this.qualify(table);
+            const returning = this.returningClause(options, columns);
+            const sets = Object.entries(data).map(
+                ([column], index) =>
+                    `${this.dialect.quoteIdentifier(column)} = ${this.dialect.parameterPlaceholder(index)}`
+            );
+
+            const sql = `UPDATE ${qualified} SET ${sets.join(', ')} WHERE ${whereClause.clause}${returning}`;
+
+            const result = this.execute(
+                sql,
+                [
+                    ...Object.values(data).map(bindSqliteValue),
+                    ...whereClause.params.map(bindSqliteValue)
+                ],
+                Boolean(returning)
+            );
+
+            return result;
+        } catch (error) {
+            throw toDatabaseError(error, 'UPDATE', 'QUERY_FAILED', 'sqlite');
+        }
+    }
+
+    async delete(
+        table: QualifiedObjectName,
+        where: Record<string, unknown>,
+        options?: CrudOptions
+    ): Promise<CrudResult> {
+        try {
+            const columns = await this.getColumns(table);
+            const primaryKeyColumns = await this.getPrimaryKeys(table);
+            const whereClause = this.buildWhere(
+                table,
+                where,
+                primaryKeyColumns,
+                columns
+            );
+            const qualified = this.qualify(table);
+            const returning = this.returningClause(options, columns);
+            const sql = `DELETE FROM ${qualified} WHERE ${whereClause.clause}${returning}`;
+
+            const result = this.execute(
+                sql,
+                whereClause.params.map(bindSqliteValue),
+                Boolean(returning)
+            );
+
+            return result;
+        } catch (error) {
+            throw toDatabaseError(error, 'DELETE', 'QUERY_FAILED', 'sqlite');
+        }
+    }
+}

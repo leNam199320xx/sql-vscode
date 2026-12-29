@@ -1,0 +1,376 @@
+import type {
+    DatabaseColumnInfo,
+    DatabasePrimaryKey,
+    QualifiedObjectName
+} from '../contracts/providerTypes';
+import { DatabaseError } from '../contracts/providerTypes';
+import type { ICrudProvider, CrudOptions, CrudResult } from '../contracts/ICrudProvider';
+import { toDatabaseError } from '../common/errors';
+import type { MySqlConnection } from './MySqlConnection';
+import type { MySqlMetadata } from './MySqlMetadata';
+import { MySqlDialect } from './MySqlDialect';
+
+type Row = Record<string, unknown>;
+
+export class MySqlCrud implements ICrudProvider {
+    private readonly dialect = new MySqlDialect();
+
+    constructor(
+        private readonly config: { database: string },
+        private readonly connection: MySqlConnection,
+        private readonly metadata: MySqlMetadata
+    ) {}
+
+    private async getColumns(
+        table: QualifiedObjectName
+    ): Promise<DatabaseColumnInfo[]> {
+        return this.metadata.getColumns(table.name, table.schema);
+    }
+
+    private async getPrimaryKeys(
+        table: QualifiedObjectName
+    ): Promise<string[]> {
+        const primaryKeys = await this.metadata.getPrimaryKeys(
+            table.name,
+            table.schema
+        );
+
+        return primaryKeys.flatMap(primaryKey => primaryKey.columns);
+    }
+
+    private resolveTable(table: QualifiedObjectName): {
+        schema: string;
+        name: string;
+        qualified: string;
+    } {
+        if (table.database && table.database !== this.config.database) {
+            throw new DatabaseError(
+                `Cross-database CRUD on "${table.database}" is not supported.`,
+                'NOT_SUPPORTED',
+                { provider: 'mysql' }
+            );
+        }
+
+        const schema = table.schema ?? table.database ?? this.config.database;
+
+        return {
+            schema,
+            name: table.name,
+            qualified: this.dialect.quoteQualifiedName([schema, table.name])
+        };
+    }
+
+    private resolveData(
+        data: Record<string, unknown>,
+        columns: DatabaseColumnInfo[]
+    ): Row {
+        const byName = new Map(
+            columns.map(column => [column.name.toLowerCase(), column.name])
+        );
+        const result: Row = {};
+
+        for (const [key, value] of Object.entries(data)) {
+            const column = byName.get(key.toLowerCase());
+
+            if (!column) {
+                throw new DatabaseError(
+                    `Unknown column "${key}".`,
+                    'QUERY_FAILED',
+                    { provider: 'mysql' }
+                );
+            }
+
+            if (Object.prototype.hasOwnProperty.call(result, column)) {
+                throw new DatabaseError(
+                    `Duplicate column "${column}".`,
+                    'QUERY_FAILED',
+                    { provider: 'mysql' }
+                );
+            }
+
+            result[column] = value;
+        }
+
+        return result;
+    }
+
+    private resolveWhere(
+        where: Record<string, unknown>,
+        columns: DatabaseColumnInfo[]
+    ): Row {
+        return this.resolveData(where, columns);
+    }
+
+    private filterGenerated(
+        data: Row,
+        columns: DatabaseColumnInfo[]
+    ): Row {
+        const generated = new Set(
+            columns
+                .filter(column =>
+                    Boolean(
+                        column.isGenerated ||
+                        column.isIdentity ||
+                        column.isComputed ||
+                        column.isRowVersion
+                    )
+                )
+                .map(column => column.name.toLowerCase())
+        );
+
+        return Object.fromEntries(
+            Object.entries(data).filter(([column]) => !generated.has(column.toLowerCase()))
+        );
+    }
+
+    private buildSet(
+        data: Row,
+        columns: DatabaseColumnInfo[],
+        primaryKeyColumns: string[]
+    ): Row {
+        const primaryKeys = new Set(
+            primaryKeyColumns.map(column => column.toLowerCase())
+        );
+        const generated = new Set(
+            columns
+                .filter(column =>
+                    Boolean(
+                        column.isGenerated ||
+                        column.isIdentity ||
+                        column.isComputed ||
+                        column.isRowVersion
+                    )
+                )
+                .map(column => column.name.toLowerCase())
+        );
+
+        for (const column of Object.keys(data)) {
+            const key = column.toLowerCase();
+
+            if (primaryKeys.has(key) || generated.has(key)) {
+                throw new DatabaseError(
+                    `Cannot update primary key or generated column "${column}".`,
+                    'NOT_SUPPORTED',
+                    { provider: 'mysql' }
+                );
+            }
+        }
+
+        return data;
+    }
+
+    private buildWhere(
+        where: Row,
+        columns: DatabaseColumnInfo[],
+        primaryKeyColumns: string[]
+    ): { clause: string; params: unknown[] } {
+        const resolved = this.resolveWhere(where, columns);
+        const primaryKeySet = new Set(
+            primaryKeyColumns.map(column => column.toLowerCase())
+        );
+
+        if (primaryKeyColumns.length > 0) {
+            const missing = primaryKeyColumns.filter(
+                column => !Object.keys(resolved).some(
+                    key => key.toLowerCase() === column.toLowerCase()
+                )
+            );
+
+            if (missing.length > 0) {
+                throw new DatabaseError(
+                    `UPDATE/DELETE requires all primary key columns in WHERE: ${missing.join(', ')}.`,
+                    'NOT_SUPPORTED',
+                    { provider: 'mysql' }
+                );
+            }
+        } else if (Object.keys(resolved).length === 0) {
+            throw new DatabaseError(
+                'UPDATE/DELETE requires a non-empty WHERE clause when the table has no primary key.',
+                'NOT_SUPPORTED',
+                { provider: 'mysql' }
+            );
+        }
+
+        const clauses: string[] = [];
+        const params: unknown[] = [];
+
+        for (const [column, value] of Object.entries(resolved)) {
+            if (value === undefined) {
+                throw new DatabaseError(
+                    `WHERE value for "${column}" must not be undefined.`,
+                    'QUERY_FAILED',
+                    { provider: 'mysql' }
+                );
+            }
+
+            if (value === null) {
+                clauses.push(`${this.dialect.quoteIdentifier(column)} IS NULL`);
+                continue;
+            }
+
+            if (
+                typeof value === 'object' &&
+                !(value instanceof Date) &&
+                !Buffer.isBuffer(value)
+            ) {
+                throw new DatabaseError(
+                    `Cannot compare object value for column "${column}".`,
+                    'QUERY_FAILED',
+                    { provider: 'mysql' }
+                );
+            }
+
+            clauses.push(
+                `${this.dialect.quoteIdentifier(column)} = ${this.dialect.parameterPlaceholder(params.length)}`
+            );
+            params.push(value);
+        }
+
+        return { clause: clauses.join(' AND '), params };
+    }
+
+    private async execute(
+        sql: string,
+        values: unknown[]
+    ): Promise<{ rowsAffected: number }> {
+        try {
+            const [result] = await this.connection.getPool().execute(
+                sql,
+                values as any[]
+            );
+
+            if ('affectedRows' in result) {
+                return { rowsAffected: result.affectedRows };
+            }
+
+            return { rowsAffected: 0 };
+        } catch (error) {
+            throw toDatabaseError(error, 'Execute query', 'QUERY_FAILED', 'mysql');
+        }
+    }
+
+    async insert(
+        table: QualifiedObjectName,
+        data: Record<string, unknown>,
+        options?: CrudOptions
+    ): Promise<CrudResult> {
+        try {
+            if (options?.returningColumns && options.returningColumns.length > 0) {
+                throw new DatabaseError(
+                    'MySQL INSERT ... RETURNING is not supported by this provider.',
+                    'NOT_SUPPORTED',
+                    { provider: 'mysql' }
+                );
+            }
+
+            const columns = await this.getColumns(table);
+            const resolved = this.resolveData(data, columns);
+            const filtered = this.filterGenerated(resolved, columns);
+            const { qualified } = this.resolveTable(table);
+            const columnNames = Object.keys(filtered);
+
+            if (columnNames.length === 0) {
+                const result = await this.execute(
+                    `INSERT INTO ${qualified} DEFAULT VALUES`,
+                    []
+                );
+
+                return { rowsAffected: result.rowsAffected };
+            }
+
+            const placeholders = columnNames.map(
+                (_, index) => this.dialect.parameterPlaceholder(index)
+            );
+            const sql = `INSERT INTO ${qualified} (${columnNames
+                .map(column => this.dialect.quoteIdentifier(column))
+                .join(', ')}) VALUES (${placeholders.join(', ')})`;
+
+            const result = await this.execute(sql, Object.values(filtered));
+            return { rowsAffected: result.rowsAffected };
+        } catch (error) {
+            throw toDatabaseError(error, 'INSERT', 'QUERY_FAILED', 'mysql');
+        }
+    }
+
+    async update(
+        table: QualifiedObjectName,
+        data: Record<string, unknown>,
+        where: Record<string, unknown>,
+        options?: CrudOptions
+    ): Promise<CrudResult> {
+        try {
+            if (options?.returningColumns && options.returningColumns.length > 0) {
+                throw new DatabaseError(
+                    'MySQL UPDATE ... RETURNING is not supported by this provider.',
+                    'NOT_SUPPORTED',
+                    { provider: 'mysql' }
+                );
+            }
+
+            const columns = await this.getColumns(table);
+            const primaryKeyColumns = await this.getPrimaryKeys(table);
+            const resolved = this.resolveData(data, columns);
+            const setValues = this.buildSet(resolved, columns, primaryKeyColumns);
+            const { clause, params } = this.buildWhere(
+                where,
+                columns,
+                primaryKeyColumns
+            );
+            const { qualified } = this.resolveTable(table);
+
+            const columnNames = Object.keys(setValues);
+
+            if (columnNames.length === 0) {
+                return { rowsAffected: 0 };
+            }
+
+            const sets = columnNames.map(
+                (column, index) =>
+                    `${this.dialect.quoteIdentifier(column)} = ${this.dialect.parameterPlaceholder(index)}`
+            );
+            const sql = `UPDATE ${qualified} SET ${sets.join(', ')} WHERE ${clause}`;
+
+            const result = await this.execute(sql, [
+                ...Object.values(setValues),
+                ...params
+            ]);
+
+            return { rowsAffected: result.rowsAffected };
+        } catch (error) {
+            throw toDatabaseError(error, 'UPDATE', 'QUERY_FAILED', 'mysql');
+        }
+    }
+
+    async delete(
+        table: QualifiedObjectName,
+        where: Record<string, unknown>,
+        options?: CrudOptions
+    ): Promise<CrudResult> {
+        try {
+            if (options?.returningColumns && options.returningColumns.length > 0) {
+                throw new DatabaseError(
+                    'MySQL DELETE ... RETURNING is not supported by this provider.',
+                    'NOT_SUPPORTED',
+                    { provider: 'mysql' }
+                );
+            }
+
+            const columns = await this.getColumns(table);
+            const primaryKeyColumns = await this.getPrimaryKeys(table);
+            const { clause, params } = this.buildWhere(
+                where,
+                columns,
+                primaryKeyColumns
+            );
+            const { qualified } = this.resolveTable(table);
+            const result = await this.execute(
+                `DELETE FROM ${qualified} WHERE ${clause}`,
+                params
+            );
+
+            return { rowsAffected: result.rowsAffected };
+        } catch (error) {
+            throw toDatabaseError(error, 'DELETE', 'QUERY_FAILED', 'mysql');
+        }
+    }
+}

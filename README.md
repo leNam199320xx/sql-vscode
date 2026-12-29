@@ -1,6 +1,6 @@
-# SQL Server Explorer & Data Grid
+# SQL Explorer & Data Grid
 
-Extension hỗ trợ kết nối, truy vấn và quản lý dữ liệu SQL Server trực tiếp ngay trong Visual Studio Code.
+Extension hỗ trợ kết nối, truy vấn và quản lý dữ liệu trên nhiều loại cơ sở dữ liệu trực tiếp ngay trong Visual Studio Code: SQL Server, SQLite, MySQL và PostgreSQL.
 
 ## Tính năng
 
@@ -220,6 +220,95 @@ Tùy chọn chu kỳ theo dõi bảng:
 - **SQL Server: Xóa Cache & Ngắt kết nối**: xóa metadata cache và đóng các connection pool.
 - **Nút CREATE TABLE** trên thanh "Sinh SQL" của Data Grid: sinh lệnh `CREATE TABLE` của bảng đang mở.
 - **Nút Hủy** cạnh nút Chạy SQL: dừng truy vấn đang chạy.
+
+## Cơ sở dữ liệu được hỗ trợ
+
+Extension hỗ trợ kết nối qua provider abstraction, cho phép chạy trên nhiều loại database khác nhau thông qua cùng một giao diện. Provider được chọn bằng trường `provider` trong cấu hình kết nối (`sql-table-reader.connections`). Nếu không chỉ định, mặc định là `mssql`.
+
+| Provider | Giá trị `provider` | Driver | Kết nối mặc định | Đặc điểm nổi bật |
+|----------|-------------------|--------|------------------|------------------|
+| SQL Server | `mssql` | `mssql` | `1433` | Pooling, nhiều result set, stored procedure, hàm, transactions, CRUD |
+| SQLite | `sqlite` | `better-sqlite3` | file `.db` | Không cần server, transactions, CRUD với `RETURNING`, metadata qua pragma |
+| MySQL | `mysql` | `mysql2` | `3306` | Transactions, stored procedure, hàm, views, CRUD |
+| PostgreSQL | `postgres` | `pg` | `5432` | Transactions, `RETURNING`, views, stored procedure, hàm, CRUD |
+
+### Cấu hình kết nối cho từng provider
+
+#### SQL Server (mssql) — mặc định
+
+```json
+{
+  "name": "Local Dev",
+  "provider": "mssql",
+  "server": "localhost",
+  "port": 1433,
+  "database": "MyDatabase",
+  "user": "sa",
+  "options": {
+    "encrypt": false,
+    "trustServerCertificate": true
+  }
+}
+```
+
+#### SQLite (sqlite)
+
+`database` là đường dẫn đến file `.db` (có thể là đường dẫn tuyệt đối hoặc tương đối). Nếu không có file, extension sẽ tạo database mới.
+
+```json
+{
+  "name": "Local SQLite",
+  "provider": "sqlite",
+  "database": "D:/data/mydb.db",
+  "options": {
+    "readOnly": false,
+    "busyTimeoutMs": 5000
+  }
+}
+```
+
+- `readOnly`: mở database ở chế độ chỉ đọc (mặc định `false`).
+- `busyTimeoutMs`: thời gian chờ khi database bị khóa (mặc định `5000` ms).
+
+#### MySQL (mysql)
+
+```json
+{
+  "name": "MySQL Dev",
+  "provider": "mysql",
+  "server": "localhost",
+  "port": 3306,
+  "database": "MyDatabase",
+  "user": "root",
+  "password": "your-password",
+  "options": {
+    "ssl": false
+  }
+}
+```
+
+- `ssl`: `true`/`false` hoặc đối tượng SSL options (mặc định `undefined`).
+
+#### PostgreSQL (postgres)
+
+```json
+{
+  "name": "PostgreSQL Dev",
+  "provider": "postgres",
+  "server": "localhost",
+  "port": 5432,
+  "database": "testdb",
+  "user": "postgres",
+  "password": "your-password",
+  "options": {
+    "ssl": false
+  }
+}
+```
+
+- `ssl`: `true`/`false` hoặc đối tượng SSL options (mặc định `undefined`).
+
+Nên sử dụng lệnh **SQL Server: Đặt mật khẩu kết nối** để lưu mật khẩu trong `SecretStorage` của VS Code thay vì ghi mật khẩu trực tiếp vào Settings.
 
 ## Yêu cầu
 
