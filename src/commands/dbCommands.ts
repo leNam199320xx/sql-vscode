@@ -8,6 +8,11 @@ import {
     fetchStoredProcedureDefinition
 } from '../sqlService';
 import { openTableGrid, openCustomQueryEditor } from './gridCommands';
+import {
+    openDataChecksFile,
+    parseDataCheckDate,
+    runDataChecks
+} from '../database/dataChecks';
 
 export function registerDbCommands(context: vscode.ExtensionContext) {
     const treeProvider = new SqlTreeDataProvider(context);
@@ -151,6 +156,145 @@ export function registerDbCommands(context: vscode.ExtensionContext) {
         await vscode.commands.executeCommand('workbench.action.openSettings', 'sql-table-reader.connections');
     });
 
+    const checkDataTodayCmd = vscode.commands.registerCommand(
+        'sql-table-reader.checkDataToday',
+        async (treeItem: any) => {
+            const cfg = treeItem?.dbConfig as NamedSqlConfig | undefined;
+            const tableName = treeItem?.tableName
+                ? String(treeItem.tableName)
+                : '';
+
+            if (!cfg || !tableName) {
+                return;
+            }
+
+            try {
+                const result = await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: `Kiểm tra dữ liệu hôm nay: ${tableName}`,
+                        cancellable: false
+                    },
+                    () => runDataChecks(cfg, tableName)
+                );
+
+                treeProvider.setDataCheckStatus(
+                    cfg,
+                    tableName,
+                    result
+                );
+
+                const detail = result.results
+                    .map(item =>
+                        `${item.success ? '✓' : '✗'} ${item.name}: ${item.value}`
+                    )
+                    .join(' | ');
+
+                if (result.success) {
+                    vscode.window.showInformationMessage(
+                        `Dữ liệu hôm nay đã đầy đủ: ${detail}`
+                    );
+                } else {
+                    vscode.window.showWarningMessage(
+                        `Chưa đủ dữ liệu hôm nay: ${detail}`
+                    );
+                }
+            } catch (error) {
+                const message = error instanceof Error
+                    ? error.message
+                    : String(error);
+                const action = message.includes('Chưa cấu hình')
+                    ? await vscode.window.showWarningMessage(
+                        message,
+                        'Mở cấu hình'
+                    )
+                    : undefined;
+
+                if (action === 'Mở cấu hình') {
+                    await openDataChecksFile();
+                } else if (!action) {
+                    vscode.window.showErrorMessage(
+                        `Không thể kiểm tra dữ liệu hôm nay: ${message}`
+                    );
+                }
+            }
+        }
+    );
+
+    const checkDataByDateCmd = vscode.commands.registerCommand(
+        'sql-table-reader.checkDataByDate',
+        async (treeItem: any) => {
+            const cfg = treeItem?.dbConfig as NamedSqlConfig | undefined;
+            const tableName = treeItem?.tableName
+                ? String(treeItem.tableName)
+                : '';
+
+            if (!cfg || !tableName) {
+                return;
+            }
+
+            const input = await vscode.window.showInputBox({
+                title: 'Kiểm tra dữ liệu theo ngày',
+                prompt: 'Nhập ngày theo định dạng DD/MM/YYYY',
+                placeHolder: 'Ví dụ: 28/12/2026',
+                validateInput: value => {
+                    if (!value.trim()) {
+                        return 'Vui lòng nhập ngày';
+                    }
+                    return parseDataCheckDate(value)
+                        ? undefined
+                        : 'Ngày không hợp lệ. Dùng định dạng DD/MM/YYYY';
+                }
+            });
+            if (input === undefined) {
+                return;
+            }
+
+            const selectedDate = parseDataCheckDate(input);
+            if (!selectedDate) {
+                return;
+            }
+
+            try {
+                const result = await vscode.window.withProgress(
+                    {
+                        location: vscode.ProgressLocation.Notification,
+                        title: `Kiểm tra dữ liệu ngày ${input.trim()}: ${tableName}`,
+                        cancellable: false
+                    },
+                    () => runDataChecks(cfg, tableName, selectedDate)
+                );
+
+                treeProvider.setDataCheckStatus(
+                    cfg,
+                    tableName,
+                    result
+                );
+
+                const detail = result.results
+                    .map(item =>
+                        `${item.success ? '✓' : '✗'} ${item.name}: ${item.value}`
+                    )
+                    .join(' | ');
+                const message =
+                    `Dữ liệu ngày ${input.trim()}: ${detail}`;
+
+                if (result.success) {
+                    vscode.window.showInformationMessage(message);
+                } else {
+                    vscode.window.showWarningMessage(message);
+                }
+            } catch (error) {
+                const message = error instanceof Error
+                    ? error.message
+                    : String(error);
+                vscode.window.showErrorMessage(
+                    `Không thể kiểm tra dữ liệu ngày ${input.trim()}: ${message}`
+                );
+            }
+        }
+    );
+
     const configChangeListener = vscode.workspace.onDidChangeConfiguration(async e => {
         if (e.affectsConfiguration('sql-table-reader.connections')) {
             await clearAllPoolsAndCache();
@@ -170,6 +314,8 @@ export function registerDbCommands(context: vscode.ExtensionContext) {
         configChangeListener,
         openViewCmd,
         openViewDataCmd,
-        openProcedureCmd
+        openProcedureCmd,
+        checkDataTodayCmd,
+        checkDataByDateCmd
     );
 }

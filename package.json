@@ -2,7 +2,7 @@
   "name": "sql-vscode",
   "displayName": "sql-vscode",
   "description": "truy van sql server",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "repository": {
     "type": "git",
     "url": "https://github.com"
@@ -129,31 +129,49 @@
         "icon": "$(gear)"
       },
       {
+        "command": "sql-table-reader.openDisplayLabels",
+        "title": "SQL Server: Cấu hình nhãn cột và giá trị",
+        "icon": "$(symbol-string)"
+      },
+      {
+        "command": "sql-table-reader.openDataChecks",
+        "title": "SQL Server: Cấu hình kiểm tra dữ liệu hôm nay",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "sql-table-reader.checkDataToday",
+        "title": "SQL Server: Kiểm tra dữ liệu hôm nay"
+      },
+      {
+        "command": "sql-table-reader.checkDataByDate",
+        "title": "SQL Server: Kiểm tra dữ liệu theo ngày..."
+      },
+      {
         "command": "sql-table-reader.createTableGroup",
-        "title": "SQL Server: Tạo nhóm bảng",
+        "title": "SQL Server: Tạo nhóm nghiệp vụ",
         "icon": "$(new-folder)"
       },
       {
         "command": "sql-table-reader.exportTableGroups",
-        "title": "SQL Server: Xuất nhóm bảng ra JSON",
+        "title": "SQL Server: Xuất nhóm nghiệp vụ ra JSON",
         "icon": "$(cloud-upload)"
       },
       {
         "command": "sql-table-reader.importTableGroups",
-        "title": "SQL Server: Nhập nhóm bảng từ JSON",
+        "title": "SQL Server: Nhập nhóm nghiệp vụ từ JSON",
         "icon": "$(cloud-download)"
       },
       {
         "command": "sql-table-reader.addTableToGroup",
-        "title": "SQL Server: Thêm bảng vào nhóm"
+        "title": "SQL Server: Thêm đối tượng vào nhóm"
       },
       {
         "command": "sql-table-reader.removeTableFromGroup",
-        "title": "SQL Server: Bỏ bảng khỏi nhóm"
+        "title": "SQL Server: Bỏ đối tượng khỏi nhóm"
       },
       {
         "command": "sql-table-reader.deleteTableGroup",
-        "title": "SQL Server: Xóa nhóm bảng"
+        "title": "SQL Server: Xóa nhóm nghiệp vụ"
       },
       {
         "command": "sql-table-reader.followTable",
@@ -289,6 +307,16 @@
           "group": "navigation@4"
         },
         {
+          "command": "sql-table-reader.openDisplayLabels",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@4"
+        },
+        {
+          "command": "sql-table-reader.openDataChecks",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@4"
+        },
+        {
           "command": "sql-table-reader.createSqlFile",
           "when": "view == sqlFilesView",
           "group": "navigation@1"
@@ -306,13 +334,23 @@
       ],
       "view/item/context": [
         {
+          "command": "sql-table-reader.checkDataToday",
+          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|tableGroupMemberItem/",
+          "group": "1_check"
+        },
+        {
+          "command": "sql-table-reader.checkDataByDate",
+          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|tableGroupMemberItem/",
+          "group": "1_check"
+        },
+        {
           "command": "sql-table-reader.addTableToGroup",
-          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|groupMemberItem/",
+          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|sqlViewItem|procedureItem|.*GroupMemberItem/",
           "group": "2_group"
         },
         {
           "command": "sql-table-reader.removeTableFromGroup",
-          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|groupMemberItem/",
+          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|sqlViewItem|procedureItem|.*GroupMemberItem/",
           "group": "2_group"
         },
         {
@@ -322,12 +360,12 @@
         },
         {
           "command": "sql-table-reader.followTable",
-          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|groupMemberItem/",
+          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|tableGroupMemberItem/",
           "group": "1_follow"
         },
         {
           "command": "sql-table-reader.unfollowTable",
-          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|groupMemberItem/",
+          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|tableGroupMemberItem/",
           "group": "1_follow"
         },
         {
@@ -337,7 +375,7 @@
         },
         {
           "command": "sql-table-reader.openViewDataFromTree",
-          "when": "view == sqlConnectionsView && viewItem == sqlViewItem",
+          "when": "view == sqlConnectionsView && viewItem =~ /sqlViewItem|viewGroupMemberItem/",
           "group": "1_view"
         },
         {

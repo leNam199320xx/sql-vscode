@@ -342,7 +342,7 @@ export interface TableSaveResult {
 function q8QuoteTableName(tableName: string): string {
     const parts = tableName.split('.');
 
-    if (parts.length < 1 || parts.length > 2) {
+    if (parts.length < 1 || parts.length > 3) {
         throw new Error('Tên bảng không hợp lệ.');
     }
 

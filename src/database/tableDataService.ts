@@ -21,7 +21,8 @@ import { quoteTableName } from './sqlIdentifiers';
 export async function fetchTableData(
     cfg: NamedSqlConfig,
     tableName: string,
-    bypassCache = false
+    bypassCache = false,
+    filter?: { column: string; value: unknown }
 ): Promise<{
     rows: any[];
     fromCache: boolean;
@@ -30,7 +31,7 @@ export async function fetchTableData(
     const now = Date.now();
 
     // 1. Kiểm tra Cache.
-    if (!bypassCache) {
+    if (!bypassCache && !filter) {
         const cached = getCachedTableData<any[]>(
             cfg,
             tableName,
@@ -51,25 +52,38 @@ export async function fetchTableData(
 
     // 3. Chuẩn hóa tên bảng.
     const safeTableName = quoteTableName(tableName);
+    const whereClause = filter
+        ? ` WHERE ${quoteIdentifier(filter.column)} = @filterValue`
+        : '';
+    const request = pool.request();
+    if (filter) {
+        request.input('filterValue', filter.value);
+    }
 
     // 4. Truy vấn dữ liệu.
-    const result = await pool.request().query(
-        `SELECT TOP 200 * FROM ${safeTableName}`
+    const result = await request.query(
+        `SELECT TOP 200 * FROM ${safeTableName}${whereClause}`
     );
 
     const rows = result.recordset || [];
 
     // 5. Cập nhật Cache.
-    setCachedTableData(
-        cfg,
-        tableName,
-        rows,
-        now
-    );
+    if (!filter) {
+        setCachedTableData(
+            cfg,
+            tableName,
+            rows,
+            now
+        );
+    }
 
     return {
         rows,
         fromCache: false,
         timestamp: now
     };
+}
+
+function quoteIdentifier(identifier: string): string {
+    return `[${identifier.trim().replace(/[\[\]]/g, '')}]`;
 }

@@ -14,9 +14,18 @@
         const dtype = (td.dataset.dtype || '').toLowerCase();
         const isDateCol = dtype.includes('date') || dtype.includes('time');
 
-        const currentText = (td.classList.contains('null-val') || td.classList.contains('getdate-val'))
+        const rawValue = isNewRow
+            ? newRows[rowIndex][colName]
+            : (pendingEdits[rowIndex]?.hasOwnProperty(colName)
+                ? pendingEdits[rowIndex][colName]
+                : originalRows[rowIndex][colName]);
+        const currentText = (
+            rawValue === null ||
+            rawValue === undefined ||
+            rawValue === '__GETDATE__'
+        )
             ? ''
-            : td.textContent;
+            : getRawCellText(rawValue);
 
         const wrapper = document.createElement('div');
         wrapper.className = 'editor-wrapper';
@@ -77,7 +86,7 @@
                 td.textContent = 'GETDATE()';
                 td.classList.add('getdate-val');
             } else {
-                td.textContent = String(finalVal);
+                setCellDisplayContent(td, colName, finalVal);
             }
 
             if (isNewRow) {

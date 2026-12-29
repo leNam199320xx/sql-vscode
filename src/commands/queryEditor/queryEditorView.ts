@@ -7,12 +7,14 @@ import type {
     PaginatedQueryResult,
     QueryResultSet
 } from '../../sqlService';
+import type { DisplayLabelDocument } from '../../database/displayLabels';
 
 export interface QueryEditorViewOptions {
     panel: vscode.WebviewPanel;
     extensionUri: vscode.Uri;
     dbLabel: string;
     tableNames: string[];
+    displayLabels: DisplayLabelDocument;
 }
 
 export interface RenderQueryViewOptions {
@@ -24,6 +26,7 @@ export interface RenderQueryViewOptions {
     detectedSchemas?: any[];
     pagination?: PaginatedQueryResult;
     resultSets?: QueryResultSet[];
+    displayLabels?: DisplayLabelDocument;
 }
 
 export class QueryEditorView {
@@ -31,12 +34,14 @@ export class QueryEditorView {
     private readonly extensionUri: vscode.Uri;
     private readonly dbLabel: string;
     private readonly tableNames: string[];
+    private readonly displayLabels: DisplayLabelDocument;
 
     constructor(options: QueryEditorViewOptions) {
         this.panel = options.panel;
         this.extensionUri = options.extensionUri;
         this.dbLabel = options.dbLabel;
         this.tableNames = options.tableNames;
+        this.displayLabels = options.displayLabels;
     }
 
     render(options: RenderQueryViewOptions): void {
@@ -48,7 +53,8 @@ export class QueryEditorView {
             detectedPks = [],
             detectedSchemas = [],
             pagination,
-            resultSets
+            resultSets,
+            displayLabels = this.displayLabels
         } = options;
 
         const queryCanEdit =
@@ -70,7 +76,8 @@ export class QueryEditorView {
             detectedTable,
             pagination,
             resultSets,
-            'query'
+            'query',
+            displayLabels
         );
     }
 

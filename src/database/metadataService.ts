@@ -43,7 +43,7 @@ export async function fetchPrimaryKeys(
     const parts = tableName.split('.');
 
     const schema = parts.length > 1
-        ? parts[0].replace(/[\[\]]/g, '')
+        ? parts[parts.length - 2].replace(/[\[\]]/g, '')
         : 'dbo';
 
     const table = parts[parts.length - 1]
@@ -86,7 +86,7 @@ export async function fetchTableSchema(
     const parts = tableName.split('.');
 
     const schema = parts.length > 1
-        ? parts[0].replace(/[\[\]]/g, '')
+        ? parts[parts.length - 2].replace(/[\[\]]/g, '')
         : 'dbo';
 
     const table = parts[parts.length - 1]

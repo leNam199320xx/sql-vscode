@@ -128,6 +128,21 @@ async function enrichSingleResultSet(
         );
     }
 
+    const sourceParts = sourceTable
+        .split('.')
+        .map(part => part.replace(/^\[|\]$/g, ''));
+
+    if (
+        sourceParts.length === 3 &&
+        sourceParts[0].toLowerCase() !==
+            String(config.database || '').toLowerCase()
+    ) {
+        return createReadOnlyResult(
+            resultSet,
+            `Chỉnh sửa bảng thuộc database khác "${sourceParts[0]}" chưa được hỗ trợ.`
+        );
+    }
+
     const cacheKey = sourceTable.toLowerCase();
 
     let metadataPromise = metadataCache.get(cacheKey);

@@ -16,16 +16,35 @@ import { getCachedOrLiveTables, postWebviewToast, handleExportMessage, extractSi
 import { addQueryHistory } from '../database/queryHistory';
 import { getCreateTableScript } from '../database/createTableScript';
 import { followTarget, parseTableName, unfollowTarget } from './followActions';
+import {
+    loadDisplayLabels,
+    promptColumnDisplayLabel,
+    promptValueDisplayLabel,
+    resolveDisplayLabels
+} from '../database/displayLabels';
+import { extractEditableTableSource } from '../database/resultSetSource';
+import { hydrateVirtualJoins } from '../database/virtualJoins';
+
+function normalizeTableName(tableName: string): string {
+    return tableName
+        .replace(/\s*\.\s*/g, '.')
+        .replace(/[\[\]]/g, '')
+        .toLowerCase();
+}
 
 export async function openTableGrid(
     context: vscode.ExtensionContext,
     selectedConfig: NamedSqlConfig,
-    tableName: string
+    tableName: string,
+    initialFilter?: { column: string; value: unknown }
 ) {
     const dbLabel = selectedConfig.name || selectedConfig.database || 'SQL Server';
-    const defaultQuery = `SELECT TOP 200 * FROM ${tableName}`;
+    const defaultQuery = initialFilter
+        ? `SELECT TOP 200 * FROM ${tableName} WHERE ${initialFilter.column} = '${String(initialFilter.value).replace(/'/g, "''")}'`
+        : `SELECT TOP 200 * FROM ${tableName}`;
     let lastExecutedQuery: string | undefined;
     let activeGridRequest: { cancel(): void } | undefined;
+    const displayLabels = await loadDisplayLabels(selectedConfig);
     await vscode.window.withProgress(
         {
             location: vscode.ProgressLocation.Notification,
@@ -35,7 +54,12 @@ export async function openTableGrid(
         async () => {
             try {
                 const [{ rows, fromCache, timestamp }, primaryKeys, schemas, tableNames] = await Promise.all([
-                    fetchTableData(selectedConfig, tableName, false),
+                    fetchTableData(
+                        selectedConfig,
+                        tableName,
+                        Boolean(initialFilter),
+                        initialFilter
+                    ),
                     fetchPrimaryKeys(selectedConfig, tableName),
                     fetchTableSchema(selectedConfig, tableName),
                     getCachedOrLiveTables(context, selectedConfig)
@@ -51,7 +75,18 @@ export async function openTableGrid(
                     }
                 );
 
-                const renderTable = (dataRows: any[], isCached: boolean, ts: number) => {
+                const renderTable = async (
+                    dataRows: any[],
+                    isCached: boolean,
+                    ts: number
+                ) => {
+                    const hydratedLabels = await hydrateVirtualJoins(
+                        selectedConfig,
+                        displayLabels,
+                        tableName,
+                        dataRows
+                    );
+
                     panel.webview.html = getWebviewContent(
                         panel.webview,
                         context.extensionUri,
@@ -64,18 +99,27 @@ export async function openTableGrid(
                         defaultQuery,
                         false,
                         tableNames,
-                        tableName
+                        tableName,
+                        undefined,
+                        undefined,
+                        'table',
+                        hydratedLabels
                     );
                 };
 
-                renderTable(rows, fromCache, timestamp);
+                await renderTable(rows, fromCache, timestamp);
 
                 panel.webview.onDidReceiveMessage(
                     async message => {
                         if (message.command === 'refresh') {
                             try {
-                                const fresh = await fetchTableData(selectedConfig, tableName, true);
-                                renderTable(fresh.rows, fresh.fromCache, fresh.timestamp);
+                                const fresh = await fetchTableData(
+                                    selectedConfig,
+                                    tableName,
+                                    true,
+                                    initialFilter
+                                );
+                                await renderTable(fresh.rows, fresh.fromCache, fresh.timestamp);
                                 postWebviewToast(panel, 'info', `Đã làm mới dữ liệu bảng ${tableName}`);
                             } catch (err: any) {
                                 postWebviewToast(panel, 'error', `Lỗi làm mới: ${err.message}`);
@@ -101,8 +145,13 @@ export async function openTableGrid(
                                 inserted = summary.inserted;
                                 updated = summary.updated;
                                 deleted = summary.deleted;
-                                const fresh = await fetchTableData(selectedConfig, tableName, true);
-                                renderTable(fresh.rows, fresh.fromCache, fresh.timestamp);
+                                const fresh = await fetchTableData(
+                                    selectedConfig,
+                                    tableName,
+                                    true,
+                                    initialFilter
+                                );
+                                await renderTable(fresh.rows, fresh.fromCache, fresh.timestamp);
                                 postWebviewToast(
                                     panel,
                                     'success',
@@ -148,6 +197,36 @@ export async function openTableGrid(
                                 const displayRows = queryResult.rows.length > 0
                                     ? queryResult.rows
                                     : rows;
+                                const editableSource =
+                                    extractEditableTableSource(queryText);
+                                const resultColumns =
+                                    queryResult.columns ??
+                                    (displayRows[0]
+                                        ? Object.keys(displayRows[0])
+                                        : []);
+                                const normalizedColumns = new Set(
+                                    resultColumns.map(column =>
+                                        column.toLowerCase()
+                                    )
+                                );
+                                const queryCanEdit = Boolean(
+                                    editableSource &&
+                                    normalizeTableName(editableSource) ===
+                                        normalizeTableName(tableName) &&
+                                    detectedPks.length > 0 &&
+                                    detectedPks.every(key =>
+                                        normalizedColumns.has(
+                                            key.toLowerCase()
+                                        )
+                                    )
+                                );
+                                const hydratedLabels =
+                                    await hydrateVirtualJoins(
+                                        selectedConfig,
+                                        displayLabels,
+                                        targetTable,
+                                        displayRows
+                                    );
 
                                 panel.webview.html = getWebviewContent(
                                     panel.webview,
@@ -159,10 +238,13 @@ export async function openTableGrid(
                                     detectedPks,
                                     detectedSchemas,
                                     queryText,
-                                    true,
+                                    !queryCanEdit,
                                     tableNames,
                                     targetTable,
-                                    queryResult
+                                    queryResult,
+                                    undefined,
+                                    'query',
+                                    hydratedLabels
                                 );
 
                                 const msg = queryResult.isPaginated
@@ -210,6 +292,154 @@ export async function openTableGrid(
                                     error: err?.message ?? String(err)
                                 });
                             }
+                        } else if (message.command === 'openVirtualJoin') {
+                            const targetTable =
+                                typeof message.table === 'string'
+                                    ? message.table.trim()
+                                    : '';
+                            const targetColumn =
+                                typeof message.column === 'string'
+                                    ? message.column.trim()
+                                    : '';
+                            const targetValue =
+                                message.value === null ||
+                                message.value === undefined
+                                    ? undefined
+                                    : String(message.value);
+
+                            if (
+                                !targetTable ||
+                                !targetColumn ||
+                                targetValue === undefined
+                            ) {
+                                postWebviewToast(
+                                    panel,
+                                    'error',
+                                    'Thông tin join ảo không hợp lệ.'
+                                );
+                                return;
+                            }
+
+                            await openTableGrid(
+                                context,
+                                selectedConfig,
+                                targetTable,
+                                { column: targetColumn, value: targetValue }
+                            );
+                        } else if (message.command === 'editColumnLabel') {
+                            const column =
+                                typeof message.column === 'string'
+                                    ? message.column.trim()
+                                    : '';
+                            const sourceTable =
+                                typeof message.table === 'string'
+                                    ? message.table.trim()
+                                    : '';
+                            if (!column || !sourceTable) {
+                                return;
+                            }
+
+                            const label = await promptColumnDisplayLabel(
+                                selectedConfig,
+                                sourceTable,
+                                column
+                            );
+                            if (label !== undefined) {
+                                await panel.webview.postMessage({
+                                    command: 'columnLabelUpdated',
+                                    table: sourceTable,
+                                    column,
+                                    label
+                                });
+                            }
+                        } else if (message.command === 'editValueLabel') {
+                            const column =
+                                typeof message.column === 'string'
+                                    ? message.column.trim()
+                                    : '';
+                            const sourceTable =
+                                typeof message.table === 'string'
+                                    ? message.table.trim()
+                                    : '';
+                            const value =
+                                message.value === null ||
+                                message.value === undefined
+                                    ? undefined
+                                    : String(message.value);
+                            if (!column || !sourceTable || value === undefined) {
+                                return;
+                            }
+
+                            try {
+                                const label = await promptValueDisplayLabel(
+                                    selectedConfig,
+                                    sourceTable,
+                                    column,
+                                    value
+                                );
+                                if (label !== undefined) {
+                                    await panel.webview.postMessage({
+                                        command: 'valueLabelUpdated',
+                                        table: sourceTable,
+                                        column,
+                                        value,
+                                        label
+                                    });
+                                }
+                            } catch (error) {
+                                postWebviewToast(
+                                    panel,
+                                    'error',
+                                    `Không thể lưu nhãn giá trị: ${
+                                        error instanceof Error
+                                            ? error.message
+                                            : String(error)
+                                    }`
+                                );
+                            }
+                        } else if (message.command === 'reloadVirtualJoin') {
+                            const column =
+                                typeof message.column === 'string'
+                                    ? message.column.trim()
+                                    : '';
+                            const sourceTable =
+                                typeof message.table === 'string'
+                                    ? message.table.trim()
+                                    : '';
+                            const values: unknown[] =
+                                Array.isArray(message.values)
+                                    ? message.values
+                                    : [];
+                            if (!column || !sourceTable) {
+                                return;
+                            }
+
+                            const rows = values.map(value => ({
+                                [column]: value
+                            }));
+                            const hydrated = await hydrateVirtualJoins(
+                                selectedConfig,
+                                await loadDisplayLabels(selectedConfig),
+                                sourceTable,
+                                rows,
+                                { forceReloadColumn: column }
+                            );
+                            const resolved = resolveDisplayLabels(
+                                hydrated,
+                                sourceTable
+                            ).columns[column.toLowerCase()]?.resolvedValues ?? {};
+
+                            await panel.webview.postMessage({
+                                command: 'virtualJoinReloaded',
+                                table: sourceTable,
+                                column,
+                                resolved
+                            });
+                            postWebviewToast(
+                                panel,
+                                'success',
+                                `Đã tải lại cache join ảo cho ${column}.`
+                            );
                         } else if (message.command === 'followTable') {
                             const { schema, table } = parseTableName(tableName);
                             await followTarget({ cfg: selectedConfig, schema, table });

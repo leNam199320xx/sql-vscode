@@ -1,7 +1,12 @@
 ﻿PROJECT STRUCTURE
 Root: F:\sql-vscode
-Generated: 2026-12-25 10:28:44
+Generated: 2026-12-29 12:26:31
 
+|-- .vscode/
+|   |-- extensions.json
+|   |-- launch.json
+|   |-- settings.json
+|   \-- tasks.json
 |-- src/
 |   |-- commands/
 |   |   |-- queryEditor/
@@ -20,10 +25,13 @@ Generated: 2026-12-25 10:28:44
 |   |   |   \-- types.ts
 |   |   |-- dbCommands.ts
 |   |   |-- fileCommands.ts
+|   |   |-- followActions.ts
+|   |   |-- followCommands.ts
 |   |   |-- gridCommands.ts
 |   |   |-- gridHelpers.ts
 |   |   |-- queryEditorPanel.ts
-|   |   \-- tableGridPanel.ts
+|   |   |-- tableGridPanel.ts
+|   |   \-- tableGroupCommands.ts
 |   |-- database/
 |   |   |-- query/
 |   |   |   |-- exportQueryService.ts
@@ -34,18 +42,29 @@ Generated: 2026-12-25 10:28:44
 |   |   |   \-- streamEngine.ts
 |   |   |-- configService.ts
 |   |   |-- connectionPool.ts
+|   |   |-- createTableScript.ts
 |   |   |-- crudService.ts
+|   |   |-- dataChecks.ts
+|   |   |-- displayLabels.ts
 |   |   |-- metadataService.ts
 |   |   |-- queryCache.ts
+|   |   |-- queryHistory.ts
 |   |   |-- queryService.ts
 |   |   |-- resultSetSource.ts
+|   |   |-- sqlIdentifiers.ts
 |   |   |-- tableDataService.ts
-|   |   \-- types.ts
+|   |   |-- tableGroups.ts
+|   |   |-- tableWatcher.ts
+|   |   |-- types.ts
+|   |   \-- virtualJoins.ts
 |   |-- export/
 |   |   |-- fullExportController.ts
 |   |   \-- streamExportWriter.ts
 |   |-- test/
-|   |   \-- extension.test.ts
+|   |   |-- extension.test.ts
+|   |   |-- queryHelpers.test.ts
+|   |   |-- resultSetSource.test.ts
+|   |   \-- sqlIdentifiers.test.ts
 |   |-- dbTreeProvider.ts
 |   |-- extension.ts
 |   |-- fileTreeProvider.ts
@@ -53,26 +72,37 @@ Generated: 2026-12-25 10:28:44
 |   \-- sqlService.ts
 |-- wwwroot/
 |   |-- js/
+|   |   |-- sqlEditor/
+|   |   |   |-- sqlAutocomplete.js
+|   |   |   |-- sqlEditor.js
+|   |   |   |-- sqlEditorActions.js
+|   |   |   |-- sqlEditorUI.js
+|   |   |   |-- sqlFormatter.js
+|   |   |   |-- sqlHighlighter.js
+|   |   |   |-- sqlLexer.js
+|   |   |   \-- sqlPagination.js
+|   |   |-- vendor/
+|   |   |   \-- sql-formatter.min.js
 |   |   |-- cellEditor.js
 |   |   |-- exportManager.js
 |   |   |-- rowActions.js
 |   |   |-- sqlEditor.js
 |   |   |-- sqlGenerator.js
+|   |   |-- sqlTableResolver.js
 |   |   |-- stateAndHelpers.js
 |   |   \-- toolbarActions.js
 |   |-- grid.css
 |   \-- index.html
 |-- .gitignore
-|-- .vscodeignore
 |-- .vscode-test.mjs
+|-- .vscodeignore
 |-- CHANGELOG.md
 |-- esbuild.js
 |-- eslint.config.mjs
 |-- LICENSE.txt
+|-- package-lock.json
 |-- package.json
-|-- PROJECT_STRUCTURE.txt
+|-- project-structure.txt
 |-- README.md
-|-- sql-vscode-0.0.1.vsix
-|-- sql-vscode-0.0.2.vsix
 |-- tsconfig.json
 \-- vsc-extension-quickstart.md

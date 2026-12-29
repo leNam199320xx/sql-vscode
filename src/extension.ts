@@ -8,12 +8,18 @@ import { registerFollowCommands } from './commands/followCommands';
 import { stopAllFollows } from './database/tableWatcher';
 import { initTableGroups } from './database/tableGroups';
 import { registerTableGroupCommands } from './commands/tableGroupCommands';
+import { registerDisplayLabelCommands } from './database/displayLabels';
+import { registerDataCheckCommands } from './database/dataChecks';
+import { initVirtualJoinCache } from './database/virtualJoins';
 
 export function activate(context: vscode.ExtensionContext) {
     initSecretStorage(context.secrets);
     initQueryHistory(context.globalState);
     initTableGroups(context.globalState);
     registerTableGroupCommands(context);
+    registerDisplayLabelCommands(context);
+    registerDataCheckCommands(context);
+    initVirtualJoinCache(context.globalState);
 
     context.subscriptions.push(
         vscode.commands.registerCommand('sql-table-reader.showQueryHistory', async () => {

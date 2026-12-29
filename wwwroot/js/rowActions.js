@@ -117,10 +117,7 @@ function insertNewRowIntoDom(rowObj) {
             displayVal = 'NULL';
             extraClass = 'null-val editable-cell';
         } else {
-            displayVal =
-                typeof val === 'object'
-                    ? JSON.stringify(val)
-                    : String(val);
+            displayVal = getCellDisplayText(col, val);
 
             extraClass = 'editable-cell';
         }

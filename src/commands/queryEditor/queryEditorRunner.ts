@@ -21,12 +21,20 @@ import {
 import {
     QueryEditorView
 } from './queryEditorView';
+import type { NamedSqlConfig } from '../../sqlService';
+import type {
+    DisplayLabelDocument,
+    ObjectDisplayLabel
+} from '../../database/displayLabels';
+import { hydrateVirtualJoins } from '../../database/virtualJoins';
 
 export interface QueryEditorRunnerOptions {
     panel: vscode.WebviewPanel;
     session: QueryEditorSession;
     execution: QueryExecution;
     view: QueryEditorView;
+    config: NamedSqlConfig;
+    displayLabels: DisplayLabelDocument;
 }
 
 export class QueryEditorRunner {
@@ -34,12 +42,16 @@ export class QueryEditorRunner {
     private readonly session: QueryEditorSession;
     private readonly execution: QueryExecution;
     private readonly view: QueryEditorView;
+    private readonly config: NamedSqlConfig;
+    private readonly displayLabels: DisplayLabelDocument;
 
     constructor(options: QueryEditorRunnerOptions) {
         this.panel = options.panel;
         this.session = options.session;
         this.execution = options.execution;
         this.view = options.view;
+        this.config = options.config;
+        this.displayLabels = options.displayLabels;
     }
 
     async run(
@@ -109,6 +121,29 @@ export class QueryEditorRunner {
                 : detectedTable
                     ? `Query: ${detectedTable}`
                     : 'Kết quả truy vấn';
+            const hydratedObjects: ObjectDisplayLabel[] = [];
+
+            for (const result of resultSets) {
+                if (!result.sourceTable) {
+                    continue;
+                }
+
+                const hydrated = await hydrateVirtualJoins(
+                    this.config,
+                    this.displayLabels,
+                    result.sourceTable,
+                    result.rows
+                );
+                hydratedObjects.push(...hydrated.objects);
+            }
+
+            const hydratedLabels: DisplayLabelDocument = {
+                version: 1,
+                activeDatabase: this.config.database,
+                objects: hydratedObjects.length > 0
+                    ? hydratedObjects
+                    : this.displayLabels.objects
+            };
 
             this.view.render({
                 titleSuffix,
@@ -118,7 +153,8 @@ export class QueryEditorRunner {
                 detectedPks,
                 detectedSchemas,
                 pagination,
-                resultSets
+                resultSets,
+                displayLabels: hydratedLabels
             });
 
             let messageText: string;

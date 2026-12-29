@@ -85,25 +85,6 @@ function saveAllChanges() {
 }
 
 /**
- * Hiển thị giá trị của cell.
- */
-function formatResultCellValue(value) {
-    if (value === null || value === undefined) {
-        return 'NULL';
-    }
-
-    if (value instanceof Date) {
-        return value.toISOString();
-    }
-
-    if (typeof value === 'object') {
-        return JSON.stringify(value) ?? String(value);
-    }
-
-    return String(value);
-}
-
-/**
  * Render lại bảng của một Result Set.
  *
  * Không thay thế các Result Panel khác.
@@ -150,9 +131,10 @@ function renderSingleResultGrid(index) {
         const schema = state.schemaMap[lower];
 
         const th = document.createElement('th');
+        th.dataset.col = col;
 
         th.textContent =
-            `${primaryKeySet.has(lower) ? '🔑 ' : ''}${col}`;
+            `${primaryKeySet.has(lower) ? '🔑 ' : ''}${getColumnDisplayName(col)}`;
 
         th.title = schema?.dataType || '';
 
@@ -233,7 +215,7 @@ function renderSingleResultGrid(index) {
                 td.classList.add('editable-cell');
             }
 
-            td.textContent = formatResultCellValue(value);
+            setCellDisplayContent(td, col, value);
 
             tr.appendChild(td);
         }
@@ -414,6 +396,125 @@ window.addEventListener('message', event => {
         clearCommittedResultSetChanges(
             Number(message.resultSetIndex)
         );
+    } else if (message.command === 'columnLabelUpdated') {
+        const table = String(message.table || '');
+        const column = String(message.column || '').toLowerCase();
+        const label = String(message.label || '');
+
+        for (const state of resultSetStates) {
+            if (
+                String(state.currentTableName || '').toLowerCase() !==
+                table.toLowerCase()
+            ) {
+                continue;
+            }
+
+            const columnConfig =
+                state.displayLabels.columns[column] || {};
+            if (label) {
+                columnConfig.label = label;
+            } else {
+                delete columnConfig.label;
+            }
+            state.displayLabels.columns[column] = columnConfig;
+        }
+
+        const activeRoot =
+            document.querySelector('.result-grid-panel.active') ||
+            document.querySelector('.table-container');
+        activeRoot?.querySelectorAll('th[data-col]').forEach(header => {
+            if (header.dataset.col?.toLowerCase() !== column) {
+                return;
+            }
+
+            const state = getActiveGridResultSet().state;
+            const pkPrefix = state.pkList
+                .map(key => key.toLowerCase())
+                .includes(column)
+                ? '🔑 '
+                : '';
+            header.textContent =
+                `${pkPrefix}${getColumnDisplayName(header.dataset.col)}`;
+        });
+    } else if (message.command === 'valueLabelUpdated') {
+        const table = String(message.table || '');
+        const column = String(message.column || '').toLowerCase();
+        const value = String(message.value ?? '');
+        const label = String(message.label || '');
+
+        for (const state of resultSetStates) {
+            if (
+                String(state.currentTableName || '').toLowerCase() !==
+                table.toLowerCase()
+            ) {
+                continue;
+            }
+
+            const columnConfig =
+                state.displayLabels.columns[column] || {};
+            columnConfig.values = {
+                ...(columnConfig.values || {})
+            };
+            if (label) {
+                columnConfig.values[value] = label;
+            } else {
+                delete columnConfig.values[value];
+                if (Object.keys(columnConfig.values).length === 0) {
+                    delete columnConfig.values;
+                }
+            }
+            state.displayLabels.columns[column] = columnConfig;
+        }
+
+        const activeRoot =
+            document.querySelector('.result-grid-panel.active') ||
+            document.querySelector('.table-container');
+        activeRoot?.querySelectorAll('td[data-col]').forEach(cell => {
+            if (cell.dataset.col?.toLowerCase() !== column) {
+                return;
+            }
+
+            const rawValue = getCellRawValue(cell);
+            if (rawValue !== undefined && getRawCellText(rawValue) === value) {
+                setCellDisplayContent(cell, cell.dataset.col, rawValue);
+            }
+        });
+    } else if (message.command === 'virtualJoinReloaded') {
+        const table = String(message.table || '');
+        const column = String(message.column || '').toLowerCase();
+        const resolved =
+            message.resolved &&
+            typeof message.resolved === 'object'
+                ? message.resolved
+                : {};
+
+        for (const state of resultSetStates) {
+            if (
+                String(state.currentTableName || '').toLowerCase() !==
+                table.toLowerCase()
+            ) {
+                continue;
+            }
+            const columnConfig =
+                state.displayLabels.columns[column] || {};
+            columnConfig.resolvedValues = { ...resolved };
+            state.displayLabels.columns[column] = columnConfig;
+        }
+
+        displayLabels =
+            getActiveGridResultSet().state.displayLabels;
+        const activeRoot =
+            document.querySelector('.result-grid-panel.active') ||
+            document.querySelector('.table-container');
+        activeRoot?.querySelectorAll('td[data-col]').forEach(cell => {
+            if (cell.dataset.col?.toLowerCase() !== column) {
+                return;
+            }
+            const rawValue = getCellRawValue(cell);
+            if (rawValue !== null && rawValue !== undefined) {
+                setCellDisplayContent(cell, cell.dataset.col, rawValue);
+            }
+        });
     }
 });
 

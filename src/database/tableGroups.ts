@@ -1,13 +1,15 @@
 import * as vscode from 'vscode';
 
 /**
- * Một bảng trong nhóm. Định danh là (connectionKey, table), nên cùng tên bảng
- * ở hai database khác nhau là hai thành viên khác nhau.
+ * Một đối tượng trong nhóm. Dữ liệu cũ không có objectType được xem là table.
  */
+export type GroupObjectType = 'table' | 'view' | 'procedure';
+
 export interface GroupMember {
     connectionKey: string;
     connectionName: string;
     table: string;
+    objectType?: GroupObjectType;
 }
 
 /** { [groupName]: GroupMember[] } */
@@ -26,7 +28,16 @@ export function initTableGroups(state: vscode.Memento): void {
 }
 
 function readAll(): GroupMap {
-    return memento?.get<GroupMap>(STORAGE_KEY, {}) ?? {};
+    const stored = memento?.get<GroupMap>(STORAGE_KEY, {}) ?? {};
+    const safe = Object.create(null) as GroupMap;
+
+    for (const [name, members] of Object.entries(stored)) {
+        if (Array.isArray(members)) {
+            safe[name] = members;
+        }
+    }
+
+    return safe;
 }
 
 async function writeAll(all: GroupMap): Promise<void> {
@@ -35,7 +46,11 @@ async function writeAll(all: GroupMap): Promise<void> {
 }
 
 function sameMember(a: GroupMember, b: GroupMember): boolean {
-    return a.connectionKey === b.connectionKey && a.table === b.table;
+    return (
+        a.connectionKey === b.connectionKey &&
+        a.table === b.table &&
+        (a.objectType ?? 'table') === (b.objectType ?? 'table')
+    );
 }
 
 /**
@@ -43,7 +58,7 @@ function sameMember(a: GroupMember, b: GroupMember): boolean {
  */
 export function getGroups(): GroupMap {
     const all = readAll();
-    const sorted: GroupMap = {};
+    const sorted = Object.create(null) as GroupMap;
 
     for (const name of Object.keys(all).sort()) {
         sorted[name] = all[name];
@@ -53,10 +68,14 @@ export function getGroups(): GroupMap {
 }
 
 /**
- * Các nhóm đang chứa một bảng của một kết nối.
+ * Các nhóm đang chứa một đối tượng của một kết nối.
  */
-export function groupsOfTable(connectionKey: string, table: string): string[] {
-    const probe = { connectionKey, table, connectionName: '' };
+export function groupsOfMember(
+    connectionKey: string,
+    table: string,
+    objectType: GroupObjectType = 'table'
+): string[] {
+    const probe = { connectionKey, table, connectionName: '', objectType };
     const all = readAll();
 
     return Object.keys(all).filter(name =>
@@ -71,7 +90,7 @@ export async function createGroup(name: string): Promise<boolean> {
     const trimmed = name.trim();
     const all = readAll();
 
-    if (!trimmed || all[trimmed]) {
+    if (!trimmed || Object.hasOwn(all, trimmed)) {
         return false;
     }
 
@@ -81,12 +100,12 @@ export async function createGroup(name: string): Promise<boolean> {
 }
 
 /**
- * Xóa nhóm. Các bảng trong nhóm không bị xóa khỏi database.
+ * Xóa nhóm. Các đối tượng trong nhóm không bị xóa khỏi database.
  */
 export async function deleteGroup(name: string): Promise<void> {
     const all = readAll();
 
-    if (!all[name]) {
+    if (!Object.hasOwn(all, name)) {
         return;
     }
 
@@ -95,12 +114,12 @@ export async function deleteGroup(name: string): Promise<void> {
 }
 
 /**
- * Thêm bảng vào nhóm. Không thêm trùng. Trả về false nếu đã có.
+ * Thêm đối tượng vào nhóm. Không thêm trùng. Trả về false nếu đã có.
  */
 export async function addMember(group: string, member: GroupMember): Promise<boolean> {
     const all = readAll();
 
-    if (!all[group]) {
+    if (!Object.hasOwn(all, group) || !Array.isArray(all[group])) {
         all[group] = [];
     }
 
@@ -114,12 +133,12 @@ export async function addMember(group: string, member: GroupMember): Promise<boo
 }
 
 /**
- * Bỏ bảng khỏi một nhóm. Bảng vẫn có thể còn ở nhóm khác.
+ * Bỏ đối tượng khỏi một nhóm. Đối tượng vẫn có thể còn ở nhóm khác.
  */
 export async function removeMember(group: string, member: GroupMember): Promise<void> {
     const all = readAll();
 
-    if (!all[group]) {
+    if (!Object.hasOwn(all, group) || !Array.isArray(all[group])) {
         return;
     }
 
@@ -136,7 +155,7 @@ export async function mergeGroups(incoming: GroupMap): Promise<number> {
     let added = 0;
 
     for (const [name, members] of Object.entries(incoming)) {
-        if (!all[name]) {
+        if (!Object.hasOwn(all, name) || !Array.isArray(all[name])) {
             all[name] = [];
         }
 

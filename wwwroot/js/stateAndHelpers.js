@@ -66,6 +66,11 @@ function createGridResultState(result = {}) {
     return {
         originalRows: rows,
         columns: resultColumns,
+        displayLabels:
+            result.displayLabels &&
+            typeof result.displayLabels === 'object'
+                ? result.displayLabels
+                : { columns: {} },
 
         schemaMap:
             result.schemaMap &&
@@ -109,7 +114,8 @@ const resultSetStates =
                 pkList: initialState.pkList || [],
                 currentTableName: initialState.currentTableName,
                 sourceTable: initialState.sourceTable,
-                canEdit: initialState.isReadOnly !== true
+                canEdit: initialState.isReadOnly !== true,
+                displayLabels: initialState.displayLabels
             })
         ];
 
@@ -136,6 +142,7 @@ let newRows = activeGridState.newRows;
 let canEdit = activeGridState.canEdit;
 let sourceTable = activeGridState.sourceTable;
 let readOnlyReason = activeGridState.readOnlyReason;
+let displayLabels = activeGridState.displayLabels;
 
 /**
  * Chuyển trạng thái làm việc sang Result Set khác.
@@ -175,6 +182,7 @@ function setActiveGridResultSet(index) {
     canEdit = activeGridState.canEdit;
     sourceTable = activeGridState.sourceTable;
     readOnlyReason = activeGridState.readOnlyReason;
+    displayLabels = activeGridState.displayLabels;
 
     if (typeof updateSaveButton === 'function') {
         updateSaveButton();
@@ -239,6 +247,297 @@ function escapeHtmlClient(str) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
 }
+
+function getRawCellText(value) {
+    if (value === null || value === undefined) {
+        return 'NULL';
+    }
+
+    if (value instanceof Date) {
+        return value.toISOString();
+    }
+
+    if (typeof value === 'object') {
+        return JSON.stringify(value) ?? String(value);
+    }
+
+    return String(value);
+}
+
+function getColumnDisplayName(columnName) {
+    const column = displayLabels?.columns?.[columnName.toLowerCase()];
+    const label = column?.label;
+
+    return label && label !== columnName
+        ? `${label} (${columnName})`
+        : columnName;
+}
+
+function getCellDisplayText(columnName, value) {
+    const rawText = getRawCellText(value);
+
+    if (value === null || value === undefined) {
+        return rawText;
+    }
+
+    const column =
+        displayLabels?.columns?.[columnName.toLowerCase()];
+    const virtualLabel = column?.resolvedValues?.[rawText];
+    const mappedLabel =
+        virtualLabel !== undefined
+            ? virtualLabel
+            : column?.values?.[rawText];
+
+    return mappedLabel !== undefined
+        ? (mappedLabel === rawText
+            ? rawText
+            : `${mappedLabel} (${rawText})`)
+        : rawText;
+}
+
+function getCellRawValue(cell) {
+    if (!cell?.dataset?.col) {
+        return undefined;
+    }
+
+    if (cell.dataset.newRow !== undefined) {
+        const newIndex = Number.parseInt(cell.dataset.newRow, 10);
+        return newRows[newIndex]?.[cell.dataset.col];
+    }
+
+    const rowIndex = Number.parseInt(
+        cell.dataset.row ?? cell.closest('tr')?.dataset?.rowIndex,
+        10
+    );
+    if (!Number.isInteger(rowIndex)) {
+        return undefined;
+    }
+
+    const edits = pendingEdits[rowIndex];
+    return Object.prototype.hasOwnProperty.call(
+        edits || {},
+        cell.dataset.col
+    )
+        ? edits[cell.dataset.col]
+        : originalRows[rowIndex]?.[cell.dataset.col];
+}
+
+function openVirtualJoin(button) {
+    const table = button?.dataset?.table;
+    const column = button?.dataset?.column;
+    const value = button?.dataset?.value;
+
+    if (!table || !column || value === undefined) {
+        return;
+    }
+
+    vscode.postMessage({
+        command: 'openVirtualJoin',
+        table,
+        column,
+        value
+    });
+}
+
+function setCellDisplayContent(element, columnName, value) {
+    const rawValue = getRawCellText(value);
+    const column =
+        displayLabels?.columns?.[columnName.toLowerCase()];
+    const found =
+        value !== null &&
+        value !== undefined &&
+        column?.virtualJoin &&
+        Object.prototype.hasOwnProperty.call(
+            column.resolvedValues || {},
+            rawValue
+        );
+
+    if (!found) {
+        element.textContent = getCellDisplayText(columnName, value);
+        return;
+    }
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'virtual-join-link';
+    button.dataset.table = column.virtualJoin.table;
+    button.dataset.column = column.virtualJoin.column || 'Id';
+    button.dataset.value = rawValue;
+    button.title = `Mở ${column.virtualJoin.table} theo giá trị này`;
+    button.textContent = getCellDisplayText(columnName, value);
+    button.addEventListener('click', event => {
+        event.stopPropagation();
+        openVirtualJoin(button);
+    });
+    element.replaceChildren(button);
+}
+
+(function initColumnLabelEditor() {
+    const root = document.querySelector('.table-container');
+    if (!root) {
+        return;
+    }
+
+    root.addEventListener('dblclick', event => {
+        const header = event.target.closest('th[data-col]');
+        if (!header) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const columnName = header.dataset.col;
+        if (!columnName) {
+            return;
+        }
+
+        vscode.postMessage({
+            command: 'editColumnLabel',
+            column: columnName,
+            table: currentTableName
+        });
+    });
+})();
+
+(function initValueLabelMenu() {
+    const menu = document.createElement('div');
+    menu.className = 'value-label-context-menu';
+    menu.setAttribute('aria-hidden', 'true');
+    menu.innerHTML = `
+        <button type="button" class="value-label-context-action">
+            🏷️ Gắn nhãn giá trị
+        </button>
+        <button type="button" class="reload-join-context-action">
+            🔄 Reload nhãn join ảo
+        </button>
+    `;
+    document.body.appendChild(menu);
+
+    let selectedValue = null;
+
+    document.addEventListener('contextmenu', event => {
+        const target = event.target instanceof Element
+            ? event.target
+            : event.target?.parentElement;
+        const cell = target?.closest('.table-container td[data-col]');
+        if (!cell) {
+            menu.classList.remove('visible');
+            menu.setAttribute('aria-hidden', 'true');
+            selectedValue = null;
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+        const rawValue = getCellRawValue(cell);
+        selectedValue = {
+            table: currentTableName,
+            column: cell.dataset.col,
+            rawValue
+        };
+        const x = Math.min(
+            event.clientX,
+            Math.max(0, window.innerWidth - 210)
+        );
+        const y = Math.min(
+            event.clientY,
+            Math.max(0, window.innerHeight - 50)
+        );
+        menu.style.left = `${Math.max(0, x)}px`;
+        menu.style.top = `${Math.max(0, y)}px`;
+        menu.classList.add('visible');
+        menu.setAttribute('aria-hidden', 'false');
+    });
+
+    menu.querySelector('.value-label-context-action').addEventListener('mousedown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const selection = selectedValue;
+        selectedValue = null;
+        menu.classList.remove('visible');
+        menu.setAttribute('aria-hidden', 'true');
+
+        if (
+            !selection?.column ||
+            selection.rawValue === null ||
+            selection.rawValue === undefined
+        ) {
+            showToast('Chỉ có thể gắn nhãn cho giá trị không NULL.', 'info');
+            return;
+        }
+
+        vscode.postMessage({
+            command: 'editValueLabel',
+            table: selection.table,
+            column: selection.column,
+            value: getRawCellText(selection.rawValue)
+        });
+    });
+
+    menu.querySelector('.reload-join-context-action').addEventListener('mousedown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const selection = selectedValue;
+        selectedValue = null;
+        menu.classList.remove('visible');
+        menu.setAttribute('aria-hidden', 'true');
+
+        if (!selection?.column) {
+            return;
+        }
+
+        const columnConfig =
+            displayLabels?.columns?.[selection.column.toLowerCase()];
+        if (!columnConfig?.virtualJoin) {
+            showToast('Cột này chưa cấu hình virtualJoin.', 'info');
+            return;
+        }
+
+        const activeRoot =
+            document.querySelector('.result-grid-panel.active') ||
+            document.querySelector('.table-container');
+        const values = [];
+        const seen = new Set();
+        activeRoot?.querySelectorAll('td[data-col]').forEach(cell => {
+            if (cell.dataset.col !== selection.column) {
+                return;
+            }
+            const rawValue = getCellRawValue(cell);
+            if (rawValue === null || rawValue === undefined) {
+                return;
+            }
+            const key = getRawCellText(rawValue);
+            if (!seen.has(key)) {
+                seen.add(key);
+                values.push(rawValue);
+            }
+        });
+
+        vscode.postMessage({
+            command: 'reloadVirtualJoin',
+            table: selection.table,
+            column: selection.column,
+            values
+        });
+    });
+
+    document.addEventListener('mousedown', event => {
+        if (menu.contains(event.target)) {
+            return;
+        }
+        menu.classList.remove('visible');
+        menu.setAttribute('aria-hidden', 'true');
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+            menu.classList.remove('visible');
+            menu.setAttribute('aria-hidden', 'true');
+        }
+    });
+})();
 
 /**
  * Lấy snapshot hiện tại của một dòng.

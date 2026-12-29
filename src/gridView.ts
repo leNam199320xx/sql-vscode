@@ -6,6 +6,11 @@ import {
     PaginatedQueryResult,
     QueryResultSet
 } from './sqlService';
+import {
+    DisplayLabelDocument,
+    ResolvedDisplayLabels,
+    resolveDisplayLabels
+} from './database/displayLabels';
 
 function escapeHtml(text: string): string {
     return text
@@ -38,7 +43,8 @@ export function getWebviewContent(
     tableName: string = '',
     pagination?: PaginatedQueryResult,
     resultSets?: QueryResultSet[],
-    fullExportMode: 'table' | 'query' = 'table'
+    fullExportMode: 'table' | 'query' = 'table',
+    displayLabels?: DisplayLabelDocument
 ): string {
     // Đọc khung giao diện từ thư mục wwwroot/index.html
     const htmlFilePath = path.join(extensionUri.fsPath, 'wwwroot', 'index.html');
@@ -61,6 +67,10 @@ export function getWebviewContent(
             : schemas.map(s => s.columnName));
 
     const isMultiResult = resultList.length > 1;
+    const currentDisplayLabels = resolveDisplayLabels(
+        displayLabels,
+        tableName
+    );
 
     const pkSet = new Set(primaryKeys.map(k => k.toLowerCase()));
     const schemaMap: Record<string, ColumnSchema> = {};
@@ -69,9 +79,16 @@ export function getWebviewContent(
     }
 
     const tableBodyContent = isMultiResult
-        ? buildMultiResultTabsHtml(resultList)
+        ? buildMultiResultTabsHtml(resultList, displayLabels)
         : (columns.length > 0
-            ? buildTableHtml(rows, columns, pkSet, schemaMap, isReadOnly)
+            ? buildTableHtml(
+                rows,
+                columns,
+                pkSet,
+                schemaMap,
+                isReadOnly,
+                currentDisplayLabels
+            )
             : `<div style="padding: 24px; text-align: center; color: var(--vscode-descriptionForeground);">
              Chưa có dữ liệu hiển thị. Hãy nhập câu lệnh SQL ở trên và nhấn <b>Ctrl + Enter</b> để thực thi.
            </div>`);
@@ -104,6 +121,7 @@ export function getWebviewContent(
         pkList: Array.from(pkSet),
         availableTables: tableNames,
         currentTableName: tableName || 'dbo.TenBang',
+        displayLabels: currentDisplayLabels,
 
         // Trạng thái quyền chỉnh sửa của Grid hiện tại.
         isReadOnly,
@@ -127,7 +145,11 @@ export function getWebviewContent(
                 currentTableName: result.sourceTable || tableName,
                 sourceTable: result.sourceTable,
                 canEdit: result.canEdit === true,
-                readOnlyReason: result.readOnlyReason
+                readOnlyReason: result.readOnlyReason,
+                displayLabels: resolveDisplayLabels(
+                    displayLabels,
+                    result.sourceTable || tableName
+                )
             };
         }),
 
@@ -260,20 +282,86 @@ export function getWebviewContent(
 /**
  * Chuyển giá trị SQL thành nội dung hiển thị trong Grid.
  */
-function formatResultCell(value: any): string {
+function formatResultCell(
+    value: any,
+    columnName?: string,
+    displayLabels?: ResolvedDisplayLabels
+): string {
+    let rawValue: string;
+
     if (value === null || value === undefined) {
         return 'NULL';
     }
 
     if (value instanceof Date) {
-        return value.toISOString();
+        rawValue = value.toISOString();
+    } else if (typeof value === 'object') {
+        rawValue = JSON.stringify(value) ?? String(value);
+    } else {
+        rawValue = String(value);
     }
 
-    if (typeof value === 'object') {
-        return JSON.stringify(value) ?? String(value);
+    const column = columnName
+        ? displayLabels?.columns[columnName.toLowerCase()]
+        : undefined;
+    const virtualValue =
+        column?.resolvedValues?.[rawValue];
+    const mappedValue =
+        virtualValue !== undefined
+            ? virtualValue
+            : column?.values?.[rawValue];
+
+    return mappedValue !== undefined
+        ? (mappedValue === rawValue
+            ? rawValue
+            : `${mappedValue} (${rawValue})`)
+        : rawValue;
+}
+
+function formatResultCellHtml(
+    value: any,
+    columnName: string,
+    displayLabels?: ResolvedDisplayLabels
+): string {
+    const text = formatResultCell(value, columnName, displayLabels);
+    const rawValue =
+        value === null || value === undefined
+            ? 'NULL'
+            : formatResultCell(value);
+    const column = displayLabels?.columns[columnName.toLowerCase()];
+    const join = column?.virtualJoin;
+
+    if (
+        !join ||
+        value === null ||
+        value === undefined ||
+        !Object.prototype.hasOwnProperty.call(
+            column.resolvedValues ?? {},
+            rawValue
+        )
+    ) {
+        return escapeHtml(text);
     }
 
-    return String(value);
+    return `<button
+        type="button"
+        class="virtual-join-link"
+        data-table="${escapeHtml(join.table)}"
+        data-column="${escapeHtml(join.column ?? 'Id')}"
+        data-value="${escapeHtml(rawValue)}"
+        onclick="openVirtualJoin(this)"
+        title="Mở ${escapeHtml(join.table)} theo giá trị này"
+    >${escapeHtml(text)}</button>`;
+}
+
+function formatColumnName(
+    columnName: string,
+    displayLabels?: ResolvedDisplayLabels
+): string {
+    const label = displayLabels?.columns[columnName.toLowerCase()]?.label;
+    return label && label !== columnName
+        ? `${label} (${columnName})`
+        : columnName;
 }
 
 /**
@@ -284,7 +372,8 @@ function formatResultCell(value: any): string {
  */
 
 function buildMultiResultTabsHtml(
-    resultSets: QueryResultSet[]
+    resultSets: QueryResultSet[],
+    displayLabels?: DisplayLabelDocument
 ): string {
     const tabsHtml = resultSets.map((result, index) => {
         const activeClass = index === 0 ? 'active' : '';
@@ -329,6 +418,10 @@ function buildMultiResultTabsHtml(
         );
 
         const schemaMap: Record<string, ColumnSchema> = {};
+        const resolvedLabels = resolveDisplayLabels(
+            displayLabels,
+            result.sourceTable || ''
+        );
 
         for (const schema of result.schema || []) {
             schemaMap[schema.columnName.toLowerCase()] = schema;
@@ -379,9 +472,9 @@ function buildMultiResultTabsHtml(
             const dtype = schemaMap[lower]?.dataType || '';
 
             return `
-                <th title="${escapeHtml(dtype)}">
+                <th title="${escapeHtml(dtype)}" data-col="${escapeHtml(col)}">
                     ${isPk ? '🔑 ' : ''}
-                    ${escapeHtml(col)}
+                    ${escapeHtml(formatColumnName(col, resolvedLabels))}
                     ${isIdentity ? ' (ID)' : ''}
                 </th>
             `;
@@ -415,8 +508,6 @@ function buildMultiResultTabsHtml(
 
                 const value = row[col];
 
-                const displayValue = formatResultCell(value);
-
                 const isNull =
                     value === null || value === undefined;
 
@@ -437,7 +528,11 @@ function buildMultiResultTabsHtml(
                         data-col="${escapeHtml(col)}"
                         data-dtype="${escapeHtml(dtype)}"
                         data-locked="${locked}"
-                    >${escapeHtml(displayValue)}</td>
+                    >${formatResultCellHtml(
+                        value,
+                        col,
+                        resolvedLabels
+                    )}</td>
                 `;
             }).join('');
 
@@ -514,7 +609,8 @@ function buildTableHtml(
     columns: string[],
     pkSet: Set<string>,
     schemaMap: Record<string, ColumnSchema>,
-    isReadOnly: boolean
+    isReadOnly: boolean,
+    displayLabels?: ResolvedDisplayLabels
 ): string {
     const chkHeader = `<th class="chk-col"><input type="checkbox" id="selectAllChk" title="Chọn/Bỏ chọn tất cả" onchange="toggleSelectAllRows(this)" /></th>`;
     const actionHeader = isReadOnly ? '' : `<th class="action-col">Thao tác</th>`;
@@ -523,7 +619,7 @@ function buildTableHtml(
         const isPk = pkSet.has(lower);
         const isId = schemaMap[lower]?.isIdentity;
         const dtype = schemaMap[lower]?.dataType || '';
-        return `<th title="${escapeHtml(dtype)}">${isPk ? '🔑 ' : ''}${escapeHtml(col)}${isId ? ' (ID)' : ''}</th>`;
+        return `<th title="${escapeHtml(dtype)}" data-col="${escapeHtml(col)}">${isPk ? '🔑 ' : ''}${escapeHtml(formatColumnName(col, displayLabels))}${isId ? ' (ID)' : ''}</th>`;
     });
 
     const rowsHtml = rows.map((row, rowIndex) => {
@@ -541,9 +637,11 @@ function buildTableHtml(
             const dtype = schemaMap[lower]?.dataType || '';
             const val = row[col];
 
-            const displayVal = val === null || val === undefined
-                ? 'NULL'
-                : (val instanceof Date ? val.toISOString() : (typeof val === 'object' ? JSON.stringify(val) : String(val)));
+            const displayVal = formatResultCellHtml(
+                val,
+                col,
+                displayLabels
+            );
 
             const isComputed =
                 schemaMap[lower]?.isComputed || false;
@@ -563,7 +661,7 @@ function buildTableHtml(
                 isLocked ? (isReadOnly ? '' : 'pk-cell') : 'editable-cell'
             ].filter(Boolean).join(' ');
 
-            return `<td class="${classes}" data-row="${rowIndex}" data-col="${escapeHtml(col)}" data-dtype="${escapeHtml(dtype)}" data-locked="${isLocked}">${escapeHtml(displayVal)}</td>`;
+            return `<td class="${classes}" data-row="${rowIndex}" data-col="${escapeHtml(col)}" data-dtype="${escapeHtml(dtype)}" data-locked="${isLocked}">${displayVal}</td>`;
         }).join('');
 
         return `<tr data-row-index="${rowIndex}">${chkCell}${actionCell}${cells}</tr>`;

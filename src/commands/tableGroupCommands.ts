@@ -2,13 +2,14 @@ import * as vscode from 'vscode';
 
 import { getConnectionKey } from '../database/connectionPool';
 import {
+    GroupObjectType,
     GroupMap,
     GroupMember,
     addMember,
     createGroup,
     deleteGroup,
     getGroups,
-    groupsOfTable,
+    groupsOfMember,
     mergeGroups,
     removeMember
 } from '../database/tableGroups';
@@ -27,18 +28,30 @@ async function askGroupName(): Promise<string | undefined> {
 }
 
 /**
- * Thành viên nhóm từ item bảng trong sidebar (database tree).
+ * Thành viên nhóm từ item đối tượng trong sidebar (database tree).
  */
 function memberFromTreeItem(treeItem: any): GroupMember | undefined {
+    if (treeItem?.groupMember) {
+        return treeItem.groupMember as GroupMember;
+    }
+
     if (!treeItem?.dbConfig || !treeItem?.tableName) {
         return undefined;
     }
 
     const cfg = treeItem.dbConfig;
+    const objectType: GroupObjectType =
+        treeItem.itemType === 'view'
+            ? 'view'
+            : treeItem.itemType === 'procedure'
+                ? 'procedure'
+                : 'table';
+
     return {
         connectionKey: getConnectionKey(cfg),
         connectionName: cfg.name || cfg.database || cfg.server,
-        table: String(treeItem.tableName)
+        table: String(treeItem.tableName),
+        objectType
     };
 }
 
@@ -58,7 +71,7 @@ async function createTableGroupCommand(): Promise<void> {
 }
 
 /**
- * Thêm bảng (từ database tree) vào một nhóm. Có thể tạo nhóm mới ngay.
+ * Thêm đối tượng (từ database tree) vào một nhóm. Có thể tạo nhóm mới ngay.
  */
 async function addTableToGroupCommand(treeItem?: any): Promise<void> {
     const member = memberFromTreeItem(treeItem);
@@ -94,9 +107,9 @@ async function addTableToGroupCommand(treeItem?: any): Promise<void> {
 }
 
 /**
- * Bỏ bảng khỏi nhóm.
+ * Bỏ đối tượng khỏi nhóm.
  * - Từ thành viên trong nhóm: bỏ khỏi đúng nhóm đó.
- * - Từ bảng trong database tree: chọn nhóm cần bỏ trong các nhóm đang chứa bảng.
+ * - Từ database tree: chọn nhóm cần bỏ trong các nhóm đang chứa đối tượng.
  */
 async function removeTableFromGroupCommand(treeItem?: any): Promise<void> {
     if (treeItem?.groupName) {
@@ -112,7 +125,11 @@ async function removeTableFromGroupCommand(treeItem?: any): Promise<void> {
         return;
     }
 
-    const groups = groupsOfTable(member.connectionKey, member.table);
+    const groups = groupsOfMember(
+        member.connectionKey,
+        member.table,
+        member.objectType ?? 'table'
+    );
     if (groups.length === 0) {
         vscode.window.showInformationMessage(`${member.table} chưa thuộc nhóm nào.`);
         return;
@@ -129,7 +146,7 @@ async function removeTableFromGroupCommand(treeItem?: any): Promise<void> {
 }
 
 /**
- * Xóa nhóm sau khi xác nhận. Các bảng không bị xóa khỏi database.
+ * Xóa nhóm sau khi xác nhận. Các đối tượng không bị xóa khỏi database.
  */
 async function deleteTableGroupCommand(treeItem?: any): Promise<void> {
     const name = String(treeItem?.groupName ?? treeItem?.label ?? '');
@@ -138,7 +155,7 @@ async function deleteTableGroupCommand(treeItem?: any): Promise<void> {
     }
 
     const confirm = await vscode.window.showWarningMessage(
-        `Xóa nhóm "${name}"? Các bảng trong nhóm vẫn còn trong database.`,
+        `Xóa nhóm "${name}"? Các đối tượng trong nhóm vẫn còn trong database.`,
         { modal: true },
         'Xóa nhóm'
     );
@@ -155,7 +172,7 @@ async function exportTableGroupsCommand(): Promise<void> {
     const groups = getGroups();
 
     if (Object.keys(groups).length === 0) {
-        vscode.window.showInformationMessage('Chưa có nhóm bảng nào để xuất.');
+        vscode.window.showInformationMessage('Chưa có nhóm nghiệp vụ nào để xuất.');
         return;
     }
 
@@ -177,7 +194,8 @@ async function exportTableGroupsCommand(): Promise<void> {
                 members.map(member => ({
                     connection: member.connectionName,
                     connectionKey: member.connectionKey,
-                    table: member.table
+                    table: member.table,
+                    objectType: member.objectType ?? 'table'
                 }))
             ])
         )
@@ -188,11 +206,11 @@ async function exportTableGroupsCommand(): Promise<void> {
         Buffer.from(JSON.stringify(payload, null, 2), 'utf8')
     );
 
-    vscode.window.showInformationMessage(`Đã xuất nhóm bảng ra ${target.fsPath}.`);
+    vscode.window.showInformationMessage(`Đã xuất nhóm nghiệp vụ ra ${target.fsPath}.`);
 }
 
 /**
- * Đọc file nhóm bảng (định dạng version 2). Trả về null nếu sai định dạng.
+ * Đọc file nhóm nghiệp vụ (định dạng version 2). Trả về null nếu sai định dạng.
  */
 function parseGroupsPayload(text: string): GroupMap | null {
     let data: any;
@@ -213,7 +231,7 @@ function parseGroupsPayload(text: string): GroupMap | null {
         return null;
     }
 
-    const result: GroupMap = {};
+    const result = Object.create(null) as GroupMap;
 
     for (const [name, members] of Object.entries<unknown>(data.groups)) {
         if (!name.trim() || !Array.isArray(members)) {
@@ -228,10 +246,20 @@ function parseGroupsPayload(text: string): GroupMap | null {
                 return null;
             }
 
+            const objectType = m.objectType ?? 'table';
+            if (
+                objectType !== 'table' &&
+                objectType !== 'view' &&
+                objectType !== 'procedure'
+            ) {
+                return null;
+            }
+
             result[name.trim()].push({
                 connectionKey: m.connectionKey,
                 connectionName: typeof m.connection === 'string' ? m.connection : m.connectionKey,
-                table: m.table
+                table: m.table,
+                objectType
             });
         }
     }
@@ -257,7 +285,7 @@ async function importTableGroupsCommand(): Promise<void> {
 
     if (!groups) {
         vscode.window.showErrorMessage(
-            'File không đúng định dạng nhóm bảng phiên bản 2 (cần format, version 2 và groups).'
+            'File không đúng định dạng nhóm nghiệp vụ phiên bản 2 (cần format, version 2 và groups).'
         );
         return;
     }
@@ -269,7 +297,7 @@ async function importTableGroupsCommand(): Promise<void> {
 }
 
 /**
- * Đăng ký các lệnh quản lý nhóm bảng.
+ * Đăng ký các lệnh quản lý nhóm nghiệp vụ.
  */
 export function registerTableGroupCommands(context: vscode.ExtensionContext): void {
     context.subscriptions.push(

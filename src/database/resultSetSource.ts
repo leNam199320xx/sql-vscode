@@ -643,9 +643,25 @@ export function extractEditableTableSource(
         return undefined;
     }
 
+    const topLevelWords = getTopLevelWords(sql);
+    const unsupportedWords = new Set([
+        'JOIN',
+        'APPLY',
+        'UNION',
+        'INTERSECT',
+        'EXCEPT',
+        'HAVING',
+        'PIVOT',
+        'UNPIVOT',
+        'DISTINCT',
+        'INTO'
+    ]);
+
     if (
-        /\b(JOIN|APPLY|UNION|INTERSECT|EXCEPT|HAVING|PIVOT|UNPIVOT|DISTINCT|INTO)\b/i.test(sql) ||
-        /\bGROUP\s+BY\b/i.test(sql)
+        topLevelWords.some(word => unsupportedWords.has(word)) ||
+        topLevelWords.some((word, index) =>
+            word === 'GROUP' && topLevelWords[index + 1] === 'BY'
+        )
     ) {
         return undefined;
     }
@@ -688,7 +704,7 @@ export function extractEditableTableSource(
     }
 
     const fromTableRegex = new RegExp(
-        String.raw`^\s*(${identifier}(?:\s*\.\s*${identifier})?)`,
+        String.raw`^\s*(${identifier}(?:\s*\.\s*${identifier}){0,2})`,
         'i'
     );
 

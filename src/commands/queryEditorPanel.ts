@@ -59,6 +59,14 @@ import {
     QueryMessageHandler
 } from './queryEditor/queryMessageHandler';
 import { getCreateTableScript } from '../database/createTableScript';
+import {
+    loadDisplayLabels,
+    promptColumnDisplayLabel,
+    promptValueDisplayLabel,
+    resolveDisplayLabels
+} from '../database/displayLabels';
+import { openTableGrid } from './tableGridPanel';
+import { hydrateVirtualJoins } from '../database/virtualJoins';
 
 
 export async function openCustomQueryEditor(
@@ -85,6 +93,7 @@ SELECT TOP 100 * FROM INFORMATION_SCHEMA.TABLES`;
         context,
         selectedConfig
     );
+    const displayLabels = await loadDisplayLabels(selectedConfig);
 
     // ---------------------------------------------------------
     // 2. Khởi tạo Webview Panel
@@ -126,7 +135,8 @@ SELECT TOP 100 * FROM INFORMATION_SCHEMA.TABLES`;
         panel,
         extensionUri: context.extensionUri,
         dbLabel,
-        tableNames
+        tableNames,
+        displayLabels
     });
 
     // ---------------------------------------------------------
@@ -137,7 +147,9 @@ SELECT TOP 100 * FROM INFORMATION_SCHEMA.TABLES`;
         panel,
         session,
         execution,
-        view
+        view,
+        config: selectedConfig,
+        displayLabels
     });
 
     // ---------------------------------------------------------
@@ -224,6 +236,44 @@ SELECT TOP 100 * FROM INFORMATION_SCHEMA.TABLES`;
         runner,
         saveHandler,
         exportHandler,
+        openVirtualJoin: async target => {
+            await openTableGrid(
+                context,
+                selectedConfig,
+                target.table,
+                { column: target.column, value: target.value }
+            );
+        },
+        editColumnLabel: target =>
+            promptColumnDisplayLabel(
+                selectedConfig,
+                target.table,
+                target.column
+            ),
+        editValueLabel: target =>
+            promptValueDisplayLabel(
+                selectedConfig,
+                target.table,
+                target.column,
+                target.value
+            ),
+        reloadVirtualJoin: async target => {
+            const rows = target.values.map(value => ({
+                [target.column]: value
+            }));
+            const labels = await loadDisplayLabels(selectedConfig);
+            const hydrated = await hydrateVirtualJoins(
+                selectedConfig,
+                labels,
+                target.table,
+                rows,
+                { forceReloadColumn: target.column }
+            );
+            return resolveDisplayLabels(
+                hydrated,
+                target.table
+            ).columns[target.column.toLowerCase()]?.resolvedValues ?? {};
+        },
 
         createTableScript: (schema: string, table: string) =>
             getCreateTableScript(selectedConfig, schema, table),

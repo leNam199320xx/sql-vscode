@@ -13,10 +13,14 @@ import {
     getGroups,
     onDidChangeTableGroups
 } from './database/tableGroups';
+import type { DataCheckRunResult } from './database/dataChecks';
+import { getTodayKey } from './database/dataChecks';
 
 export class DbTreeItem extends vscode.TreeItem {
     /** Tên nhóm khi item là nhóm hoặc thành viên của nhóm. */
     public groupName?: string;
+    /** Dữ liệu gốc của thành viên nhóm, kể cả khi kết nối hiện tại không tồn tại. */
+    public groupMember?: GroupMember;
 
     constructor(
         public readonly label: string,
@@ -50,7 +54,7 @@ export class DbTreeItem extends vscode.TreeItem {
         } else if (itemType === 'group') {
             this.iconPath = new vscode.ThemeIcon('folder');
             this.contextValue = 'groupItem';
-            this.description = `${members?.length ?? 0} bảng`;
+            this.description = `${members?.length ?? 0} đối tượng`;
         } else if (itemType === 'view') {
             this.iconPath = new vscode.ThemeIcon('eye');
             this.contextValue = 'sqlViewItem';
@@ -87,6 +91,7 @@ export class SqlTreeDataProvider implements vscode.TreeDataProvider<DbTreeItem> 
 
     private static readonly CACHE_PREFIX = 'sqlTableListCache::';
     private filterText: string = '';
+    private dataCheckStatuses = new Map<string, DataCheckRunResult>();
 
     constructor(private context: vscode.ExtensionContext) {
         onDidChangeTableGroups.event(() => this._onDidChangeTreeData.fire());
@@ -117,7 +122,69 @@ export class SqlTreeDataProvider implements vscode.TreeDataProvider<DbTreeItem> 
     }
 
     getTreeItem(element: DbTreeItem): vscode.TreeItem {
+        if (
+            element.itemType === 'table' &&
+            element.dbConfig &&
+            element.tableName
+        ) {
+            const status = this.dataCheckStatuses.get(
+                this.dataCheckKey(element.dbConfig, element.tableName)
+            );
+
+            if (status) {
+                const passed = status.results.filter(result =>
+                    result.success
+                ).length;
+                const isToday = status.date === getTodayKey();
+
+                element.iconPath = new vscode.ThemeIcon(
+                    status.success ? 'pass-filled' : 'warning',
+                    new vscode.ThemeColor(
+                        status.success
+                            ? 'testing.iconPassed'
+                            : 'testing.iconFailed'
+                    )
+                );
+                element.description = `${
+                    status.success ? '✓' : '⚠'
+                } ${passed}/${status.results.length} nguồn ${
+                    isToday ? 'hôm nay' : status.date
+                }`;
+                element.tooltip = new vscode.MarkdownString(
+                    [
+                        `**Kiểm tra dữ liệu ${status.date}**`,
+                        '',
+                        ...status.results.map(result =>
+                            `${result.success ? '✅' : '❌'} ${result.name}: ${result.value}`
+                        )
+                    ].join('\n')
+                );
+            }
+        }
+
         return element;
+    }
+
+    private dataCheckKey(
+        config: NamedSqlConfig,
+        tableName: string
+    ): string {
+        return `${getConnectionKey(config)}|${tableName
+            .replace(/\s*\.\s*/g, '.')
+            .replace(/[\[\]]/g, '')
+            .toLowerCase()}`;
+    }
+
+    setDataCheckStatus(
+        config: NamedSqlConfig,
+        tableName: string,
+        status: DataCheckRunResult
+    ): void {
+        this.dataCheckStatuses.set(
+            this.dataCheckKey(config, tableName),
+            status
+        );
+        this._onDidChangeTreeData.fire();
     }
 
     private tableMatchesFilter(tableName: string): boolean {
@@ -170,21 +237,26 @@ export class SqlTreeDataProvider implements vscode.TreeDataProvider<DbTreeItem> 
                     'message'
                 );
                 missing.description = `${member.connectionName} (chưa có cấu hình)`;
-                missing.contextValue = 'groupMemberItem';
+                missing.contextValue = `${member.objectType ?? 'table'}GroupMemberItem`;
                 missing.groupName = group.groupName;
+                missing.groupMember = member;
                 return missing;
             }
 
+            const itemType = member.objectType ?? 'table';
             const item = new DbTreeItem(
                 member.table,
-                vscode.TreeItemCollapsibleState.None,
-                'table',
+                itemType === 'procedure'
+                    ? vscode.TreeItemCollapsibleState.Collapsed
+                    : vscode.TreeItemCollapsibleState.None,
+                itemType,
                 cfg,
                 member.table
             );
             item.description = member.connectionName;
-            item.contextValue = 'groupMemberItem';
+            item.contextValue = `${itemType}GroupMemberItem`;
             item.groupName = group.groupName;
+            item.groupMember = member;
             return item;
         });
     }

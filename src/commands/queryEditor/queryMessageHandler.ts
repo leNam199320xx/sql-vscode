@@ -30,6 +30,25 @@ export interface QueryMessageHandlerOptions {
     getTableSchemas: (
         tableNames: string[]
     ) => Promise<Record<string, ColumnSchema[]>>;
+    openVirtualJoin: (target: {
+        table: string;
+        column: string;
+        value: string;
+    }) => Promise<void>;
+    editColumnLabel: (target: {
+        table: string;
+        column: string;
+    }) => Promise<string | undefined>;
+    editValueLabel: (target: {
+        table: string;
+        column: string;
+        value: string;
+    }) => Promise<string | undefined>;
+    reloadVirtualJoin: (target: {
+        table: string;
+        column: string;
+        values: unknown[];
+    }) => Promise<Record<string, string>>;
 }
 
 export class QueryMessageHandler {
@@ -42,6 +61,10 @@ export class QueryMessageHandler {
     private readonly getTableSchemas: (
         tableNames: string[]
     ) => Promise<Record<string, ColumnSchema[]>>;
+    private readonly openVirtualJoin: QueryMessageHandlerOptions['openVirtualJoin'];
+    private readonly editColumnLabel: QueryMessageHandlerOptions['editColumnLabel'];
+    private readonly editValueLabel: QueryMessageHandlerOptions['editValueLabel'];
+    private readonly reloadVirtualJoin: QueryMessageHandlerOptions['reloadVirtualJoin'];
 
     constructor(options: QueryMessageHandlerOptions) {
         this.panel = options.panel;
@@ -51,6 +74,10 @@ export class QueryMessageHandler {
         this.exportHandler = options.exportHandler;
         this.createTableScript = options.createTableScript;
         this.getTableSchemas = options.getTableSchemas;
+        this.openVirtualJoin = options.openVirtualJoin;
+        this.editColumnLabel = options.editColumnLabel;
+        this.editValueLabel = options.editValueLabel;
+        this.reloadVirtualJoin = options.reloadVirtualJoin;
     }
 
     register(): vscode.Disposable {
@@ -156,6 +183,156 @@ export class QueryMessageHandler {
                             );
                         }
 
+                        break;
+                    }
+
+                    case 'openVirtualJoin': {
+                        const table =
+                            typeof message.table === 'string'
+                                ? message.table.trim()
+                                : '';
+                        const column =
+                            typeof message.column === 'string'
+                                ? message.column.trim()
+                                : '';
+                        const value =
+                            message.value === null ||
+                            message.value === undefined
+                                ? undefined
+                                : String(message.value);
+
+                        if (!table || !column || value === undefined) {
+                            postWebviewToast(
+                                this.panel,
+                                'error',
+                                'Thông tin join ảo không hợp lệ.'
+                            );
+                            break;
+                        }
+
+                        await this.openVirtualJoin({ table, column, value });
+                        break;
+                    }
+
+                    case 'editColumnLabel': {
+                        const table =
+                            typeof message.table === 'string'
+                                ? message.table.trim()
+                                : '';
+                        const column =
+                            typeof message.column === 'string'
+                                ? message.column.trim()
+                                : '';
+                        if (!table || !column) {
+                            break;
+                        }
+
+                        const label = await this.editColumnLabel({
+                            table,
+                            column
+                        });
+                        if (label !== undefined) {
+                            await this.panel.webview.postMessage({
+                                command: 'columnLabelUpdated',
+                                table,
+                                column,
+                                label
+                            });
+                        }
+                        break;
+                    }
+
+                    case 'editValueLabel': {
+                        const table =
+                            typeof message.table === 'string'
+                                ? message.table.trim()
+                                : '';
+                        const column =
+                            typeof message.column === 'string'
+                                ? message.column.trim()
+                                : '';
+                        const value =
+                            message.value === null ||
+                            message.value === undefined
+                                ? undefined
+                                : String(message.value);
+                        if (!table || !column || value === undefined) {
+                            break;
+                        }
+
+                        try {
+                            const label = await this.editValueLabel({
+                                table,
+                                column,
+                                value
+                            });
+                            if (label !== undefined) {
+                                await this.panel.webview.postMessage({
+                                    command: 'valueLabelUpdated',
+                                    table,
+                                    column,
+                                    value,
+                                    label
+                                });
+                            }
+                        } catch (error) {
+                            postWebviewToast(
+                                this.panel,
+                                'error',
+                                `Không thể lưu nhãn giá trị: ${
+                                    error instanceof Error
+                                        ? error.message
+                                        : String(error)
+                                }`
+                            );
+                        }
+                        break;
+                    }
+
+                    case 'reloadVirtualJoin': {
+                        const table =
+                            typeof message.table === 'string'
+                                ? message.table.trim()
+                                : '';
+                        const column =
+                            typeof message.column === 'string'
+                                ? message.column.trim()
+                                : '';
+                        const values = Array.isArray(message.values)
+                            ? message.values
+                            : [];
+                        if (!table || !column) {
+                            break;
+                        }
+
+                        try {
+                            const resolved = await this.reloadVirtualJoin({
+                                table,
+                                column,
+                                values
+                            });
+                            await this.panel.webview.postMessage({
+                                command: 'virtualJoinReloaded',
+                                table,
+                                column,
+                                resolved
+                            });
+                            postWebviewToast(
+                                this.panel,
+                                'success',
+                                `Đã tải lại cache join ảo cho ${column}.`
+                            );
+                        } catch (error) {
+                            postWebviewToast(
+                                this.panel,
+                                'error',
+                                `Không thể tải lại join ảo: ${
+                                    error instanceof Error
+                                        ? error.message
+                                        : String(error)
+                                }`
+                            );
+                        }
                         break;
                     }
 
