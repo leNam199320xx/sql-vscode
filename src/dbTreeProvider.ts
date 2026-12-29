@@ -3,6 +3,9 @@ import {
     NamedSqlConfig,
     getConnectionKey,
     fetchTableList,
+    fetchViewList,
+    fetchStoredProcedureList,
+    fetchStoredProcedureTableList,
     loadConfigsFromFile
 } from './sqlService';
 import {
@@ -18,7 +21,14 @@ export class DbTreeItem extends vscode.TreeItem {
     constructor(
         public readonly label: string,
         public readonly collapsibleState: vscode.TreeItemCollapsibleState,
-        public readonly itemType: 'database' | 'table' | 'message' | 'group',
+        public readonly itemType:
+            | 'database'
+            | 'table'
+            | 'view'
+            | 'procedure'
+            | 'category'
+            | 'message'
+            | 'group',
         public readonly dbConfig?: NamedSqlConfig,
         public readonly tableName?: string,
         public readonly members?: GroupMember[]
@@ -41,11 +51,35 @@ export class DbTreeItem extends vscode.TreeItem {
             this.iconPath = new vscode.ThemeIcon('folder');
             this.contextValue = 'groupItem';
             this.description = `${members?.length ?? 0} bảng`;
-        } else {
+        } else if (itemType === 'view') {
+            this.iconPath = new vscode.ThemeIcon('eye');
+            this.contextValue = 'sqlViewItem';
+            this.command = {
+                command: 'sql-table-reader.openViewFromTree',
+                title: 'Mở View',
+                arguments: [this.dbConfig, this.tableName]
+            };
+        } else if (itemType === 'procedure') {
+            this.iconPath = new vscode.ThemeIcon('symbol-function');
+            this.contextValue = 'procedureItem';
+            this.command = {
+                command: 'sql-table-reader.openProcedureFromTree',
+                title: 'Mở Stored Procedure',
+                arguments: [this.dbConfig, this.tableName]
+            };
+        } else if (itemType === 'category') {
+            this.iconPath = new vscode.ThemeIcon('folder');
+            this.contextValue = 'databaseCategory';
+        }
+        else {
             this.iconPath = new vscode.ThemeIcon('info');
         }
     }
 }
+type DatabaseCategory =
+    | 'tables'
+    | 'views'
+    | 'procedures';
 
 export class SqlTreeDataProvider implements vscode.TreeDataProvider<DbTreeItem> {
     private _onDidChangeTreeData = new vscode.EventEmitter<DbTreeItem | undefined | void>();
@@ -212,50 +246,177 @@ export class SqlTreeDataProvider implements vscode.TreeDataProvider<DbTreeItem> 
             return this.buildMemberItems(element);
         }
 
-        // Cấp 2: Danh sách Table của Database (có áp dụng bộ lọc)
+        // Cấp 2: Các danh mục của Database
         if (element.itemType === 'database' && element.dbConfig) {
             const cfg = element.dbConfig;
-            const storageKey = SqlTreeDataProvider.CACHE_PREFIX + getConnectionKey(cfg);
 
-            let tables = this.context.workspaceState.get<string[]>(storageKey);
+            return [
+                new DbTreeItem(
+                    'Tables',
+                    vscode.TreeItemCollapsibleState.Collapsed,
+                    'category',
+                    cfg
+                ),
+                new DbTreeItem(
+                    'Views',
+                    vscode.TreeItemCollapsibleState.Collapsed,
+                    'category',
+                    cfg
+                ),
+                new DbTreeItem(
+                    'Stored Procedures',
+                    vscode.TreeItemCollapsibleState.Collapsed,
+                    'category',
+                    cfg
+                )
+            ];
+        }
 
-            // Nếu chưa có cache thì tải từ DB
-            if (!tables) {
-                try {
-                    tables = await fetchTableList(cfg);
-                    if (tables.length > 0) {
-                        await this.context.workspaceState.update(storageKey, tables);
-                    }
-                } catch (err: any) {
-                    vscode.window.showErrorMessage(`Lỗi kết nối [${cfg.name || cfg.database}]: ${err.message}`);
-                    return [new DbTreeItem(`Lỗi kết nối: ${err.message}`, vscode.TreeItemCollapsibleState.None, 'message')];
+        // Cấp 3: Nội dung từng danh mục
+        if (element.itemType === 'category' && element.dbConfig) {
+            const categoryMap: Record<string, DatabaseCategory> = {
+                'Tables': 'tables',
+                'Views': 'views',
+                'Stored Procedures': 'procedures'
+            };
+
+            const category = categoryMap[element.label];
+
+            if (!category) {
+                return [];
+            }
+
+            return this.getCategoryItems(element.dbConfig, category);
+        }
+        
+        // Cấp 4: Các bảng được Stored Procedure sử dụng
+        if (element.itemType === 'procedure' && element.dbConfig && element.tableName) {
+            try {
+                const tables = await fetchStoredProcedureTableList(
+                    element.dbConfig,
+                    element.tableName
+                );
+
+                if (tables.length === 0) {
+                    return [
+                        new DbTreeItem(
+                            '(Không tìm thấy bảng tham chiếu)',
+                            vscode.TreeItemCollapsibleState.None,
+                            'message'
+                        )
+                    ];
                 }
-            }
 
-            if (!tables || tables.length === 0) {
-                return [new DbTreeItem('(Không có bảng nào)', vscode.TreeItemCollapsibleState.None, 'message')];
-            }
+                const filtered = this.filterText
+                    ? tables.filter(name =>
+                        name.toLowerCase().includes(this.filterText)
+                    )
+                    : tables;
 
-            // Áp dụng lọc theo từ khóa nếu có
-            const filteredTables = this.filterText
-                ? tables.filter(tbl => tbl.toLowerCase().includes(this.filterText))
-                : tables;
-
-            if (filteredTables.length === 0) {
+                return filtered.map(tableName =>
+                    new DbTreeItem(
+                        tableName,
+                        vscode.TreeItemCollapsibleState.None,
+                        'table',
+                        element.dbConfig,
+                        tableName
+                    )
+                );
+            } catch (err: any) {
                 return [
                     new DbTreeItem(
-                        `(Không tìm thấy bảng khớp "${this.filterText}")`,
+                        `Lỗi tải bảng: ${err.message}`,
                         vscode.TreeItemCollapsibleState.None,
                         'message'
                     )
                 ];
             }
+        }
+        return [];
+    }
+    private async getCachedTableList(
+        cfg: NamedSqlConfig
+    ): Promise<string[]> {
+        const storageKey =
+            SqlTreeDataProvider.CACHE_PREFIX + getConnectionKey(cfg);
 
-            return filteredTables.map(
-                tbl => new DbTreeItem(tbl, vscode.TreeItemCollapsibleState.None, 'table', cfg, tbl)
-            );
+        let tables =
+            this.context.workspaceState.get<string[]>(storageKey);
+
+        if (!tables) {
+            tables = await fetchTableList(cfg);
+
+            if (tables.length > 0) {
+                await this.context.workspaceState.update(
+                    storageKey,
+                    tables
+                );
+            }
         }
 
-        return [];
+        return tables;
+    }
+    private async getCategoryItems(
+        cfg: NamedSqlConfig,
+        category: DatabaseCategory
+    ): Promise<DbTreeItem[]> {
+        let items: string[] = [];
+
+        try {
+            switch (category) {
+                case 'tables':
+                    items = await this.getCachedTableList(cfg);
+                    break;
+
+                case 'views':
+                    items = await fetchViewList(cfg);
+                    break;
+
+                case 'procedures':
+                    items = await fetchStoredProcedureList(cfg);
+                    break;
+            }
+        } catch (err: any) {
+            return [
+                new DbTreeItem(
+                    `Lỗi tải dữ liệu: ${err.message}`,
+                    vscode.TreeItemCollapsibleState.None,
+                    'message'
+                )
+            ];
+        }
+
+        const filtered = this.filterText
+            ? items.filter(name =>
+                name.toLowerCase().includes(this.filterText)
+            )
+            : items;
+
+        if (filtered.length === 0) {
+            return [
+                new DbTreeItem(
+                    `(Không tìm thấy ${category} phù hợp)`,
+                    vscode.TreeItemCollapsibleState.None,
+                    'message'
+                )
+            ];
+        }
+
+        const itemType =
+            category === 'tables' ? 'table' :
+                category === 'views' ? 'view' :
+                    'procedure';
+
+        return filtered.map(name =>
+            new DbTreeItem(
+                name,
+                itemType === 'procedure'
+                    ? vscode.TreeItemCollapsibleState.Collapsed
+                    : vscode.TreeItemCollapsibleState.None,
+                itemType,
+                cfg,
+                name
+            )
+        );
     }
 }

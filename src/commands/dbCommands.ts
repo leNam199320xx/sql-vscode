@@ -3,7 +3,9 @@ import { SqlTreeDataProvider } from '../dbTreeProvider';
 import {
     NamedSqlConfig,
     selectDatabaseConfig,
-    clearAllPoolsAndCache
+    clearAllPoolsAndCache,
+    fetchViewDefinition,
+    fetchStoredProcedureDefinition
 } from '../sqlService';
 import { openTableGrid, openCustomQueryEditor } from './gridCommands';
 
@@ -16,6 +18,78 @@ export function registerDbCommands(context: vscode.ExtensionContext) {
         async (cfg: NamedSqlConfig, tableName: string) => {
             if (cfg && tableName) {
                 await openTableGrid(context, cfg, tableName);
+            }
+        }
+    );
+
+    const openViewCmd = vscode.commands.registerCommand(
+        'sql-table-reader.openViewFromTree',
+        async (cfg: NamedSqlConfig, viewName: string) => {
+            if (!cfg || !viewName) { return; }
+
+            try {
+                const definition = await fetchViewDefinition(cfg, viewName);
+
+                if (!definition) {
+                    vscode.window.showWarningMessage(
+                        `Không thể đọc định nghĩa View: ${viewName}. Có thể View đã mã hóa hoặc bạn không có quyền truy cập.`
+                    );
+                    return;
+                }
+
+                await openCustomQueryEditor(context, cfg, definition);
+            } catch (err: any) {
+                vscode.window.showErrorMessage(
+                    `Lỗi đọc View ${viewName}: ${err.message}`
+                );
+            }
+        }
+    );
+    const openViewDataCmd = vscode.commands.registerCommand(
+        'sql-table-reader.openViewDataFromTree',
+        async (item: any) => {
+            const cfg = item?.dbConfig as NamedSqlConfig | undefined;
+            const viewName = item?.tableName as string | undefined;
+
+            if (!cfg || !viewName) {
+                vscode.window.showErrorMessage(
+                    'Không lấy được thông tin kết nối hoặc tên View.'
+                );
+                return;
+            }
+
+            try {
+                await openTableGrid(context, cfg, viewName);
+            } catch (err: any) {
+                vscode.window.showErrorMessage(
+                    `Lỗi mở dữ liệu View ${viewName}: ${err.message}`
+                );
+            }
+        }
+    );
+    const openProcedureCmd = vscode.commands.registerCommand(
+        'sql-table-reader.openProcedureFromTree',
+        async (cfg: NamedSqlConfig, procedureName: string) => {
+            if (!cfg || !procedureName) { return; }
+
+            try {
+                const definition = await fetchStoredProcedureDefinition(
+                    cfg,
+                    procedureName
+                );
+
+                if (!definition) {
+                    vscode.window.showWarningMessage(
+                        `Không thể đọc định nghĩa Stored Procedure: ${procedureName}.`
+                    );
+                    return;
+                }
+
+                await openCustomQueryEditor(context, cfg, definition);
+            } catch (err: any) {
+                vscode.window.showErrorMessage(
+                    `Lỗi đọc Stored Procedure ${procedureName}: ${err.message}`
+                );
             }
         }
     );
@@ -93,6 +167,9 @@ export function registerDbCommands(context: vscode.ExtensionContext) {
         readCmd,
         clearCacheCmd,
         openSettingsCmd,
-        configChangeListener
+        configChangeListener,
+        openViewCmd,
+        openViewDataCmd,
+        openProcedureCmd
     );
 }

@@ -143,3 +143,151 @@ ORDER BY c.column_id;
 
     return result.recordset as ColumnSchema[];
 }
+/**
+ * Lấy danh sách View thuộc Database hiện tại.
+ */
+export async function fetchViewList(
+    cfg: NamedSqlConfig
+): Promise<string[]> {
+    const pool = await getOrCreatePool(cfg);
+
+    const result = await pool.request().query(`
+        SELECT
+            s.name + '.' + v.name AS FullViewName
+        FROM sys.views v
+        INNER JOIN sys.schemas s
+            ON v.schema_id = s.schema_id
+        WHERE v.is_ms_shipped = 0
+        ORDER BY s.name, v.name
+    `);
+
+    return result.recordset.map(
+        (row: any) => row.FullViewName
+    );
+}
+
+/**
+ * Lấy danh sách Stored Procedure thuộc Database hiện tại.
+ */
+export async function fetchStoredProcedureList(
+    cfg: NamedSqlConfig
+): Promise<string[]> {
+    const pool = await getOrCreatePool(cfg);
+
+    const result = await pool.request().query(`
+        SELECT
+            s.name + '.' + p.name AS FullProcedureName
+        FROM sys.procedures p
+        INNER JOIN sys.schemas s
+            ON p.schema_id = s.schema_id
+        WHERE p.is_ms_shipped = 0
+        ORDER BY s.name, p.name
+    `);
+
+    return result.recordset.map(
+        (row: any) => row.FullProcedureName
+    );
+}
+
+/**
+ * Lấy nội dung định nghĩa SQL của View.
+ */
+export async function fetchViewDefinition(
+    cfg: NamedSqlConfig,
+    viewName: string
+): Promise<string | null> {
+    const pool = await getOrCreatePool(cfg);
+    const parts = viewName.split('.');
+    const schema = parts.length > 1
+        ? parts[0].replace(/[\[\]]/g, '')
+        : 'dbo';
+    const name = parts[parts.length - 1].replace(/[\[\]]/g, '');
+
+    const result = await pool.request()
+        .input('schema', sql.NVarChar, schema)
+        .input('name', sql.NVarChar, name)
+        .query(`
+            SELECT m.definition
+            FROM sys.views v
+            INNER JOIN sys.schemas s
+                ON v.schema_id = s.schema_id
+            LEFT JOIN sys.sql_modules m
+                ON v.object_id = m.object_id
+            WHERE s.name = @schema
+                AND v.name = @name
+        `);
+
+    return result.recordset[0]?.definition ?? null;
+}
+
+/**
+ * Lấy nội dung định nghĩa SQL của Stored Procedure.
+ */
+export async function fetchStoredProcedureDefinition(
+    cfg: NamedSqlConfig,
+    procedureName: string
+): Promise<string | null> {
+    const pool = await getOrCreatePool(cfg);
+    const parts = procedureName.split('.');
+    const schema = parts.length > 1
+        ? parts[0].replace(/[\[\]]/g, '')
+        : 'dbo';
+    const name = parts[parts.length - 1].replace(/[\[\]]/g, '');
+
+    const result = await pool.request()
+        .input('schema', sql.NVarChar, schema)
+        .input('name', sql.NVarChar, name)
+        .query(`
+            SELECT m.definition
+            FROM sys.procedures p
+            INNER JOIN sys.schemas s
+                ON p.schema_id = s.schema_id
+            LEFT JOIN sys.sql_modules m
+                ON p.object_id = m.object_id
+            WHERE s.name = @schema
+                AND p.name = @name
+                AND p.is_ms_shipped = 0
+        `);
+
+    return result.recordset[0]?.definition ?? null;
+}
+/**
+ * Lấy danh sách bảng được Stored Procedure tham chiếu.
+ */
+export async function fetchStoredProcedureTableList(
+    cfg: NamedSqlConfig,
+    procedureName: string
+): Promise<string[]> {
+    const pool = await getOrCreatePool(cfg);
+
+    const parts = procedureName.split('.');
+    const schema = parts.length > 1
+        ? parts[0].replace(/[\[\]]/g, '')
+        : 'dbo';
+
+    const name = parts[parts.length - 1]
+        .replace(/[\[\]]/g, '');
+
+    const qualifiedName =
+        `[${schema.replace(/]/g, ']]')}].[${name.replace(/]/g, ']]')}]`;
+
+    const result = await pool.request()
+        .input('qualifiedName', sql.NVarChar, qualifiedName)
+        .query(`
+            SELECT DISTINCT
+                s.name + '.' + t.name AS FullTableName
+            FROM sys.dm_sql_referenced_entities(
+                @qualifiedName,
+                'OBJECT'
+            ) d
+            INNER JOIN sys.tables t
+                ON d.referenced_id = t.object_id
+            INNER JOIN sys.schemas s
+                ON t.schema_id = s.schema_id
+            ORDER BY FullTableName
+        `);
+
+    return result.recordset.map(
+        (row: any) => row.FullTableName
+    );
+}

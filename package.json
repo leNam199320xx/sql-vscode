@@ -2,7 +2,7 @@
   "name": "sql-vscode",
   "displayName": "sql-vscode",
   "description": "truy van sql server",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "repository": {
     "type": "git",
     "url": "https://github.com"
@@ -185,6 +185,11 @@
         "icon": "$(terminal)"
       },
       {
+        "command": "sql-table-reader.openViewDataFromTree",
+        "title": "SQL Server: View Data (Mở dữ liệu View)",
+        "icon": "$(table)"
+      },
+      {
         "command": "sql-table-reader.clearCache",
         "title": "SQL Server: Xóa Cache & Ngắt kết nối"
       },
@@ -329,6 +334,11 @@
           "command": "sql-table-reader.openQueryEditor",
           "when": "view == sqlConnectionsView && viewItem == databaseItem",
           "group": "inline"
+        },
+        {
+          "command": "sql-table-reader.openViewDataFromTree",
+          "when": "view == sqlConnectionsView && viewItem == sqlViewItem",
+          "group": "1_view"
         },
         {
           "command": "sql-table-reader.createSqlFile",

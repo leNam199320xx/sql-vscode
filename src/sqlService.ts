@@ -45,8 +45,13 @@ export {
 
 export {
     fetchTableList,
+    fetchViewList,
+    fetchStoredProcedureList,
+    fetchStoredProcedureTableList,
     fetchPrimaryKeys,
-    fetchTableSchema
+    fetchTableSchema,
+    fetchViewDefinition,
+    fetchStoredProcedureDefinition
 } from './database/metadataService';
 
 // ============================================================
