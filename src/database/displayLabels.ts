@@ -409,6 +409,67 @@ export async function setColumnDisplayLabel(
     );
 }
 
+export async function setColumnVirtualJoin(
+    config: NamedSqlConfig,
+    objectName: string,
+    columnName: string,
+    virtualJoin: VirtualJoinConfig
+): Promise<void> {
+    const uri = getDisplayLabelsUri();
+    let document: DisplayLabelDocument = {
+        version: 1,
+        objects: []
+    };
+
+    try {
+        const bytes = await vscode.workspace.fs.readFile(uri);
+        document = parseDocument(Buffer.from(bytes).toString('utf8'));
+    } catch (error) {
+        if (!(error instanceof vscode.FileSystemError && error.code === 'FileNotFound')) {
+            throw error;
+        }
+    }
+
+    const databaseName = String(config.database ?? '');
+    const connectionName = config.name || databaseName;
+    let target = document.objects.find(object =>
+        normalizeIdentifier(object.name) === normalizeIdentifier(objectName) &&
+        normalizeIdentifier(object.database) === normalizeIdentifier(databaseName) &&
+        (
+            !object.connection ||
+            object.connection === connectionName ||
+            object.connection === getConnectionKey(config)
+        )
+    );
+
+    if (!target) {
+        target = {
+            name: objectName,
+            database: databaseName,
+            connection: connectionName,
+            columns: {}
+        };
+        document.objects.push(target);
+    }
+
+    const columnKey = Object.keys(target.columns).find(
+        key => key.toLowerCase() === columnName.toLowerCase()
+    ) ?? columnName;
+    const column = target.columns[columnKey] ?? {};
+    column.virtualJoin = virtualJoin;
+    delete column.resolvedValues;
+    target.columns[columnKey] = column;
+
+    if (!vscode.workspace.workspaceFolders?.length && globalStorageUri) {
+        await vscode.workspace.fs.createDirectory(globalStorageUri);
+    }
+
+    await vscode.workspace.fs.writeFile(
+        uri,
+        Buffer.from(JSON.stringify(document, null, 2), 'utf8')
+    );
+}
+
 export async function promptColumnDisplayLabel(
     config: NamedSqlConfig,
     objectName: string,

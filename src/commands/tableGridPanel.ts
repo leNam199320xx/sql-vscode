@@ -24,6 +24,8 @@ import {
 } from '../database/displayLabels';
 import { extractEditableTableSource } from '../database/resultSetSource';
 import { hydrateVirtualJoins } from '../database/virtualJoins';
+import { configureVirtualJoin } from '../database/virtualJoinWizard';
+import { withDatabase } from '../database/connectionPool';
 
 function normalizeTableName(tableName: string): string {
     return tableName
@@ -293,6 +295,10 @@ export async function openTableGrid(
                                 });
                             }
                         } else if (message.command === 'openVirtualJoin') {
+                            const targetDatabase =
+                                typeof message.database === 'string'
+                                    ? message.database.trim()
+                                    : '';
                             const targetTable =
                                 typeof message.table === 'string'
                                     ? message.table.trim()
@@ -320,9 +326,15 @@ export async function openTableGrid(
                                 return;
                             }
 
+                            const targetConfig = targetDatabase
+                                ? await withDatabase(
+                                    selectedConfig,
+                                    targetDatabase
+                                )
+                                : selectedConfig;
                             await openTableGrid(
                                 context,
-                                selectedConfig,
+                                targetConfig,
                                 targetTable,
                                 { column: targetColumn, value: targetValue }
                             );
@@ -440,6 +452,49 @@ export async function openTableGrid(
                                 'success',
                                 `Đã tải lại cache join ảo cho ${column}.`
                             );
+                        } else if (message.command === 'configureVirtualJoin') {
+                            const column =
+                                typeof message.column === 'string'
+                                    ? message.column.trim()
+                                    : '';
+                            const sourceTable =
+                                typeof message.table === 'string'
+                                    ? message.table.trim()
+                                    : '';
+                            const values = Array.isArray(message.values)
+                                ? message.values
+                                : [];
+                            if (!column || !sourceTable) {
+                                return;
+                            }
+
+                            try {
+                                const configured =
+                                    await configureVirtualJoin(
+                                        selectedConfig,
+                                        sourceTable,
+                                        column,
+                                        values
+                                    );
+                                if (configured) {
+                                    await panel.webview.postMessage({
+                                        command: 'virtualJoinConfigured',
+                                        table: sourceTable,
+                                        column,
+                                        ...configured
+                                    });
+                                }
+                            } catch (error) {
+                                postWebviewToast(
+                                    panel,
+                                    'error',
+                                    `Không thể cấu hình join ảo: ${
+                                        error instanceof Error
+                                            ? error.message
+                                            : String(error)
+                                    }`
+                                );
+                            }
                         } else if (message.command === 'followTable') {
                             const { schema, table } = parseTableName(tableName);
                             await followTarget({ cfg: selectedConfig, schema, table });

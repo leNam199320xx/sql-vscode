@@ -347,6 +347,7 @@ function formatResultCellHtml(
         type="button"
         class="virtual-join-link"
         data-table="${escapeHtml(join.table)}"
+        data-database="${escapeHtml(join.database ?? '')}"
         data-column="${escapeHtml(join.column ?? 'Id')}"
         data-value="${escapeHtml(rawValue)}"
         onclick="openVirtualJoin(this)"

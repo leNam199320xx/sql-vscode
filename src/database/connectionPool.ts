@@ -58,6 +58,17 @@ async function resolvePassword(cfg: NamedSqlConfig): Promise<string | undefined>
     return secretStorage?.get(passwordSecretKey(cfg));
 }
 
+export async function withDatabase(
+    cfg: NamedSqlConfig,
+    database: string
+): Promise<NamedSqlConfig> {
+    return {
+        ...cfg,
+        database,
+        password: await resolvePassword(cfg)
+    };
+}
+
 /**
  * Lấy trạng thái kết nối hiện tại.
  */

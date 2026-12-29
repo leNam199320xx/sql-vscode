@@ -26,6 +26,14 @@ function quoteColumnName(columnName: string): string {
     return `[${clean.replace(/]/g, ']]')}]`;
 }
 
+function quoteDatabaseName(database: string): string {
+    const clean = database.trim().replace(/[\[\]]/g, '');
+    if (!clean) {
+        throw new Error('Database của join ảo không được để trống.');
+    }
+    return `[${clean.replace(/]/g, ']]')}]`;
+}
+
 function rawValueKey(value: unknown): string | undefined {
     if (value === null || value === undefined) {
         return undefined;
@@ -124,16 +132,6 @@ async function resolveJoinColumn(
         return {};
     }
 
-    const targetDatabase = join.database ?? config.database;
-    if (
-        String(targetDatabase ?? '').toLowerCase() !==
-        String(config.database ?? '').toLowerCase()
-    ) {
-        throw new Error(
-            `Join ảo sang database "${targetDatabase}" chưa được hỗ trợ; chỉ dùng database hiện tại.`
-        );
-    }
-
     const joinColumn = join.column ?? 'Id';
     const displayColumn = join.displayColumn ?? joinColumn;
     const values = [
@@ -183,10 +181,14 @@ async function resolveJoinColumn(
         return `@${name}`;
     });
 
+    const targetDatabase = join.database ?? config.database;
+    const targetTable = `${quoteDatabaseName(
+        String(targetDatabase ?? '')
+    )}.${quoteTableName(join.table)}`;
     const result = await request.query(`
         SELECT ${quoteColumnName(joinColumn)} AS joinValue,
                ${quoteColumnName(displayColumn)} AS displayValue
-        FROM ${quoteTableName(join.table)}
+        FROM ${targetTable}
         WHERE ${quoteColumnName(joinColumn)} IN (${placeholders.join(', ')})
     `);
 

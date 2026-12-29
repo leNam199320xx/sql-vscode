@@ -44,6 +44,9 @@ export {
 // ============================================================
 
 export {
+    fetchDatabaseList,
+    fetchTableListInDatabase,
+    fetchTableColumnsInDatabase,
     fetchTableList,
     fetchViewList,
     fetchStoredProcedureList,

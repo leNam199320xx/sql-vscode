@@ -10,6 +10,72 @@ import {
     getOrCreatePool
 } from './connectionPool';
 
+function quoteDatabaseName(database: string): string {
+    return `[${database.trim().replace(/[\[\]]/g, '')}]`;
+}
+
+export async function fetchDatabaseList(
+    cfg: NamedSqlConfig
+): Promise<string[]> {
+    const pool = await getOrCreatePool(cfg);
+    const result = await pool.request().query(`
+        SELECT name
+        FROM sys.databases
+        WHERE state_desc = 'ONLINE'
+          AND HAS_DBACCESS(name) = 1
+        ORDER BY name
+    `);
+
+    return result.recordset.map((row: any) => String(row.name));
+}
+
+export async function fetchTableListInDatabase(
+    cfg: NamedSqlConfig,
+    database: string
+): Promise<string[]> {
+    const pool = await getOrCreatePool(cfg);
+    const db = quoteDatabaseName(database);
+    const result = await pool.request().query(`
+        SELECT TABLE_SCHEMA + '.' + TABLE_NAME AS FullTableName
+        FROM ${db}.INFORMATION_SCHEMA.TABLES
+        WHERE TABLE_TYPE = 'BASE TABLE'
+        ORDER BY TABLE_SCHEMA, TABLE_NAME
+    `);
+
+    return result.recordset.map((row: any) =>
+        String(row.FullTableName)
+    );
+}
+
+export async function fetchTableColumnsInDatabase(
+    cfg: NamedSqlConfig,
+    database: string,
+    tableName: string
+): Promise<Array<{ name: string; dataType: string }>> {
+    const pool = await getOrCreatePool(cfg);
+    const parts = tableName.split('.');
+    const schema = parts.length > 1
+        ? parts[parts.length - 2].replace(/[\[\]]/g, '')
+        : 'dbo';
+    const table = parts[parts.length - 1].replace(/[\[\]]/g, '');
+    const db = quoteDatabaseName(database);
+    const request = pool.request();
+    request.input('schema', sql.NVarChar, schema);
+    request.input('table', sql.NVarChar, table);
+    const result = await request.query(`
+        SELECT COLUMN_NAME AS name, DATA_TYPE AS dataType
+        FROM ${db}.INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = @schema
+          AND TABLE_NAME = @table
+        ORDER BY ORDINAL_POSITION
+    `);
+
+    return result.recordset.map((row: any) => ({
+        name: String(row.name),
+        dataType: String(row.dataType)
+    }));
+}
+
 /**
  * Lấy danh sách các bảng thuộc Database hiện tại.
  */

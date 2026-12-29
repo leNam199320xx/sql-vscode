@@ -515,6 +515,40 @@ window.addEventListener('message', event => {
                 setCellDisplayContent(cell, cell.dataset.col, rawValue);
             }
         });
+    } else if (message.command === 'virtualJoinConfigured') {
+        const table = String(message.table || '');
+        const column = String(message.column || '').toLowerCase();
+
+        for (const state of resultSetStates) {
+            if (
+                String(state.currentTableName || '').toLowerCase() !==
+                table.toLowerCase()
+            ) {
+                continue;
+            }
+            const columnConfig =
+                state.displayLabels.columns[column] || {};
+            columnConfig.virtualJoin = message.virtualJoin;
+            columnConfig.resolvedValues = {
+                ...(message.resolved || {})
+            };
+            state.displayLabels.columns[column] = columnConfig;
+        }
+
+        displayLabels =
+            getActiveGridResultSet().state.displayLabels;
+        const activeRoot =
+            document.querySelector('.result-grid-panel.active') ||
+            document.querySelector('.table-container');
+        activeRoot?.querySelectorAll('td[data-col]').forEach(cell => {
+            if (cell.dataset.col?.toLowerCase() !== column) {
+                return;
+            }
+            const rawValue = getCellRawValue(cell);
+            if (rawValue !== null && rawValue !== undefined) {
+                setCellDisplayContent(cell, cell.dataset.col, rawValue);
+            }
+        });
     }
 });
 

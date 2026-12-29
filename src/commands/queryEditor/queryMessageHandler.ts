@@ -31,10 +31,27 @@ export interface QueryMessageHandlerOptions {
         tableNames: string[]
     ) => Promise<Record<string, ColumnSchema[]>>;
     openVirtualJoin: (target: {
+        database: string;
         table: string;
         column: string;
         value: string;
     }) => Promise<void>;
+    configureVirtualJoin: (target: {
+        table: string;
+        column: string;
+        values: unknown[];
+    }) => Promise<
+        | {
+            virtualJoin: {
+                table: string;
+                database?: string;
+                column?: string;
+                displayColumn?: string;
+            };
+            resolved: Record<string, string>;
+        }
+        | undefined
+    >;
     editColumnLabel: (target: {
         table: string;
         column: string;
@@ -62,6 +79,7 @@ export class QueryMessageHandler {
         tableNames: string[]
     ) => Promise<Record<string, ColumnSchema[]>>;
     private readonly openVirtualJoin: QueryMessageHandlerOptions['openVirtualJoin'];
+    private readonly configureVirtualJoin: QueryMessageHandlerOptions['configureVirtualJoin'];
     private readonly editColumnLabel: QueryMessageHandlerOptions['editColumnLabel'];
     private readonly editValueLabel: QueryMessageHandlerOptions['editValueLabel'];
     private readonly reloadVirtualJoin: QueryMessageHandlerOptions['reloadVirtualJoin'];
@@ -75,6 +93,7 @@ export class QueryMessageHandler {
         this.createTableScript = options.createTableScript;
         this.getTableSchemas = options.getTableSchemas;
         this.openVirtualJoin = options.openVirtualJoin;
+        this.configureVirtualJoin = options.configureVirtualJoin;
         this.editColumnLabel = options.editColumnLabel;
         this.editValueLabel = options.editValueLabel;
         this.reloadVirtualJoin = options.reloadVirtualJoin;
@@ -187,6 +206,10 @@ export class QueryMessageHandler {
                     }
 
                     case 'openVirtualJoin': {
+                        const database =
+                            typeof message.database === 'string'
+                                ? message.database.trim()
+                                : '';
                         const table =
                             typeof message.table === 'string'
                                 ? message.table.trim()
@@ -210,7 +233,12 @@ export class QueryMessageHandler {
                             break;
                         }
 
-                        await this.openVirtualJoin({ table, column, value });
+                        await this.openVirtualJoin({
+                            database,
+                            table,
+                            column,
+                            value
+                        });
                         break;
                     }
 
@@ -327,6 +355,51 @@ export class QueryMessageHandler {
                                 this.panel,
                                 'error',
                                 `Không thể tải lại join ảo: ${
+                                    error instanceof Error
+                                        ? error.message
+                                        : String(error)
+                                }`
+                            );
+                        }
+                        break;
+                    }
+
+                    case 'configureVirtualJoin': {
+                        const table =
+                            typeof message.table === 'string'
+                                ? message.table.trim()
+                                : '';
+                        const column =
+                            typeof message.column === 'string'
+                                ? message.column.trim()
+                                : '';
+                        const values = Array.isArray(message.values)
+                            ? message.values
+                            : [];
+                        if (!table || !column) {
+                            break;
+                        }
+
+                        try {
+                            const configured =
+                                await this.configureVirtualJoin({
+                                    table,
+                                    column,
+                                    values
+                                });
+                            if (configured) {
+                                await this.panel.webview.postMessage({
+                                    command: 'virtualJoinConfigured',
+                                    table,
+                                    column,
+                                    ...configured
+                                });
+                            }
+                        } catch (error) {
+                            postWebviewToast(
+                                this.panel,
+                                'error',
+                                `Không thể cấu hình join ảo: ${
                                     error instanceof Error
                                         ? error.message
                                         : String(error)

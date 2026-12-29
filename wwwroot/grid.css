@@ -142,7 +142,8 @@ button:hover {
 }
 
 .value-label-context-action,
-.reload-join-context-action {
+.reload-join-context-action,
+.configure-join-context-action {
     width: 100%;
     border: 0;
     text-align: left;
@@ -151,7 +152,8 @@ button:hover {
 }
 
 .value-label-context-action:hover,
-.reload-join-context-action:hover {
+.reload-join-context-action:hover,
+.configure-join-context-action:hover {
     background: var(--vscode-menu-selectionBackground);
     color: var(--vscode-menu-selectionForeground);
 }

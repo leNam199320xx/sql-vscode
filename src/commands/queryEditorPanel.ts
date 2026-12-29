@@ -67,6 +67,8 @@ import {
 } from '../database/displayLabels';
 import { openTableGrid } from './tableGridPanel';
 import { hydrateVirtualJoins } from '../database/virtualJoins';
+import { configureVirtualJoin } from '../database/virtualJoinWizard';
+import { withDatabase } from '../database/connectionPool';
 
 
 export async function openCustomQueryEditor(
@@ -237,13 +239,26 @@ SELECT TOP 100 * FROM INFORMATION_SCHEMA.TABLES`;
         saveHandler,
         exportHandler,
         openVirtualJoin: async target => {
+            const targetConfig = target.database
+                ? await withDatabase(
+                    selectedConfig,
+                    target.database
+                )
+                : selectedConfig;
             await openTableGrid(
                 context,
-                selectedConfig,
+                targetConfig,
                 target.table,
                 { column: target.column, value: target.value }
             );
         },
+        configureVirtualJoin: target =>
+            configureVirtualJoin(
+                selectedConfig,
+                target.table,
+                target.column,
+                target.values
+            ),
         editColumnLabel: target =>
             promptColumnDisplayLabel(
                 selectedConfig,

@@ -324,6 +324,7 @@ function getCellRawValue(cell) {
 
 function openVirtualJoin(button) {
     const table = button?.dataset?.table;
+    const database = button?.dataset?.database || '';
     const column = button?.dataset?.column;
     const value = button?.dataset?.value;
 
@@ -333,6 +334,7 @@ function openVirtualJoin(button) {
 
     vscode.postMessage({
         command: 'openVirtualJoin',
+        database,
         table,
         column,
         value
@@ -361,6 +363,7 @@ function setCellDisplayContent(element, columnName, value) {
     button.type = 'button';
     button.className = 'virtual-join-link';
     button.dataset.table = column.virtualJoin.table;
+    button.dataset.database = column.virtualJoin.database || '';
     button.dataset.column = column.virtualJoin.column || 'Id';
     button.dataset.value = rawValue;
     button.title = `Mở ${column.virtualJoin.table} theo giá trị này`;
@@ -411,6 +414,9 @@ function setCellDisplayContent(element, columnName, value) {
         <button type="button" class="reload-join-context-action">
             🔄 Reload nhãn join ảo
         </button>
+        <button type="button" class="configure-join-context-action">
+            🔗 Cấu hình join ảo...
+        </button>
     `;
     document.body.appendChild(menu);
 
@@ -420,8 +426,10 @@ function setCellDisplayContent(element, columnName, value) {
         const target = event.target instanceof Element
             ? event.target
             : event.target?.parentElement;
+        const header = target?.closest('.table-container th[data-col]');
         const cell = target?.closest('.table-container td[data-col]');
-        if (!cell) {
+        const columnElement = header || cell;
+        if (!columnElement) {
             menu.classList.remove('visible');
             menu.setAttribute('aria-hidden', 'true');
             selectedValue = null;
@@ -430,12 +438,25 @@ function setCellDisplayContent(element, columnName, value) {
 
         event.preventDefault();
         event.stopPropagation();
-        const rawValue = getCellRawValue(cell);
+        const rawValue = cell ? getCellRawValue(cell) : undefined;
         selectedValue = {
             table: currentTableName,
-            column: cell.dataset.col,
-            rawValue
+            column: columnElement.dataset.col,
+            rawValue,
+            fromHeader: Boolean(header)
         };
+        const valueAction =
+            menu.querySelector('.value-label-context-action');
+        const reloadAction =
+            menu.querySelector('.reload-join-context-action');
+        valueAction.style.display = header ? 'none' : '';
+        reloadAction.style.display =
+            header ||
+            !displayLabels?.columns?.[
+                columnElement.dataset.col.toLowerCase()
+            ]?.virtualJoin
+                ? 'none'
+                : '';
         const x = Math.min(
             event.clientX,
             Math.max(0, window.innerWidth - 210)
@@ -518,6 +539,46 @@ function setCellDisplayContent(element, columnName, value) {
 
         vscode.postMessage({
             command: 'reloadVirtualJoin',
+            table: selection.table,
+            column: selection.column,
+            values
+        });
+    });
+
+    menu.querySelector('.configure-join-context-action').addEventListener('mousedown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const selection = selectedValue;
+        selectedValue = null;
+        menu.classList.remove('visible');
+        menu.setAttribute('aria-hidden', 'true');
+        if (!selection?.column) {
+            return;
+        }
+
+        const values = [];
+        const seen = new Set();
+        const activeRoot =
+            document.querySelector('.result-grid-panel.active') ||
+            document.querySelector('.table-container');
+        activeRoot?.querySelectorAll('td[data-col]').forEach(cell => {
+            if (cell.dataset.col !== selection.column) {
+                return;
+            }
+            const rawValue = getCellRawValue(cell);
+            if (rawValue === null || rawValue === undefined) {
+                return;
+            }
+            const key = getRawCellText(rawValue);
+            if (!seen.has(key)) {
+                seen.add(key);
+                values.push(rawValue);
+            }
+        });
+
+        vscode.postMessage({
+            command: 'configureVirtualJoin',
             table: selection.table,
             column: selection.column,
             values
