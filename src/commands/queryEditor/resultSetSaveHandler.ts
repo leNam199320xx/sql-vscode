@@ -115,6 +115,16 @@ export class ResultSetSaveHandler {
             return;
         }
 
+        if (outcome.refreshSkipped) {
+            await this.webview.postResultSetCommitted(index);
+            postWebviewToast(
+                this.panel,
+                'success',
+                `Đã lưu ${summary.inserted} dòng thêm, ${summary.updated} dòng sửa, ${summary.deleted} dòng xóa. Grid giữ nguyên; hãy chạy lại SQL để tải dữ liệu mới.`
+            );
+            return;
+        }
+
         // SQL đã commit nhưng Refresh thất bại.
         if (
             outcome.committed &&

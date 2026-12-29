@@ -6,6 +6,7 @@ import type {
 } from '../../sqlService';
 
 import {
+    extractSingleTableName,
     postWebviewToast
 } from '../gridHelpers';
 
@@ -22,6 +23,7 @@ import {
     QueryEditorView
 } from './queryEditorView';
 import type { NamedSqlConfig } from '../../sqlService';
+import { invalidateTableCache } from '../../database/queryCache';
 import type {
     DisplayLabelDocument,
     ObjectDisplayLabel
@@ -56,7 +58,8 @@ export class QueryEditorRunner {
 
     async run(
         queryText: string,
-        page: number = 1
+        page: number = 1,
+        noCache: boolean = false
     ): Promise<boolean> {
         /*
          * execute() gọi beginExecution() đồng bộ trước await.
@@ -64,8 +67,16 @@ export class QueryEditorRunner {
          */
         const expectedGeneration =
             this.execution.getGeneration() + 1;
+        const previousSession = this.session.getState();
 
         try {
+            if (noCache) {
+                const tableName = extractSingleTableName(queryText);
+                if (tableName) {
+                    invalidateTableCache(this.config, tableName);
+                }
+            }
+
             const outcome = await this.execution.execute(
                 queryText,
                 page
@@ -84,6 +95,28 @@ export class QueryEditorRunner {
                 queryResult,
                 resultSets
             } = outcome;
+
+            if (resultSets.length === 0) {
+                if (previousSession.currentResultSets.length > 0) {
+                    this.session.completeExecution(
+                        outcome.generation,
+                        previousSession.lastExecutedQuery || '',
+                        previousSession.currentResultSets,
+                        previousSession.lastExecutedPage
+                    );
+                }
+
+                const affected = queryResult.rowsAffected.reduce(
+                    (sum, value) => sum + value,
+                    0
+                );
+                postWebviewToast(
+                    this.panel,
+                    'success',
+                    `Thực thi thành công (${affected} dòng bị ảnh hưởng). Grid giữ nguyên; hãy chạy lại SELECT để tải dữ liệu mới.`
+                );
+                return true;
+            }
 
             const isMultiResult = resultSets.length > 1;
             const firstResult = resultSets[0];

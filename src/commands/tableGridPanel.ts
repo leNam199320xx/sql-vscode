@@ -22,10 +22,14 @@ import {
     promptValueDisplayLabel,
     resolveDisplayLabels
 } from '../database/displayLabels';
-import { extractEditableTableSource } from '../database/resultSetSource';
+import {
+    analyzeSqlBatch,
+    extractEditableTableSource
+} from '../database/resultSetSource';
 import { hydrateVirtualJoins } from '../database/virtualJoins';
 import { configureVirtualJoin } from '../database/virtualJoinWizard';
 import { withDatabase } from '../database/connectionPool';
+import { invalidateTableCache } from '../database/queryCache';
 
 function normalizeTableName(tableName: string): string {
     return tableName
@@ -147,13 +151,10 @@ export async function openTableGrid(
                                 inserted = summary.inserted;
                                 updated = summary.updated;
                                 deleted = summary.deleted;
-                                const fresh = await fetchTableData(
-                                    selectedConfig,
-                                    tableName,
-                                    true,
-                                    initialFilter
-                                );
-                                await renderTable(fresh.rows, fresh.fromCache, fresh.timestamp);
+                                await panel.webview.postMessage({
+                                    command: 'resultSetCommitted',
+                                    resultSetIndex: 0
+                                });
                                 postWebviewToast(
                                     panel,
                                     'success',
@@ -170,6 +171,12 @@ export async function openTableGrid(
 
                                 const detectedTable = extractSingleTableName(queryText);
                                 const targetTable = detectedTable || tableName;
+                                if (message.noCache === true) {
+                                    invalidateTableCache(
+                                        selectedConfig,
+                                        detectedTable || tableName
+                                    );
+                                }
 
                                 const [queryResult, detectedPks, detectedSchemas] = await Promise.all([
                                     executeCustomSql(selectedConfig, queryText, message.page || 1, 100, {
@@ -185,8 +192,6 @@ export async function openTableGrid(
                                         : Promise.resolve(schemas)
                                 ]);
 
-                                // Chỉ cập nhật khi truy vấn thực thi thành công.
-                                lastExecutedQuery = queryText;
                                 void addQueryHistory({
                                     sql: queryText,
                                     connection: selectedConfig.name || selectedConfig.server,
@@ -196,9 +201,24 @@ export async function openTableGrid(
                                     rowCount: queryResult.rows.length
                                 });
 
-                                const displayRows = queryResult.rows.length > 0
-                                    ? queryResult.rows
-                                    : rows;
+                                const hasSelectResult =
+                                    analyzeSqlBatch(queryText).resultStatements.length > 0;
+                                if (
+                                    queryResult.rows.length === 0 &&
+                                    !hasSelectResult
+                                ) {
+                                    const affected = queryResult.rowsAffected;
+                                    postWebviewToast(
+                                        panel,
+                                        'success',
+                                        `Thực thi thành công (${affected} dòng bị ảnh hưởng). Grid giữ nguyên; hãy chạy lại SELECT để tải dữ liệu mới.`
+                                    );
+                                    return;
+                                }
+
+                                // Chỉ cập nhật khi truy vấn trả về Result Set.
+                                lastExecutedQuery = queryText;
+                                const displayRows = queryResult.rows;
                                 const editableSource =
                                     extractEditableTableSource(queryText);
                                 const resultColumns =

@@ -392,7 +392,7 @@ function getSqlExecutionText() {
  *
  * Gửi cùng message format với chức năng run hiện tại.
  */
-function executeSelectedSql() {
+function executeSelectedSql(noCache = false) {
     const query = getSqlExecutionText();
 
     if (!query) {
@@ -413,6 +413,7 @@ function executeSelectedSql() {
 
     vscode.postMessage({
         command: 'runCustomSql',
-        query
+        query,
+        noCache
     });
 }

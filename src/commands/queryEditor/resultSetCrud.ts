@@ -49,6 +49,11 @@ export interface ResultSetSaveOutcome {
      */
     refreshed?: boolean;
 
+    /**
+     * Refresh được bỏ qua có chủ đích sau khi commit.
+     */
+    refreshSkipped?: boolean;
+
     summary?: {
         inserted: number;
         updated: number;
@@ -186,8 +191,8 @@ export class ResultSetCrud {
             };
         }
 
-        // SQL transaction đã commit.
-        // Không được coi lỗi refresh là lỗi transaction.
+        // SQL transaction đã commit. Giữ nguyên Result Set hiện tại để người
+        // dùng tự chạy lại truy vấn khi muốn tải dữ liệu mới.
         if (!this.session.isCurrent(generation)) {
             return {
                 success: true,
@@ -199,60 +204,15 @@ export class ResultSetCrud {
             };
         }
 
-        try {
-            const refreshedResultSet = await this.refreshHandler(
-                resultSetIndex,
-                generation
-            );
-
-            if (!this.session.isCurrent(generation)) {
-                return {
-                    success: true,
-                    stale: true,
-                    resultSetIndex,
-                    committed: true,
-                    refreshed: false,
-                    summary
-                };
-            }
-
-            const updated = this.session.replaceResultSet(
-                generation,
-                resultSetIndex,
-                refreshedResultSet
-            );
-
-            if (!updated) {
-                return {
-                    success: true,
-                    stale: true,
-                    resultSetIndex,
-                    committed: true,
-                    refreshed: false,
-                    summary
-                };
-            }
-
-            return {
-                success: true,
-                stale: false,
-                resultSetIndex,
-                committed: true,
-                refreshed: true,
-                summary
-            };
-
-        } catch (refreshError) {
-            return {
-                success: true,
-                stale: !this.session.isCurrent(generation),
-                resultSetIndex,
-                committed: true,
-                refreshed: false,
-                summary,
-                refreshError
-            };
-        }
+        return {
+            success: true,
+            stale: false,
+            resultSetIndex,
+            committed: true,
+            refreshed: false,
+            refreshSkipped: true,
+            summary
+        };
     }
 
     /**

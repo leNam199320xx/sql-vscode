@@ -176,7 +176,7 @@ function applyAutocomplete(index, event) {
     if (backdrop) backdrop.innerHTML = highlightSqlText(textarea.value);
 }
 
-function runSqlCommand() {
+function runSqlCommand(noCache = false) {
     hideAutocomplete();
     const textarea = document.getElementById('sqlCommandInput');
     if (!textarea) return;
@@ -187,7 +187,8 @@ function runSqlCommand() {
     }
     vscode.postMessage({
         command: 'runCustomSql',
-        query: query
+        query: query,
+        noCache
     });
 }
 

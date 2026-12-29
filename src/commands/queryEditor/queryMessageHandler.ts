@@ -129,7 +129,8 @@ export class QueryMessageHandler {
 
                         await this.runner.run(
                             message.query,
-                            page
+                            page,
+                            message.noCache === true
                         );
 
                         break;

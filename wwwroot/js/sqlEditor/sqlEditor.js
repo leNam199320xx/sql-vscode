@@ -32,9 +32,9 @@ function getSqlEditorElement() {
  * Nếu có selection thì chạy phần được chọn.
  * Nếu không có selection thì chạy toàn bộ editor.
  */
-function runSqlCommand() {
+function runSqlCommand(noCache = false) {
     if (typeof executeSelectedSql === 'function') {
-        executeSelectedSql();
+        executeSelectedSql(noCache);
         return;
     }
 
@@ -57,7 +57,8 @@ function runSqlCommand() {
     ) {
         vscode.postMessage({
             command: 'runCustomSql',
-            query
+            query,
+            noCache
         });
     }
 }
