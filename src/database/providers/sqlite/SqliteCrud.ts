@@ -134,6 +134,14 @@ export class SqliteCrud implements ICrudProvider {
             columns.map(column => column.name.toLowerCase())
         );
 
+        if (Object.values(where).some(value => value === undefined)) {
+            throw new DatabaseError(
+                'WHERE values must not be undefined.',
+                'INVALID_ARGUMENT',
+                { provider: 'sqlite' }
+            );
+        }
+
         if (primaryKeyColumns.length > 0) {
             const missing = primaryKeyColumns.filter(
                 primaryKey => !Object.keys(where).some(
