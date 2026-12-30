@@ -324,32 +324,29 @@ export class PostgresMetadata implements IMetadataProvider {
             `Get foreign keys for ${tableSchema}.${name}`,
             async () => {
                 const rows = await this.query<ForeignKeyRow>(
-                    `SELECT tc.constraint_name,
-                            kcu.column_name,
-                            ccu.column_name AS referenced_column,
-                            ccu.table_schema AS referenced_schema,
-                            ccu.table_name AS referenced_table,
-                            kcu.ordinal_position
-                     FROM information_schema.table_constraints tc
-                     JOIN information_schema.key_column_usage kcu
-                       ON kcu.constraint_schema = tc.constraint_schema
-                      AND kcu.constraint_name = tc.constraint_name
-                      AND kcu.table_schema = tc.table_schema
-                      AND kcu.table_name = tc.table_name
-                     JOIN information_schema.referential_constraints rc
-                       ON rc.constraint_schema = tc.constraint_schema
-                      AND rc.constraint_name = tc.constraint_name
-                     JOIN information_schema.key_column_usage kcu2
-                       ON kcu2.constraint_schema = rc.unique_constraint_schema
-                      AND kcu2.constraint_name = rc.unique_constraint_name
-                     JOIN information_schema.columns ccu
-                       ON ccu.table_schema = kcu2.table_schema
-                      AND ccu.table_name = kcu2.table_name
-                      AND ccu.column_name = kcu2.column_name
-                     WHERE tc.constraint_type = 'FOREIGN KEY'
-                       AND tc.table_schema = $1
-                       AND tc.table_name = $2
-                     ORDER BY tc.constraint_name, kcu.ordinal_position, kcu2.ordinal_position`,
+                    `SELECT con.conname AS constraint_name,
+                            source_column.attname AS column_name,
+                            referenced_column.attname AS referenced_column,
+                            referenced_schema.nspname AS referenced_schema,
+                            referenced_table.relname AS referenced_table,
+                            key_columns.ordinality AS ordinal_position
+                     FROM pg_constraint con
+                     JOIN pg_class source_table ON source_table.oid = con.conrelid
+                     JOIN pg_namespace source_schema ON source_schema.oid = source_table.relnamespace
+                     JOIN pg_class referenced_table ON referenced_table.oid = con.confrelid
+                     JOIN pg_namespace referenced_schema ON referenced_schema.oid = referenced_table.relnamespace
+                     CROSS JOIN LATERAL unnest(con.conkey, con.confkey)
+                         WITH ORDINALITY AS key_columns(source_attnum, referenced_attnum, ordinality)
+                     JOIN pg_attribute source_column
+                       ON source_column.attrelid = source_table.oid
+                      AND source_column.attnum = key_columns.source_attnum
+                     JOIN pg_attribute referenced_column
+                       ON referenced_column.attrelid = referenced_table.oid
+                      AND referenced_column.attnum = key_columns.referenced_attnum
+                     WHERE con.contype = 'f'
+                       AND source_schema.nspname = $1
+                       AND source_table.relname = $2
+                     ORDER BY con.conname, key_columns.ordinality`,
                     [tableSchema, name]
                 );
 
@@ -401,22 +398,22 @@ export class PostgresMetadata implements IMetadataProvider {
             async () => {
                 const rows = await this.query<IndexRow>(
                     `SELECT i.relname AS index_name,
-                            array_agg(a.attname ORDER BY k.ord) AS columns,
+                            array_agg(COALESCE(a.attname, '(expression)') ORDER BY k.ord) AS columns,
                             ix.indisunique AS is_unique,
-                            ix.indisprimary AS is_primary
+                            ix.indisprimary AS is_primary,
+                            ix.indpred IS NOT NULL AS is_partial
                      FROM pg_index ix
                      JOIN pg_class i ON i.oid = ix.indexrelid
                      JOIN pg_class t ON t.oid = ix.indrelid
                      JOIN pg_namespace n ON n.oid = t.relnamespace
-                     CROSS JOIN LATERAL generate_subscripts(ix.indkey::int2[], 1) AS k(ord)
-                     JOIN pg_attribute a
+                     CROSS JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord)
+                     LEFT JOIN pg_attribute a
                        ON a.attrelid = t.oid
-                      AND a.attnum = (ix.indkey::int2[])[k.ord]
+                      AND a.attnum = k.attnum
                      WHERE n.nspname = $1
                        AND t.relname = $2
-                       AND k.ord >= 0
-                       AND (ix.indkey::int2[])[k.ord] > 0
-                     GROUP BY i.relname, ix.indisunique, ix.indisprimary
+                       AND k.ord <= ix.indnkeyatts
+                     GROUP BY i.relname, ix.indisunique, ix.indisprimary, ix.indpred
                      ORDER BY i.relname`,
                     [tableSchema, name]
                 );
@@ -431,7 +428,8 @@ export class PostgresMetadata implements IMetadataProvider {
                                 .split(',')
                                 .filter(column => column.length > 0),
                     isUnique: row.is_unique,
-                    isPrimary: row.is_primary
+                    isPrimary: row.is_primary,
+                    isPartial: row.is_partial
                 }));
             }
         );
