@@ -153,6 +153,21 @@ export class SqliteCrud implements ICrudProvider {
             );
         }
 
+        for (const [column, value] of Object.entries(where)) {
+            if (
+                value !== null &&
+                typeof value === 'object' &&
+                !(value instanceof Date) &&
+                !Buffer.isBuffer(value)
+            ) {
+                throw new DatabaseError(
+                    `WHERE value for "${column}" must be a scalar, date, or buffer.`,
+                    'INVALID_ARGUMENT',
+                    { provider: 'sqlite' }
+                );
+            }
+        }
+
         const seen = new Set<string>();
         for (const key of Object.keys(where)) {
             const normalized = key.toLowerCase();
