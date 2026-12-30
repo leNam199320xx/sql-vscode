@@ -390,7 +390,8 @@ export class MsSqlCrud implements ICrudProvider {
             const primaryKeyColumns = await this.getPrimaryKeys(table);
             const originalRow = await this.resolveWhere(
                 where,
-                primaryKeyColumns
+                primaryKeyColumns,
+                columns
             );
             const qualified = this.qualify(table);
 
