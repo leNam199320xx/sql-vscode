@@ -298,6 +298,11 @@
         "command": "sql-table-reader.runSqlFileNow",
         "title": "SQL Server: Run Now (Chọn kết nối & Schema)",
         "icon": "$(play)"
+      },
+      {
+        "command": "sql-table-reader.generateMockData",
+        "title": "SQL: Generate Mock Data",
+        "icon": "$(beaker)"
       }
     ],
     "menus": {
@@ -445,6 +450,11 @@
           "command": "sql-table-reader.runSqlFileNow",
           "when": "view == sqlFilesView && viewItem == fileItem",
           "group": "inline@0"
+        },
+        {
+          "command": "sql-table-reader.generateMockData",
+          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|tableGroupMemberItem/",
+          "group": "1_data@2"
         }
       ]
     }
