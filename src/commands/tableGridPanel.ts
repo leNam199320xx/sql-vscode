@@ -438,9 +438,11 @@ export async function openTableGrid(
                             try {
                                 const label = await promptGlobalValueDisplayLabel(value);
                                 if (label !== undefined) {
-                                    postWebviewToast(panel, 'success', label
-                                        ? 'Đã lưu nhãn chung cho giá trị ' + value + '.'
-                                        : 'Đã xóa nhãn chung cho giá trị ' + value + '.');
+                                    await panel.webview.postMessage({
+                                        command: 'globalValueLabelUpdated',
+                                        value,
+                                        label
+                                    });
                                 }
                             } catch (error) {
                                 postWebviewToast(panel, 'error', 'Không thể lưu nhãn chung: ' + (error instanceof Error ? error.message : String(error)));
