@@ -21,6 +21,7 @@ import {
     promptColumnDisplayLabel,
     promptValueDisplayLabel,
     promptGlobalValueDisplayLabel,
+    promptColumnValueOptions,
     resolveDisplayLabels
 } from '../database/displayLabels';
 import {
@@ -384,6 +385,34 @@ export async function openTableGrid(
                                     column,
                                     label
                                 });
+                            }
+                        } else if (message.command === 'editColumnOptions') {
+                            const column =
+                                typeof message.column === 'string' ? message.column.trim() : '';
+                            const sourceTable =
+                                typeof message.table === 'string' ? message.table.trim() : '';
+                            if (!column || !sourceTable) return;
+                            try {
+                                const configured = await promptColumnValueOptions(
+                                    selectedConfig,
+                                    sourceTable,
+                                    column
+                                );
+                                if (configured) {
+                                    await panel.webview.postMessage({
+                                        command: 'columnOptionsUpdated',
+                                        table: sourceTable,
+                                        column,
+                                        ...configured
+                                    });
+                                }
+                            } catch (error) {
+                                postWebviewToast(
+                                    panel,
+                                    'error',
+                                    'Không thể lưu danh sách Key - Value: ' +
+                                        (error instanceof Error ? error.message : String(error))
+                                );
                             }
                         } else if (message.command === 'editValueLabel') {
                             const column =
