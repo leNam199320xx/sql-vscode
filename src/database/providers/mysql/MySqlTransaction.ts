@@ -64,25 +64,17 @@ export class MySqlTransaction
         try {
             await this.connection.commit();
         } catch (error) {
-            let rollbackFailed = false;
-
             try {
                 await this.connection.rollback();
             } catch (rollbackError) {
-                rollbackFailed = true;
-
                 console.error(
                     '[MySQL Transaction] Rollback after commit failure:',
                     rollbackError
                 );
             } finally {
                 this.active = false;
-
-                if (rollbackFailed) {
-                    this.connection.destroy();
-                } else {
-                    this.connection.release();
-                }
+                // COMMIT outcome is uncertain; never return this connection to the pool.
+                this.connection.destroy();
             }
 
             throw toDatabaseError(
