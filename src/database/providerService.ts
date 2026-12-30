@@ -1,6 +1,7 @@
 import type { IDatabaseProvider } from './providers/contracts/IDatabaseProvider';
 import type {
     DatabaseBatchResult,
+    DatabaseError,
     DatabaseColumnInfo,
     DatabaseForeignKey,
     DatabaseIndexInfo,
@@ -1383,14 +1384,38 @@ async function providerSaveTableChangesInternal(
         // ROLLBACK
         // ======================================
 
+        let rollbackError: unknown;
+
         try {
             if (transaction.isActive) {
                 await transaction.rollback();
             }
-        } catch (rollbackError) {
+        } catch (failure) {
+            rollbackError = failure;
             console.error(
                 '[Provider CRUD] Rollback failed:',
-                rollbackError
+                failure
+            );
+        }
+
+        if (rollbackError) {
+            const originalMessage = error instanceof Error
+                ? error.message
+                : String(error);
+            const rollbackMessage = rollbackError instanceof Error
+                ? rollbackError.message
+                : String(rollbackError);
+
+            throw new DatabaseError(
+                `Transaction failed: ${originalMessage}. Rollback also failed: ${rollbackMessage}. The connection may have been discarded; verify database state before retrying.`,
+                'TRANSACTION_FAILED',
+                {
+                    provider: provider.type,
+                    cause: new AggregateError(
+                        [error, rollbackError],
+                        'Transaction and rollback both failed.'
+                    )
+                }
             );
         }
 
