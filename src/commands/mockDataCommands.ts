@@ -116,9 +116,9 @@ export function registerMockDataCommand(context: vscode.ExtensionContext): void 
                         const statements = splitSqlStatements(document.getText());
                         if (statements.length === 0 || statements.some(statement => {
                             const withoutLeadingComments = statement
-                                .replace(/^(?:\\s|--[^\\r\\n]*(?:\\r?\\n|$)|\\/\\*[\\s\\S]*?\\*\\/)+/, '')
+                                .replace(/^(?:\s|--[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/)+/, '')
                                 .trim();
-                            return !/^INSERT\\s+INTO\\b/i.test(withoutLeadingComments);
+                            return !/^INSERT\s+INTO\b/i.test(withoutLeadingComments);
                         })) {
                             throw new Error('SQL preview chỉ được chứa các câu INSERT INTO.');
                         }
