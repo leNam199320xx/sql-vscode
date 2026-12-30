@@ -51,6 +51,25 @@ export class MsSqlCrud implements ICrudProvider {
         return `[${value.replace(/]/g, ']]')}]`;
     }
 
+    private isDateTimeType(dataType: string): boolean {
+        return ['date', 'datetime', 'datetime2', 'smalldatetime', 'datetimeoffset', 'time']
+            .includes(dataType.toLowerCase());
+    }
+
+    private normalizeValue(value: unknown): unknown {
+        if (
+            typeof value === 'string' &&
+            /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}/.test(value)
+        ) {
+            const date = new Date(value);
+            if (Number.isNaN(date.getTime())) {
+                throw new DatabaseError('Invalid date value.', 'INVALID_ARGUMENT', { provider: 'mssql' });
+            }
+            return date;
+        }
+        return value;
+    }
+
     private quotedTable(table: QualifiedObjectName): string {
         this.qualify(table);
         return table.schema
@@ -216,10 +235,22 @@ export class MsSqlCrud implements ICrudProvider {
             const qualified = this.qualify(table);
             if (options?.executor) {
                 const names = Object.keys(filtered);
-                const values = names.map(name => filtered[name]);
+                const values: unknown[] = [];
+                const expressions = names.map(name => {
+                    const value = filtered[name];
+                    const column = columns.find(item => item.name.toLowerCase() === name.toLowerCase())!;
+                    if (value === '__GETDATE__') {
+                        if (!this.isDateTimeType(column.dataType)) {
+                            throw new DatabaseError(`GETDATE() is invalid for column ${name}.`, 'INVALID_ARGUMENT', { provider: 'mssql' });
+                        }
+                        return 'GETDATE()';
+                    }
+                    values.push(this.normalizeValue(value));
+                    return `@p${values.length - 1}`;
+                });
                 const target = this.quotedTable(table);
                 const query = names.length
-                    ? `INSERT INTO ${target} (${names.map(name => this.quoteIdentifier(name)).join(', ')}) VALUES (${values.map((_, i) => `@p${i}`).join(', ')})`
+                    ? `INSERT INTO ${target} (${names.map(name => this.quoteIdentifier(name)).join(', ')}) VALUES (${expressions.join(', ')})`
                     : `INSERT INTO ${target} DEFAULT VALUES`;
                 return options.executor.execute(query, values);
             }
@@ -295,8 +326,15 @@ export class MsSqlCrud implements ICrudProvider {
                 const target = this.quotedTable(table);
                 const values: unknown[] = [];
                 const assignments = Object.entries(updateData).map(([key, value]) => {
+                    const column = columns.find(item => item.name.toLowerCase() === key.toLowerCase())!;
+                    if (value === '__GETDATE__') {
+                        if (!this.isDateTimeType(column.dataType)) {
+                            throw new DatabaseError(`GETDATE() is invalid for column ${key}.`, 'INVALID_ARGUMENT', { provider: 'mssql' });
+                        }
+                        return `${this.quoteIdentifier(key)} = GETDATE()`;
+                    }
                     const parameter = `@p${values.length}`;
-                    values.push(value);
+                    values.push(this.normalizeValue(value));
                     return `${this.quoteIdentifier(key)} = ${parameter}`;
                 });
                 const conditions = Object.entries(originalRow).map(([key, value]) => {
