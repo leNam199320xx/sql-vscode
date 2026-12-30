@@ -3,7 +3,7 @@ import type { PoolConnection } from 'mysql2/promise';
 
 import type { ITransaction } from '../contracts/ITransaction';
 import type { CrudStatementExecutor } from '../contracts/ICrudProvider';
-import { toDatabaseError } from '../common/errors';
+import { isDatabaseTimeout, toDatabaseError } from '../common/errors';
 
 export class MySqlTransaction
     implements ITransaction, CrudStatementExecutor {
@@ -16,6 +16,10 @@ export class MySqlTransaction
 
     get isActive(): boolean {
         return this.active;
+    }
+
+    private get requestTimeout(): number {
+        return Math.max(1, Number((this.connection.config as { requestTimeout?: number }).requestTimeout ?? 30000));
     }
 
     /**
@@ -33,7 +37,7 @@ export class MySqlTransaction
 
         try {
             const [result] = await this.connection.execute(
-                sql,
+                { sql, timeout: this.requestTimeout },
                 values as any[]
             );
 
@@ -44,6 +48,10 @@ export class MySqlTransaction
                         : 0
             };
         } catch (error) {
+            if (isDatabaseTimeout(error, 'mysql')) {
+                this.active = false;
+                this.connection.destroy();
+            }
             throw toDatabaseError(
                 error,
                 'Execute transaction query',
