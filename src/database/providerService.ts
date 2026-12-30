@@ -300,7 +300,8 @@ function toColumnSchemaArray(
         isIdentity: column.isIdentity ?? false,
         isComputed: column.isComputed ?? false,
         hasDefault: column.hasDefault ?? false,
-        isRowVersion: column.isRowVersion ?? false
+        isRowVersion: column.isRowVersion ?? false,
+        maxLength: column.maxLength ?? null
     }));
 }
 
