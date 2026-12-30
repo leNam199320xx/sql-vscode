@@ -201,6 +201,7 @@ export type DatabaseErrorCode =
     | 'CONNECT_FAILED'
     | 'QUERY_FAILED'
     | 'TRANSACTION_FAILED'
+    | 'INVALID_ARGUMENT'
     | 'METADATA_UNAVAILABLE'
     | 'NOT_SUPPORTED'
     | 'TIMEOUT'

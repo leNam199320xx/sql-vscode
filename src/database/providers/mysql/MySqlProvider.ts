@@ -44,7 +44,7 @@ export class MySqlProvider {
         materializedViews: false,
         returningClause: false,
         parameterizedQueries: true,
-        connectionPooling: false,
+        connectionPooling: true,
         streaming: false,
         cancellation: false,
         batchMode: false
@@ -95,8 +95,9 @@ export class MySqlProvider {
 
         return {
             columns: [],
-            rows: [],
-            rowsAffected: (result as { affectedRows: number }).affectedRows
+            rows: [], rowsAffected: Number(
+                (result as { affectedRows?: number }).affectedRows ?? 0
+            )
         };
     }
 
@@ -135,32 +136,23 @@ export class MySqlProvider {
             throw toDatabaseError(error, 'Execute query', 'QUERY_FAILED', 'mysql');
         }
     }
-
     async beginTransaction(
         options?: TransactionOptions
     ): Promise<ITransaction> {
         void options;
 
-        try {
-            const connection = await this.connection.getConnection();
+        let connection: Awaited<
+            ReturnType<MySqlConnection['getConnection']>
+        > | undefined;
 
-            try {
-                await connection.query('BEGIN');
-            } catch (error) {
-                connection.release();
-                throw toDatabaseError(
-                    error,
-                    'BEGIN TRANSACTION',
-                    'TRANSACTION_FAILED',
-                    'mysql'
-                );
-            }
+        try {
+            connection = await this.connection.getConnection();
+
+            await connection.beginTransaction();
 
             return new MySqlTransaction(connection);
         } catch (error) {
-            if (error instanceof Error && error.message.startsWith('BEGIN TRANSACTION')) {
-                throw error;
-            }
+            connection?.release();
 
             throw toDatabaseError(
                 error,

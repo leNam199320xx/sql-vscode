@@ -23,7 +23,7 @@ export class PostgresCrud implements ICrudProvider {
         private readonly config: { database: string },
         private readonly connection: PostgresConnection,
         private readonly metadata: PostgresMetadata
-    ) {}
+    ) { }
 
     private async getColumns(
         table: QualifiedObjectName
@@ -230,12 +230,20 @@ export class PostgresCrud implements ICrudProvider {
 
         return { clause: clauses.join(' AND '), params };
     }
-
     private async execute(
         sql: string,
-        values: unknown[]
+        values: unknown[],
+        executor?: CrudOptions['executor']
     ): Promise<ExecutedQuery> {
         try {
+            if (executor) {
+                const result = await executor.execute(sql, values);
+                return {
+                    rowsAffected: result.rowsAffected,
+                    rows: result.rows ?? []
+                };
+            }
+
             const result = await this.connection.getClient().query({
                 text: sql,
                 values
@@ -246,10 +254,14 @@ export class PostgresCrud implements ICrudProvider {
                 rows: result.rows as Row[]
             };
         } catch (error) {
-            throw toDatabaseError(error, 'Execute query', 'QUERY_FAILED', 'postgres');
+            throw toDatabaseError(
+                error,
+                'Execute query',
+                'QUERY_FAILED',
+                'postgres'
+            );
         }
     }
-
     private returningClause(
         columns: DatabaseColumnInfo[],
         options?: CrudOptions
@@ -300,7 +312,7 @@ export class PostgresCrud implements ICrudProvider {
             if (columnNames.length === 0) {
                 const result = await this.execute(
                     `INSERT INTO ${qualified} DEFAULT VALUES${returningSql}`,
-                    []
+                    [], options?.executor
                 );
 
                 return {
@@ -316,7 +328,7 @@ export class PostgresCrud implements ICrudProvider {
                 .map(column => this.dialect.quoteIdentifier(column))
                 .join(', ')}) VALUES (${placeholders.join(', ')})${returningSql}`;
 
-            const result = await this.execute(sql, Object.values(filtered));
+            const result = await this.execute(sql, Object.values(filtered), options?.executor);
 
             return {
                 rowsAffected: result.rowsAffected,
@@ -356,14 +368,13 @@ export class PostgresCrud implements ICrudProvider {
                     `${this.dialect.quoteIdentifier(column)} = ${this.dialect.parameterPlaceholder(index)}`
             );
             const returning = this.returningClause(columns, options);
-            const sql = `UPDATE ${qualified} SET ${sets.join(', ')} WHERE ${clause}${
-                returning ? ` ${returning}` : ''
-            }`;
+            const sql = `UPDATE ${qualified} SET ${sets.join(', ')} WHERE ${clause}${returning ? ` ${returning}` : ''
+                }`;
 
             const result = await this.execute(sql, [
                 ...Object.values(setValues),
                 ...params
-            ]);
+            ], options?.executor);
 
             return {
                 rowsAffected: result.rowsAffected,
@@ -389,11 +400,10 @@ export class PostgresCrud implements ICrudProvider {
             );
             const { qualified } = this.resolveTable(table);
             const returning = this.returningClause(columns, options);
-            const sql = `DELETE FROM ${qualified} WHERE ${clause}${
-                returning ? ` ${returning}` : ''
-            }`;
+            const sql = `DELETE FROM ${qualified} WHERE ${clause}${returning ? ` ${returning}` : ''
+                }`;
 
-            const result = await this.execute(sql, params);
+            const result = await this.execute(sql, params, options?.executor);
 
             return {
                 rowsAffected: result.rowsAffected,

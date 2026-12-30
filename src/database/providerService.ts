@@ -14,11 +14,13 @@ import type {
     QualifiedObjectName
 } from './providers/contracts/providerTypes';
 import type { ITransaction } from './providers/contracts/ITransaction';
-import type { CrudOptions, CrudResult } from './providers/contracts/ICrudProvider';
+import type {
+    CrudOptions,
+    CrudStatementExecutor
+} from './providers/contracts/ICrudProvider';
 import type { NamedSqlConfig } from './types';
 import type { QueryControl } from './query/queryHelpers';
 import type { ColumnSchema, PaginatedQueryResult, SqlStreamResult } from './types';
-
 import { createProvider, getRegisteredProviderTypes } from './providers/ProviderFactory';
 import {
     isNonMssqlProvider,
@@ -29,9 +31,61 @@ import {
 import {
     fetchDatabaseList as legacyFetchDatabaseList
 } from './metadataService';
+import { KeyedAsyncMutex } from './providers/common/AsyncMutex';
 
 const providerCache = new Map<string, IDatabaseProvider>();
+const providerTransactionMutex = new KeyedAsyncMutex();
 
+function getProviderLockKey(cfg: NamedSqlConfig): string {
+    return [
+        resolveProviderType(cfg),
+        cfg.database ?? '',
+        cfg.server ?? '',
+        cfg.port ?? 0,
+        cfg.user ?? ''
+    ].join(':');
+}
+
+function withProviderTransactionLock<T>(
+    cfg: NamedSqlConfig,
+    operation: () => Promise<T>
+): Promise<T> {
+    return providerTransactionMutex.runExclusive(
+        getProviderLockKey(cfg),
+        operation
+    );
+} type LockedProviderResult<T> =
+    | {
+        handled: true;
+        value: T;
+    }
+    | {
+        handled: false;
+    };
+
+/**
+ * Lấy provider sau khi đã giữ mutex.
+ * Tránh sử dụng provider instance cũ sau khi Disconnect.
+ */
+async function withLockedProvider<T>(
+    cfg: NamedSqlConfig,
+    operation: (provider: IDatabaseProvider) => Promise<T>
+): Promise<LockedProviderResult<T>> {
+    return withProviderTransactionLock(cfg, async () => {
+        const provider = getProviderForConfig(cfg);
+
+        if (!provider) {
+            return { handled: false };
+        }
+
+        const value = await operation(provider);
+
+        return {
+            handled: true,
+            value
+        };
+    });
+}
 /**
  * Lấy hoặc tạo provider instance cho một connection config.
  * Provider được cache theo connection key để tái sử dụng kết nối.
@@ -56,33 +110,174 @@ function getProviderForConfig(
     return provider;
 }
 
+async function lockProviderForConfig<T>(
+    cfg: NamedSqlConfig,
+    tableName: string,
+    fn: (
+        provider: IDatabaseProvider,
+        table: QualifiedObjectName
+    ) => Promise<T>
+): Promise<T | undefined> {
+    const locked = await withLockedProvider(
+        cfg,
+        async provider => {
+            const table = toQualifiedObjectName(tableName);
+
+            return fn(provider, table);
+        }
+    );
+
+    if (locked.handled) {
+        return locked.value;
+    }
+
+    return undefined;
+}
+
 /**
- * Giải ngụ cấu hình tên bảng thành QualifiedObjectName.
+ * Tách tên database object có hỗ trợ:
+ * - dbo.Users
+ * - [dbo].[Users]
+ * - [dbo].[Order.Detail]
+ * - "sales"."Order.Detail"
+ * - `my-db`.`Order.Detail`
+ * - database.schema.table
+ *
+ * Hỗ trợ escape:
+ * - ]] trong SQL Server bracket identifier
+ * - "" trong double-quoted identifier
+ * - `` trong MySQL backtick identifier
+ */
+function parseQualifiedIdentifier(input: string): string[] {
+    const value = input?.trim();
+
+    if (!value) {
+        throw new Error('Tên database object không được để trống.');
+    }
+
+    const parts: string[] = [];
+    let current = '';
+    let quote: '[' | '"' | '`' | null = null;
+    let segmentQuoted = false;
+
+    for (let i = 0; i < value.length; i++) {
+        const char = value[i];
+
+        // Đang ở trong identifier được quote.
+        if (quote !== null) {
+            const closingChar = quote === '[' ? ']' : quote;
+
+            if (char === closingChar) {
+                // Escape ký tự đóng:
+                // ]] hoặc "" hoặc ``
+                if (value[i + 1] === closingChar) {
+                    current += closingChar;
+                    i++;
+                    continue;
+                }
+
+                quote = null;
+                continue;
+            }
+
+            current += char;
+            continue;
+        }
+
+        // Bắt đầu identifier được quote.
+        if (
+            !segmentQuoted &&
+            current.trim().length === 0 &&
+            (char === '[' || char === '"' || char === '`')
+        ) {
+            quote = char as '[' | '"' | '`';
+            segmentQuoted = true;
+            continue;
+        }
+
+        // Dấu chấm chỉ phân cách khi nằm ngoài quote.
+        if (char === '.') {
+            const part = current.trim();
+
+            if (!part) {
+                throw new Error(
+                    `Tên database object không hợp lệ: "${input}".`
+                );
+            }
+
+            parts.push(part);
+            current = '';
+            segmentQuoted = false;
+            continue;
+        }
+
+        // Không cho phép ký tự quote xuất hiện sai vị trí.
+        if (char === '[' || char === ']' || char === '"' || char === '`') {
+            throw new Error(
+                `Identifier có dấu quote không hợp lệ: "${input}".`
+            );
+        }
+
+        current += char;
+    }
+
+    if (quote !== null) {
+        throw new Error(
+            `Identifier chưa đóng dấu quote: "${input}".`
+        );
+    }
+
+    const lastPart = current.trim();
+
+    if (!lastPart) {
+        throw new Error(
+            `Tên database object không hợp lệ: "${input}".`
+        );
+    }
+
+    parts.push(lastPart);
+
+    if (parts.length > 3) {
+        throw new Error(
+            `Tên database object không được vượt quá 3 phần: "${input}".`
+        );
+    }
+
+    return parts;
+}
+
+/**
+ * Chuyển tên object thành QualifiedObjectName.
+ *
+ * Hỗ trợ:
+ * table
+ * schema.table
+ * database.schema.table
  */
 function toQualifiedObjectName(
     tableName: string,
     schema?: string
 ): QualifiedObjectName {
-    const parts = tableName.trim().split('.');
+    const parts = parseQualifiedIdentifier(tableName);
 
     if (parts.length === 3) {
         return {
-            database: parts[0].replace(/[\[\]]/g, ''),
-            schema: parts[1].replace(/[\[\]]/g, ''),
-            name: parts[2].replace(/[\[\]]/g, '')
+            database: parts[0],
+            schema: parts[1],
+            name: parts[2]
         };
     }
 
     if (parts.length === 2) {
         return {
-            schema: parts[0].replace(/[\[\]]/g, ''),
-            name: parts[1].replace(/[\[\]]/g, '')
+            schema: parts[0],
+            name: parts[1]
         };
     }
 
     return {
         schema,
-        name: parts[0].replace(/[\[\]]/g, '')
+        name: parts[0]
     };
 }
 
@@ -115,11 +310,12 @@ export async function providerFetchDatabaseList(
     cfg: NamedSqlConfig
 ): Promise<string[]> {
     const provider = getProviderForConfig(cfg);
-
     if (provider) {
-        return provider.getDatabases();
+        return withProviderTransactionLock(
+            cfg,
+            () => provider.getDatabases()
+        );
     }
-
     return legacyFetchDatabaseList(cfg);
 }
 
@@ -130,7 +326,10 @@ export async function providerFetchSchemaList(
     const provider = getProviderForConfig(cfg);
 
     if (provider) {
-        return provider.getSchemas(database);
+        return withProviderTransactionLock(
+            cfg,
+            () => provider.getSchemas(database)
+        );
     }
 
     const { fetchSchemaList } = await import('./metadataService.js');
@@ -143,7 +342,10 @@ export async function providerFetchTableList(
     const provider = getProviderForConfig(cfg);
 
     if (provider) {
-        const tables = await provider.getTables();
+        const tables = await withProviderTransactionLock(
+            cfg,
+            () => provider.getTables()
+        );
         return tables.map(t => `${t.schema ?? ''}.${t.name}`);
     }
 
@@ -158,7 +360,10 @@ export async function providerFetchTableListInDatabase(
     const provider = getProviderForConfig(cfg);
 
     if (provider) {
-        const tables = await provider.getTables(database);
+        const tables = await withProviderTransactionLock(
+            cfg,
+            () => provider.getTables(database)
+        );
         return tables.map(t => `${t.schema ?? ''}.${t.name}`);
     }
 
@@ -172,7 +377,10 @@ export async function providerFetchViewList(
     const provider = getProviderForConfig(cfg);
 
     if (provider) {
-        const views = await provider.getViews();
+        const views = await withProviderTransactionLock(
+            cfg,
+            () => provider.getViews()
+        );
         return views.map(v => `${v.schema ?? ''}.${v.name}`);
     }
 
@@ -186,27 +394,41 @@ export async function providerFetchStoredProcedureList(
     const provider = getProviderForConfig(cfg);
 
     if (provider) {
-        const procs = await provider.getStoredProcedures();
-        return procs.map(p => `${p.schema ?? ''}.${p.name}`);
+        return withProviderTransactionLock(cfg, async () => {
+            const procs = await provider.getStoredProcedures();
+            return procs.map(p => `${p.schema ?? ''}.${p.name}`);
+        });
     }
 
     const { fetchStoredProcedureList } = await import('./metadataService.js');
     return fetchStoredProcedureList(cfg);
 }
 
+
 export async function providerFetchPrimaryKeys(
     cfg: NamedSqlConfig,
     tableName: string
 ): Promise<string[]> {
-    const provider = getProviderForConfig(cfg);
+    const result = await lockProviderForConfig(
+        cfg,
+        tableName,
+        async (provider, table) => {
+            const primaryKeys = await provider.getPrimaryKeys(
+                table.name,
+                table.schema
+            );
 
-    if (provider) {
-        const { schema, name } = toQualifiedObjectName(tableName);
-        const pks = await provider.getPrimaryKeys(name, schema);
-        return pks.flatMap(pk => pk.columns);
+            return primaryKeys.flatMap(pk => pk.columns);
+        }
+    );
+
+    if (result !== undefined) {
+        return result;
     }
 
+    // SQL Server legacy
     const { fetchPrimaryKeys } = await import('./metadataService.js');
+
     return fetchPrimaryKeys(cfg, tableName);
 }
 
@@ -214,47 +436,82 @@ export async function providerFetchTableSchema(
     cfg: NamedSqlConfig,
     tableName: string
 ): Promise<ColumnSchema[]> {
-    const provider = getProviderForConfig(cfg);
+    const result = await lockProviderForConfig(
+        cfg,
+        tableName,
+        async (provider, table) => {
+            const columns = await provider.getColumns(
+                table.name,
+                table.schema
+            );
 
-    if (provider) {
-        const { schema, name } = toQualifiedObjectName(tableName);
-        const columns = await provider.getColumns(name, schema);
-        return toColumnSchemaArray(columns);
+            return toColumnSchemaArray(columns);
+        }
+    );
+
+    if (result !== undefined) {
+        return result;
     }
 
     const { fetchTableSchema } = await import('./metadataService.js');
     return fetchTableSchema(cfg, tableName);
 }
 
+
 export async function providerFetchForeignKeys(
     cfg: NamedSqlConfig,
     tableName: string,
     schema?: string
 ): Promise<DatabaseForeignKey[]> {
-    const provider = getProviderForConfig(cfg);
+    const result = await lockProviderForConfig(
+        cfg,
+        tableName,
+        async (provider, table) => {
+            const resolvedSchema = table.schema ?? schema;
 
-    if (provider) {
-        const { schema: resolvedSchema, name } = toQualifiedObjectName(tableName, schema);
-        return provider.getForeignKeys(name, resolvedSchema);
+            return provider.getForeignKeys(
+                table.name,
+                resolvedSchema
+            );
+        }
+    );
+
+    if (result !== undefined) {
+        return result;
     }
 
+    // SQL Server legacy
     const { fetchForeignKeyObjects } = await import('./metadataService.js');
+
     return fetchForeignKeyObjects(cfg, tableName, schema);
 }
+
 
 export async function providerFetchIndexObjects(
     cfg: NamedSqlConfig,
     tableName: string,
     schema?: string
 ): Promise<DatabaseIndexInfo[]> {
-    const provider = getProviderForConfig(cfg);
+    const result = await lockProviderForConfig(
+        cfg,
+        tableName,
+        async (provider, table) => {
+            const resolvedSchema = table.schema ?? schema;
 
-    if (provider) {
-        const { schema: resolvedSchema, name } = toQualifiedObjectName(tableName, schema);
-        return provider.getIndexes(name, resolvedSchema);
+            return provider.getIndexes(
+                table.name,
+                resolvedSchema
+            );
+        }
+    );
+
+    if (result !== undefined) {
+        return result;
     }
 
+    // SQL Server legacy
     const { fetchIndexObjects } = await import('./metadataService.js');
+
     return fetchIndexObjects(cfg, tableName, schema);
 }
 
@@ -262,29 +519,48 @@ export async function providerFetchViewDefinition(
     cfg: NamedSqlConfig,
     viewName: string
 ): Promise<string | null> {
-    const provider = getProviderForConfig(cfg);
+    const result = await lockProviderForConfig(
+        cfg,
+        viewName,
+        async (provider, table) => {
+            return provider.getObjectDefinition(
+                'view',
+                table.name,
+                table.schema
+            );
+        }
+    );
 
-    if (provider) {
-        const { schema, name } = toQualifiedObjectName(viewName);
-        return provider.getObjectDefinition('view', name, schema);
+    if (result !== undefined) {
+        return result;
     }
 
     const { fetchViewDefinition } = await import('./metadataService.js');
     return fetchViewDefinition(cfg, viewName);
 }
-
 export async function providerFetchStoredProcedureDefinition(
     cfg: NamedSqlConfig,
     procedureName: string
 ): Promise<string | null> {
-    const provider = getProviderForConfig(cfg);
+    const result = await lockProviderForConfig(
+        cfg,
+        procedureName,
+        async (provider, table) => {
+            return provider.getObjectDefinition(
+                'procedure',
+                table.name,
+                table.schema
+            );
+        }
+    );
 
-    if (provider) {
-        const { schema, name } = toQualifiedObjectName(procedureName);
-        return provider.getObjectDefinition('procedure', name, schema);
+    if (result !== undefined) {
+        return result;
     }
 
-    const { fetchStoredProcedureDefinition } = await import('./metadataService.js');
+    const { fetchStoredProcedureDefinition } =
+        await import('./metadataService.js');
+
     return fetchStoredProcedureDefinition(cfg, procedureName);
 }
 
@@ -292,59 +568,124 @@ export async function providerFetchFunctionDefinition(
     cfg: NamedSqlConfig,
     functionName: string
 ): Promise<string | null> {
-    const provider = getProviderForConfig(cfg);
+    const result = await lockProviderForConfig(
+        cfg,
+        functionName,
+        async (provider, table) => {
+            return provider.getObjectDefinition(
+                'function',
+                table.name,
+                table.schema
+            );
+        }
+    );
 
-    if (provider) {
-        const { schema, name } = toQualifiedObjectName(functionName);
-        return provider.getObjectDefinition('function', name, schema);
+    if (result !== undefined) {
+        return result;
     }
 
-    const { fetchFunctionDefinition } = await import('./metadataService.js');
+    const { fetchFunctionDefinition } =
+        await import('./metadataService.js');
+
     return fetchFunctionDefinition(cfg, functionName);
 }
-
 export async function providerFetchStoredProcedureTableList(
     cfg: NamedSqlConfig,
     procedureName: string
 ): Promise<string[]> {
-    const provider = getProviderForConfig(cfg);
+    const result = await lockProviderForConfig(
+        cfg,
+        procedureName,
+        async (provider, table) => {
+            const definition = await provider.getObjectDefinition(
+                'procedure',
+                table.name,
+                table.schema
+            );
 
-    if (provider) {
-        const { schema, name } = toQualifiedObjectName(procedureName);
-        const definition = await provider.getObjectDefinition(
-            'procedure',
-            name,
-            schema
-        );
-
-        if (!definition) {
-            return [];
-        }
-
-        const tableNames = new Set<string>();
-        const regex = /\b(?:FROM|JOIN|INTO|UPDATE\s+TABLE)\s+(?:\[?([\w]+)\]?\.?)?\[?([\w]+)\]?/gi;
-
-        let match;
-
-        while ((match = regex.exec(definition)) !== null) {
-            const schemaPart = match[1];
-            const tablePart = match[2];
-
-            if (tablePart && !/^(SELECT|WHERE|AND|OR|ON|SET|GROUP|ORDER|HAVING|INNER|LEFT|RIGHT|CROSS|OUTER|APPLY|VALUES)$/i.test(tablePart)) {
-                tableNames.add(tablePart);
+            if (!definition) {
+                return [];
             }
-        }
 
-        return Array.from(tableNames).sort();
+            const tables = new Set<string>();
+
+            const patterns = [
+                /\bFROM\s+((?:\[[^\]]+\]|"[^"]+"|`[^`]+`|\w+)(?:\s*\.\s*(?:\[[^\]]+\]|"[^"]+"|`[^`]+`|\w+))?)/gi,
+                /\bJOIN\s+((?:\[[^\]]+\]|"[^"]+"|`[^`]+`|\w+)(?:\s*\.\s*(?:\[[^\]]+\]|"[^"]+"|`[^`]+`|\w+))?)/gi,
+                /\bINTO\s+((?:\[[^\]]+\]|"[^"]+"|`[^`]+`|\w+)(?:\s*\.\s*(?:\[[^\]]+\]|"[^"]+"|`[^`]+`|\w+))?)/gi,
+                /\bUPDATE\s+((?:\[[^\]]+\]|"[^"]+"|`[^`]+`|\w+)(?:\s*\.\s*(?:\[[^\]]+\]|"[^"]+"|`[^`]+`|\w+))?)/gi
+            ];
+
+            for (const pattern of patterns) {
+                for (const match of definition.matchAll(pattern)) {
+                    const name = match[1]?.trim();
+                    if (name) {
+                        tables.add(name);
+                    }
+                }
+            }
+
+            return [...tables];
+        }
+    );
+
+    if (result !== undefined) {
+        return result;
     }
 
-    const { fetchStoredProcedureTableList } = await import('./metadataService.js');
+    const { fetchStoredProcedureTableList } =
+        await import('./metadataService.js');
+
     return fetchStoredProcedureTableList(cfg, procedureName);
 }
 
 // ============================================================
 // TABLE DATA DISPATCH
 // ============================================================
+
+function quoteProviderIdentifier(
+    providerType: DatabaseProviderType,
+    identifier: string
+): string {
+    const value = identifier?.trim();
+
+    if (!value) {
+        throw new Error('Tên database identifier không được để trống.');
+    }
+
+    switch (providerType) {
+        case 'mysql':
+            return `\`${value.replace(/`/g, '``')}\``;
+
+        case 'sqlite':
+        case 'postgres':
+            return `"${value.replace(/"/g, '""')}"`;
+
+        default:
+            throw new Error(
+                `Provider không hỗ trợ quote identifier: ${providerType}`
+            );
+    }
+}
+
+function buildProviderTableReference(
+    provider: IDatabaseProvider,
+    table: QualifiedObjectName
+): string {
+    const qualifier = table.schema ?? table.database;
+
+    if (!qualifier) {
+        return quoteProviderIdentifier(
+            provider.type,
+            table.name
+        );
+    }
+
+    return [
+        quoteProviderIdentifier(provider.type, qualifier),
+        quoteProviderIdentifier(provider.type, table.name)
+    ].join('.');
+}
 
 /**
  * Đọc dữ liệu bảng với hỗ trợ cache (giữ nguyên cơ chế cache cũ).
@@ -354,15 +695,12 @@ export async function providerFetchTableData(
     tableName: string,
     bypassCache = false,
     filter?: { column: string; value: unknown }
-): Promise<{
-    rows: any[];
-    fromCache: boolean;
-    timestamp: number;
-}> {
+): Promise<{ rows: any[]; fromCache: boolean; timestamp: number }> {
     const now = Date.now();
 
+    // Kiểm tra cache
     if (!bypassCache && !filter) {
-        const { getCachedTableData, setCachedTableData } = await import('./queryCache.js');
+        const { getCachedTableData } = await import('./queryCache.js');
         const cached = getCachedTableData<any[]>(cfg, tableName, now);
 
         if (cached) {
@@ -374,42 +712,126 @@ export async function providerFetchTableData(
         }
     }
 
-    const provider = getProviderForConfig(cfg);
+    // Thực thi thông qua provider
+    const rows = await lockProviderForConfig(
+        cfg,
+        tableName,
+        async (provider, table) => {
+            const tableReference = buildProviderTableReference(
+                provider,
+                table
+            );
 
-    let rows: any[];
-    let columns: string[];
+            const limit = 200;
+            const offset = 0;
 
-    if (provider) {
-        const { schema, name } = toQualifiedObjectName(tableName);
-        const safeSchema = schema ?? 'dbo';
-        const limit = 200;
-        const offset = 0;
-        const pagination = provider.capabilities.returningClause
-            ? ''
-            : provider.capabilities.multipleResultSets ? '' : '';
+            let query: string;
+            let params: DatabaseQueryParameter[] = [];
 
-        const dialect = provider as unknown as { dialect?: { paginationClause?: (limit: number, offset: number) => string } };
+            if (filter) {
+                const columnName = filter.column?.trim();
 
-        const query = filter
-            ? `SELECT * FROM ${safeSchema}.${name} WHERE ${filter.column} = @p1`
-            : `SELECT * FROM ${safeSchema}.${name} ORDER BY (SELECT NULL) OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY`;
+                if (!columnName) {
+                    throw new Error('Tên cột filter không hợp lệ.');
+                }
 
-        const params: DatabaseQueryParameter[] = filter
-            ? [{ name: 'p1', value: filter.value }]
-            : [];
+                if (
+                    columnName.includes('.') ||
+                    columnName.includes(';') ||
+                    columnName.includes('--') ||
+                    columnName.includes('/*') ||
+                    columnName.includes('*/')
+                ) {
+                    throw new Error('Tên cột filter không hợp lệ.');
+                }
 
-        const result = await provider.execute(query, params);
-        rows = result.rows;
-        columns = result.columns;
-    } else {
-        const { fetchTableData: legacyFetchTableData } = await import('./tableDataService.js');
-        return legacyFetchTableData(cfg, tableName, bypassCache, filter);
+                const column = quoteProviderIdentifier(
+                    provider.type,
+                    columnName
+                );
+
+                let placeholder: string;
+
+                switch (provider.type) {
+                    case 'postgres':
+                        placeholder = '$1';
+                        break;
+
+                    case 'mysql':
+                    case 'sqlite':
+                        placeholder = '?';
+                        break;
+
+                    default:
+                        throw new Error(
+                            `Provider không hỗ trợ filter: ${provider.type}.`
+                        );
+                }
+
+                query = `SELECT * FROM ${tableReference} WHERE ${column} = ${placeholder} LIMIT ${limit}`;
+
+                params = [
+                    {
+                        name: 'filterValue',
+                        value: filter.value
+                    }
+                ];
+            } else {
+                switch (provider.type) {
+                    case 'sqlite':
+                    case 'mysql':
+                        query = `SELECT * FROM ${tableReference} LIMIT ? OFFSET ?`;
+
+                        params = [
+                            { name: 'limit', value: limit },
+                            { name: 'offset', value: offset }
+                        ];
+                        break;
+
+                    case 'postgres':
+                        query = `SELECT * FROM ${tableReference} LIMIT $1 OFFSET $2`;
+
+                        params = [
+                            { name: 'limit', value: limit },
+                            { name: 'offset', value: offset }
+                        ];
+                        break;
+
+                    default:
+                        throw new Error(
+                            `Provider không hỗ trợ pagination: ${provider.type}`
+                        );
+                }
+            }
+
+            const queryResult = await provider.execute(query, params);
+
+            return queryResult.rows ?? [];
+        }
+    );
+
+    // SQL Server sử dụng implementation cũ
+    if (rows === undefined) {
+        const { fetchTableData } = await import('./tableDataService.js');
+
+        return fetchTableData(
+            cfg,
+            tableName,
+            bypassCache,
+            filter
+        );
     }
 
-    const { setCachedTableData } = await import('./queryCache.js');
-
+    // Cập nhật cache nếu không có filter
     if (!filter) {
-        setCachedTableData(cfg, tableName, rows, now);
+        const { setCachedTableData } = await import('./queryCache.js');
+
+        setCachedTableData(
+            cfg,
+            tableName,
+            rows,
+            now
+        );
     }
 
     return {
@@ -422,37 +844,123 @@ export async function providerFetchTableData(
 // ============================================================
 // CRUD DISPATCH
 // ============================================================
-
 export async function providerInsertTableRow(
     cfg: NamedSqlConfig,
     tableName: string,
     rowValues: Record<string, any>,
     schemas: ColumnSchema[]
 ): Promise<number> {
-    const provider = getProviderForConfig(cfg);
+    const result = await lockProviderForConfig(
+        cfg,
+        tableName,
+        async (provider, table) => {
+            const data = Object.fromEntries(
+                Object.entries(rowValues).filter(
+                    ([, value]) => value !== undefined
+                )
+            );
 
-    if (provider) {
-        const { schema, name } = toQualifiedObjectName(tableName);
-        const data: Record<string, unknown> = {};
+            const insertResult = await provider.insert(
+                {
+                    schema: table.schema,
+                    name: table.name
+                },
+                data
+            );
 
-        for (const [key, value] of Object.entries(rowValues)) {
-            if (value === undefined) {
-                continue;
-            }
-            data[key] = value;
+            return insertResult.rowsAffected;
         }
+    );
 
-        const result = await provider.insert(
-            { schema, name },
-            data
-        );
-
-        return result.rowsAffected;
+    if (result !== undefined) {
+        return result;
     }
 
     const { insertTableRow } = await import('./crudService.js');
-    return insertTableRow(cfg, tableName, rowValues, schemas);
+
+    return insertTableRow(
+        cfg,
+        tableName,
+        rowValues,
+        schemas
+    );
 }
+/**
+ * Tạo điều kiện WHERE từ Primary Key.
+ * Không cho phép UPDATE/DELETE nếu không có PK hợp lệ.
+ */
+function buildPrimaryKeyWhere(
+    originalRow: Record<string, any>,
+    primaryKeys: string[],
+    operation: 'UPDATE' | 'DELETE'
+): Record<string, unknown> {
+    if (
+        !originalRow ||
+        typeof originalRow !== 'object' ||
+        Array.isArray(originalRow)
+    ) {
+        throw new Error(
+            `${operation} bị từ chối: dữ liệu dòng không hợp lệ.`
+        );
+    }
+
+    const keys = [
+        ...new Set(
+            (Array.isArray(primaryKeys) ? primaryKeys : [])
+                .filter(
+                    (key): key is string =>
+                        typeof key === 'string'
+                )
+                .map(key => key.trim())
+                .filter(Boolean)
+        )
+    ];
+
+    if (keys.length === 0) {
+        throw new Error(
+            `${operation} bị từ chối: không xác định được Primary Key.`
+        );
+    }
+
+    const rowEntries = new Map<string, unknown>();
+
+    for (const [column, value] of Object.entries(originalRow)) {
+        const normalizedColumn = column.toLowerCase();
+
+        if (rowEntries.has(normalizedColumn)) {
+            throw new Error(
+                `${operation} bị từ chối: tên cột "${column}" bị trùng.`
+            );
+        }
+
+        rowEntries.set(normalizedColumn, value);
+    }
+
+    const where: Record<string, unknown> = {};
+
+    for (const key of keys) {
+        const normalizedKey = key.toLowerCase();
+
+        if (!rowEntries.has(normalizedKey)) {
+            throw new Error(
+                `${operation} bị từ chối: thiếu giá trị Primary Key "${key}".`
+            );
+        }
+
+        const value = rowEntries.get(normalizedKey);
+
+        if (value === null || value === undefined) {
+            throw new Error(
+                `${operation} bị từ chối: thiếu giá trị Primary Key "${key}".`
+            );
+        }
+
+        where[key] = value;
+    }
+
+    return where;
+}
+
 
 export async function providerUpdateTableRow(
     cfg: NamedSqlConfig,
@@ -461,65 +969,117 @@ export async function providerUpdateTableRow(
     updatedValues: Record<string, any>,
     primaryKeys: string[]
 ): Promise<number> {
-    const provider = getProviderForConfig(cfg);
+    if (
+        !updatedValues ||
+        typeof updatedValues !== 'object' ||
+        Array.isArray(updatedValues)
+    ) {
+        throw new Error('Dữ liệu cập nhật không hợp lệ.');
+    }
 
-    if (provider) {
-        const { schema, name } = toQualifiedObjectName(tableName);
-        const data: Record<string, unknown> = {};
-        const where: Record<string, unknown> = {};
+    const data = Object.fromEntries(
+        Object.entries(updatedValues).filter(
+            ([, value]) => value !== undefined
+        )
+    );
 
-        for (const [key, value] of Object.entries(updatedValues)) {
-            data[key] = value;
+    if (Object.keys(data).length === 0) {
+        return 0;
+    }
+
+    const where = buildPrimaryKeyWhere(
+        originalRow,
+        primaryKeys,
+        'UPDATE'
+    );
+
+    const result = await lockProviderForConfig(
+        cfg,
+        tableName,
+        async (provider, table) => {
+            const updateResult = await provider.update(
+                {
+                    schema: table.schema,
+                    name: table.name
+                },
+                data,
+                where
+            );
+
+            return updateResult.rowsAffected;
+        }
+    );
+
+    if (result !== undefined) {
+        if (result > 0) {
+            const { invalidateTableCache } =
+                await import('./queryCache.js');
+
+            invalidateTableCache(cfg, tableName);
         }
 
-        const pkCols = primaryKeys.length > 0 ? primaryKeys : Object.keys(originalRow);
-
-        for (const col of pkCols) {
-            where[col] = originalRow[col];
-        }
-
-        const result = await provider.update(
-            { schema, name },
-            data,
-            where
-        );
-
-        return result.rowsAffected;
+        return result;
     }
 
     const { updateTableRow } = await import('./crudService.js');
-    return updateTableRow(cfg, tableName, originalRow, updatedValues, primaryKeys);
-}
 
+    return updateTableRow(
+        cfg,
+        tableName,
+        originalRow,
+        updatedValues,
+        primaryKeys
+    );
+}
 export async function providerDeleteTableRow(
     cfg: NamedSqlConfig,
     tableName: string,
     originalRow: Record<string, any>,
     primaryKeys: string[]
 ): Promise<number> {
-    const provider = getProviderForConfig(cfg);
+    const where = buildPrimaryKeyWhere(
+        originalRow,
+        primaryKeys,
+        'DELETE'
+    );
 
-    if (provider) {
-        const { schema, name } = toQualifiedObjectName(tableName);
-        const where: Record<string, unknown> = {};
+    const result = await lockProviderForConfig(
+        cfg,
+        tableName,
+        async (provider, table) => {
+            const deleteResult = await provider.delete(
+                {
+                    schema: table.schema,
+                    name: table.name
+                },
+                where
+            );
 
-        const pkCols = primaryKeys.length > 0 ? primaryKeys : Object.keys(originalRow);
+            return deleteResult.rowsAffected;
+        }
+    );
 
-        for (const col of pkCols) {
-            where[col] = originalRow[col];
+    if (result !== undefined) {
+        if (result > 0) {
+            const { invalidateTableCache } =
+                await import('./queryCache.js');
+
+            invalidateTableCache(cfg, tableName);
         }
 
-        const result = await provider.delete(
-            { schema, name },
-            where
-        );
-
-        return result.rowsAffected;
+        return result;
     }
 
     const { deleteTableRow } = await import('./crudService.js');
-    return deleteTableRow(cfg, tableName, originalRow, primaryKeys);
+
+    return deleteTableRow(
+        cfg,
+        tableName,
+        originalRow,
+        primaryKeys
+    );
 }
+
 
 export interface TableChanges {
     creates: Record<string, any>[];
@@ -536,7 +1096,7 @@ export interface TableSaveResult {
     deleted: number;
 }
 
-export async function providerSaveTableChanges(
+export async function providerSaveTableChangesInternal(
     cfg: NamedSqlConfig,
     tableName: string,
     changes: TableChanges,
@@ -545,87 +1105,292 @@ export async function providerSaveTableChanges(
 ): Promise<TableSaveResult> {
     const provider = getProviderForConfig(cfg);
 
-    if (provider) {
-        const creates = Array.isArray(changes.creates) ? changes.creates : [];
-        const edits = Array.isArray(changes.edits) ? changes.edits : [];
-        const deletes = Array.isArray(changes.deletes) ? changes.deletes : [];
+    // ==========================================
+    // 1. SQL SERVER LEGACY
+    // ==========================================
 
-        const summary: TableSaveResult = { inserted: 0, updated: 0, deleted: 0 };
+    if (!provider) {
+        const { saveTableChanges } = await import('./crudService.js');
 
-        if (creates.length === 0 && edits.length === 0 && deletes.length === 0) {
-            return summary;
-        }
+        return saveTableChanges(
+            cfg,
+            tableName,
+            changes,
+            schemas,
+            primaryKeys
+        );
+    }
 
-        const { schema, name } = toQualifiedObjectName(tableName);
-        const tableRef = { schema, name };
+    // ==========================================
+    // 2. NORMALIZE CHANGES
+    // ==========================================
 
-        const transaction = await provider.beginTransaction();
+    const creates = Array.isArray(changes?.creates)
+        ? changes.creates
+        : [];
 
-        try {
-            for (const row of creates) {
-                const data: Record<string, unknown> = {};
-                for (const [key, value] of Object.entries(row)) {
-                    if (value !== undefined) {
-                        data[key] = value;
-                    }
-                }
-                const result = await provider.insert(tableRef, data);
-                summary.inserted += result.rowsAffected;
-            }
+    const edits = Array.isArray(changes?.edits)
+        ? changes.edits
+        : [];
 
-            for (const item of edits) {
-                if (!item || !item.originalRow || !item.updatedValues) {
-                    throw new Error('Dữ liệu UPDATE không hợp lệ.');
-                }
+    const deletes = Array.isArray(changes?.deletes)
+        ? changes.deletes
+        : [];
 
-                const data: Record<string, unknown> = {};
-                for (const [key, value] of Object.entries(item.updatedValues)) {
-                    data[key] = value;
-                }
+    const summary: TableSaveResult = {
+        inserted: 0,
+        updated: 0,
+        deleted: 0
+    };
 
-                const where: Record<string, unknown> = {};
-                const pkCols = primaryKeys.length > 0 ? primaryKeys : Object.keys(item.originalRow);
+    if (
+        creates.length === 0 &&
+        edits.length === 0 &&
+        deletes.length === 0
+    ) {
+        return summary;
+    }
 
-                for (const col of pkCols) {
-                    where[col] = item.originalRow[col];
-                }
+    // ==========================================
+    // 3. VALIDATE TABLE
+    // ==========================================
 
-                const result = await provider.update(tableRef, data, where);
-                summary.updated += result.rowsAffected;
-            }
+    const { schema, name } = toQualifiedObjectName(tableName);
 
-            for (const row of deletes) {
-                const where: Record<string, unknown> = {};
-                const pkCols = primaryKeys.length > 0 ? primaryKeys : Object.keys(row);
+    if (!name) {
+        throw new Error('Tên bảng không hợp lệ.');
+    }
 
-                for (const col of pkCols) {
-                    where[col] = row[col];
-                }
+    const tableRef = { schema, name };
 
-                const result = await provider.delete(tableRef, where);
-                summary.deleted += result.rowsAffected;
-            }
+    // ==========================================
+    // 4. VALIDATE INSERT
+    // ==========================================
 
-            await transaction.commit();
-
-            const { invalidateTableCache } = await import('./queryCache.js');
-            invalidateTableCache(cfg, tableName);
-
-            return summary;
-        } catch (error) {
-            try {
-                await transaction.rollback();
-            } catch {
-                // Bỏ qua lỗi rollback
-            }
-            throw error;
+    for (const row of creates) {
+        if (
+            !row ||
+            typeof row !== 'object' ||
+            Array.isArray(row)
+        ) {
+            throw new Error('Dữ liệu INSERT không hợp lệ.');
         }
     }
 
-    const { saveTableChanges } = await import('./crudService.js');
-    return saveTableChanges(cfg, tableName, changes, schemas, primaryKeys);
+    // ==========================================
+    // 5. VALIDATE UPDATE
+    // ==========================================
+
+    for (const item of edits) {
+        if (
+            !item ||
+            !item.originalRow ||
+            !item.updatedValues ||
+            typeof item.updatedValues !== 'object' ||
+            Array.isArray(item.updatedValues)
+        ) {
+            throw new Error('Dữ liệu UPDATE không hợp lệ.');
+        }
+
+        if (Object.keys(item.updatedValues).length === 0) {
+            throw new Error('UPDATE không có dữ liệu thay đổi.');
+        }
+
+        // Bắt buộc phải có đầy đủ Primary Key.
+        buildPrimaryKeyWhere(
+            item.originalRow,
+            primaryKeys,
+            'UPDATE'
+        );
+    }
+
+    // ==========================================
+    // 6. VALIDATE DELETE
+    // ==========================================
+
+    for (const row of deletes) {
+        if (
+            !row ||
+            typeof row !== 'object' ||
+            Array.isArray(row)
+        ) {
+            throw new Error('Dữ liệu DELETE không hợp lệ.');
+        }
+
+        buildPrimaryKeyWhere(
+            row,
+            primaryKeys,
+            'DELETE'
+        );
+    }
+
+    // ======================================
+    // 7. BEGIN TRANSACTION
+    // ======================================
+
+    const transaction = await provider.beginTransaction();
+
+    try {
+        const transactionExecutor =
+            transaction as ITransaction & Partial<CrudStatementExecutor>;
+
+        if (provider.type === 'mysql' && !transactionExecutor.execute) {
+            throw new Error('MySQL transaction executor không hợp lệ.');
+        }
+
+        const crudOptions: CrudOptions | undefined =
+            typeof transactionExecutor.execute === 'function'
+                ? {
+                    executor: transactionExecutor as CrudStatementExecutor
+                }
+                : undefined;
+
+        // Giữ nguyên INSERT, UPDATE, DELETE và COMMIT ở đây.
+
+        // ======================================
+        // INSERT
+        // ======================================
+
+        for (const row of creates) {
+            const data: Record<string, unknown> = {};
+
+            for (const [key, value] of Object.entries(row)) {
+                if (value !== undefined) {
+                    data[key] = value;
+                }
+            }
+
+            // Không bỏ qua data rỗng.
+            // Provider sẽ tự xử lý INSERT với default values.
+            const result = await provider.insert(
+                tableRef,
+                data,
+                crudOptions
+            );
+
+            summary.inserted += result.rowsAffected;
+        }
+
+        // ======================================
+        // UPDATE
+        // ======================================
+
+        for (const item of edits) {
+            const data: Record<string, unknown> = {};
+
+            for (const [key, value] of Object.entries(
+                item.updatedValues
+            )) {
+                if (value !== undefined) {
+                    data[key] = value;
+                }
+            }
+
+            if (Object.keys(data).length === 0) {
+                continue;
+            }
+
+            const where = buildPrimaryKeyWhere(
+                item.originalRow,
+                primaryKeys,
+                'UPDATE'
+            );
+
+            const result = await provider.update(
+                tableRef,
+                data,
+                where,
+                crudOptions
+            );
+
+            summary.updated += result.rowsAffected;
+        }
+
+        // ======================================
+        // DELETE
+        // ======================================
+
+        for (const row of deletes) {
+            const where = buildPrimaryKeyWhere(
+                row,
+                primaryKeys,
+                'DELETE'
+            );
+
+            const result = await provider.delete(
+                tableRef,
+                where,
+                crudOptions
+            );
+
+            summary.deleted += result.rowsAffected;
+        }
+
+        // ======================================
+        // COMMIT
+        // ======================================
+
+        await transaction.commit();
+
+    } catch (error) {
+        // ======================================
+        // ROLLBACK
+        // ======================================
+
+        try {
+            if (transaction.isActive) {
+                await transaction.rollback();
+            }
+        } catch (rollbackError) {
+            console.error(
+                '[Provider CRUD] Rollback failed:',
+                rollbackError
+            );
+        }
+
+        throw error;
+    }
+
+    // ==========================================
+    // 8. INVALIDATE CACHE AFTER COMMIT
+    // ==========================================
+
+    try {
+        const { invalidateTableCache } = await import(
+            './queryCache.js'
+        );
+
+        invalidateTableCache(cfg, tableName);
+    } catch (cacheError) {
+        console.error(
+            '[Provider CRUD] Cache invalidation failed:',
+            cacheError
+        );
+    }
+
+    return summary;
 }
 
+export async function providerSaveTableChanges(
+    cfg: NamedSqlConfig,
+    tableName: string,
+    changes: TableChanges,
+    schemas: ColumnSchema[],
+    primaryKeys: string[]
+): Promise<TableSaveResult> {
+    const lockKey = getProviderLockKey(cfg);
+
+    return providerTransactionMutex.runExclusive(
+        lockKey,
+        () => providerSaveTableChangesInternal(
+            cfg,
+            tableName,
+            changes,
+            schemas,
+            primaryKeys
+        )
+    );
+}
 // ============================================================
 // QUERY DISPATCH
 // ============================================================
@@ -637,24 +1402,37 @@ export async function providerExecuteCustomSql(
     pageSize: number = 100,
     control?: QueryControl
 ): Promise<PaginatedQueryResult> {
-    const provider = getProviderForConfig(cfg);
+    const locked = await withLockedProvider(
+        cfg,
+        async provider => {
+            const result = await provider.execute(rawQuery);
 
-    if (provider) {
-        const result = await provider.execute(rawQuery);
+            return {
+                rows: result.rows,
+                columns: result.columns,
+                rowsAffected: result.rowsAffected,
+                isPaginated: false,
+                page: 1,
+                pageSize: result.rows.length,
+                totalRows: result.rows.length
+            };
+        }
+    );
 
-        return {
-            rows: result.rows,
-            columns: result.columns,
-            rowsAffected: result.rowsAffected,
-            isPaginated: false,
-            page: 1,
-            pageSize: result.rows.length,
-            totalRows: result.rows.length
-        };
+    if (locked.handled) {
+        return locked.value;
     }
 
-    const { executeCustomSql } = await import('./query/queryExecution.js');
-    return executeCustomSql(cfg, rawQuery, page, pageSize, control as any);
+    const { executeCustomSql } =
+        await import('./query/queryExecution.js');
+
+    return executeCustomSql(
+        cfg,
+        rawQuery,
+        page,
+        pageSize,
+        control as any
+    );
 }
 
 export async function providerExecuteCustomSqlWithResultSets(
@@ -673,66 +1451,96 @@ export async function providerExecuteCustomSqlWithResultSets(
     pageSize: number;
     totalRows: number;
 }> {
-    const provider = getProviderForConfig(cfg);
+    const locked = await withLockedProvider(
+        cfg,
+        async provider => {
+            const batch = await provider.executeWithResultSets(rawQuery);
 
-    if (provider) {
-        const batch = await provider.executeWithResultSets(rawQuery);
+            return {
+                resultSets: batch.resultSets.map((rs, index) => ({
+                    index,
+                    name: `Result ${index + 1}`,
+                    columns: rs.columns,
+                    rows: rs.rows,
+                    rowCount: rs.rows.length,
+                    sourceTable: undefined,
+                    primaryKeys: [],
+                    schema: [],
+                    canEdit: false,
+                    readOnlyReason: 'Chưa xác định metadata bảng nguồn.'
+                })),
+                resultSetCount: batch.resultSets.length,
+                isMultiResult: batch.isMultiResult,
+                rowsAffected: batch.rowsAffected,
+                isPaginated: false,
+                page: 1,
+                pageSize: 0,
+                totalRows: batch.resultSets.reduce(
+                    (sum, rs) => sum + rs.rows.length,
+                    0
+                )
+            };
+        }
+    );
 
-        return {
-            resultSets: batch.resultSets.map((rs, index) => ({
-                index,
-                name: `Result ${index + 1}`,
-                columns: rs.columns,
-                rows: rs.rows,
-                rowCount: rs.rows.length,
-                sourceTable: undefined,
-                primaryKeys: [],
-                schema: [],
-                canEdit: false,
-                readOnlyReason: 'Chưa xác định metadata bảng nguồn.'
-            })),
-            resultSetCount: batch.resultSets.length,
-            isMultiResult: batch.isMultiResult,
-            rowsAffected: batch.rowsAffected,
-            isPaginated: false,
-            page: 1,
-            pageSize: 0,
-            totalRows: batch.resultSets.reduce((sum, rs) => sum + rs.rows.length, 0)
-        };
+    if (locked.handled) {
+        return locked.value;
     }
 
-    const { executeCustomSqlWithResultSets } = await import('./query/multiResultExecution.js');
-    return executeCustomSqlWithResultSets(cfg, rawQuery, page, pageSize, control as any);
+    const {
+        executeCustomSqlWithResultSets
+    } = await import('./query/multiResultExecution.js');
+
+    return executeCustomSqlWithResultSets(
+        cfg,
+        rawQuery,
+        page,
+        pageSize,
+        control as any
+    );
 }
 
 // ============================================================
 // CONNECTION DISPATCH
 // ============================================================
 
-export async function providerConnect(cfg: NamedSqlConfig): Promise<void> {
-    const provider = getProviderForConfig(cfg);
+export async function providerConnect(
+    cfg: NamedSqlConfig
+): Promise<void> {
+    await withProviderTransactionLock(cfg, async () => {
+        const provider = getProviderForConfig(cfg);
 
-    if (provider) {
-        await provider.connect();
-        return;
-    }
+        if (provider) {
+            await provider.connect();
+            return;
+        }
 
-    const { getOrCreatePool } = await import('./connectionPool.js');
-    await getOrCreatePool(cfg);
+        const { getOrCreatePool } =
+            await import('./connectionPool.js');
+
+        await getOrCreatePool(cfg);
+    });
 }
+export async function providerDisconnect(
+    cfg: NamedSqlConfig
+): Promise<void> {
+    await withProviderTransactionLock(cfg, async () => {
+        const provider = getProviderForConfig(cfg);
 
-export async function providerDisconnect(cfg: NamedSqlConfig): Promise<void> {
-    const provider = getProviderForConfig(cfg);
+        if (provider) {
+            await provider.disconnect();
 
-    if (provider) {
-        await provider.disconnect();
-        const key = `${resolveProviderType(cfg)}:${cfg.database ?? ''}:${cfg.server ?? ''}:${cfg.port ?? 0}:${cfg.user ?? ''}`;
-        providerCache.delete(key);
-        return;
-    }
+            const key = getProviderLockKey(cfg);
+            providerCache.delete(key);
 
-    const { closePool } = await import('./connectionPool.js');
-    await closePool(cfg);
+            return;
+        }
+
+        const { closePool } =
+            await import('./connectionPool.js');
+
+        await closePool(cfg);
+    });
 }
 
 export async function providerCloseAllPools(): Promise<void> {

@@ -19,7 +19,7 @@ export class SqliteCrud implements ICrudProvider {
         private readonly config: { database: string },
         private readonly connection: SqliteConnection,
         private readonly metadata: SqliteMetadata
-    ) {}
+    ) { }
 
     private async getColumns(
         table: QualifiedObjectName
@@ -73,6 +73,14 @@ export class SqliteCrud implements ICrudProvider {
                     { provider: 'sqlite' }
                 );
             }
+        }
+
+        if (Object.keys(data).length === 0) {
+            throw new DatabaseError(
+                'UPDATE requires at least one column to change.',
+                'INVALID_ARGUMENT',
+                { provider: 'sqlite' }
+            );
         }
     }
 

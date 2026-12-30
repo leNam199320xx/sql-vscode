@@ -1,3 +1,4 @@
+
 import type { ITransaction } from '../contracts/ITransaction';
 import { DatabaseError } from '../contracts/providerTypes';
 import type Database from 'better-sqlite3';
@@ -35,14 +36,13 @@ export class SqliteTransaction implements ITransaction {
 
         try {
             this.db.exec('ROLLBACK');
+            this.finalized = true;
         } catch (error) {
             throw new DatabaseError(
                 `ROLLBACK failed: ${error instanceof Error ? error.message : String(error)}`,
                 'TRANSACTION_FAILED',
                 { provider: 'sqlite', cause: error }
             );
-        } finally {
-            this.finalized = true;
         }
     }
 }

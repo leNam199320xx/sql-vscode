@@ -19,7 +19,7 @@ export class MySqlCrud implements ICrudProvider {
         private readonly config: { database: string },
         private readonly connection: MySqlConnection,
         private readonly metadata: MySqlMetadata
-    ) {}
+    ) { }
 
     private async getColumns(
         table: QualifiedObjectName
@@ -165,9 +165,6 @@ export class MySqlCrud implements ICrudProvider {
         primaryKeyColumns: string[]
     ): { clause: string; params: unknown[] } {
         const resolved = this.resolveWhere(where, columns);
-        const primaryKeySet = new Set(
-            primaryKeyColumns.map(column => column.toLowerCase())
-        );
 
         if (primaryKeyColumns.length > 0) {
             const missing = primaryKeyColumns.filter(
@@ -228,22 +225,22 @@ export class MySqlCrud implements ICrudProvider {
 
         return { clause: clauses.join(' AND '), params };
     }
-
     private async execute(
         sql: string,
-        values: unknown[]
+        values: unknown[],
+        executor?: CrudOptions['executor']
     ): Promise<{ rowsAffected: number }> {
+        if (executor) { return executor.execute(sql, values); }
+
         try {
             const [result] = await this.connection.getPool().execute(
-                sql,
-                values as any[]
+                sql, values as any[]
             );
 
-            if ('affectedRows' in result) {
-                return { rowsAffected: result.affectedRows };
-            }
-
-            return { rowsAffected: 0 };
+            return {
+                rowsAffected: 'affectedRows' in result
+                    ? Number(result.affectedRows) : 0
+            };
         } catch (error) {
             throw toDatabaseError(error, 'Execute query', 'QUERY_FAILED', 'mysql');
         }
@@ -271,8 +268,9 @@ export class MySqlCrud implements ICrudProvider {
 
             if (columnNames.length === 0) {
                 const result = await this.execute(
-                    `INSERT INTO ${qualified} DEFAULT VALUES`,
-                    []
+                    `INSERT INTO ${qualified} () VALUES ()`,
+                    [],
+                    options?.executor
                 );
 
                 return { rowsAffected: result.rowsAffected };
@@ -285,7 +283,7 @@ export class MySqlCrud implements ICrudProvider {
                 .map(column => this.dialect.quoteIdentifier(column))
                 .join(', ')}) VALUES (${placeholders.join(', ')})`;
 
-            const result = await this.execute(sql, Object.values(filtered));
+            const result = await this.execute(sql, Object.values(filtered), options?.executor);
             return { rowsAffected: result.rowsAffected };
         } catch (error) {
             throw toDatabaseError(error, 'INSERT', 'QUERY_FAILED', 'mysql');
@@ -333,7 +331,7 @@ export class MySqlCrud implements ICrudProvider {
             const result = await this.execute(sql, [
                 ...Object.values(setValues),
                 ...params
-            ]);
+            ], options?.executor);
 
             return { rowsAffected: result.rowsAffected };
         } catch (error) {
@@ -365,7 +363,8 @@ export class MySqlCrud implements ICrudProvider {
             const { qualified } = this.resolveTable(table);
             const result = await this.execute(
                 `DELETE FROM ${qualified} WHERE ${clause}`,
-                params
+                params,
+                options?.executor
             );
 
             return { rowsAffected: result.rowsAffected };

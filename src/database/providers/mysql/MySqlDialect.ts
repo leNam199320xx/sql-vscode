@@ -1,3 +1,4 @@
+
 import type { ISqlDialect } from '../contracts/ISqlDialect';
 
 export class MySqlDialect implements ISqlDialect {
@@ -25,7 +26,9 @@ export class MySqlDialect implements ISqlDialect {
 
     parameterPlaceholder(index: number): string {
         if (!Number.isInteger(index) || index < 0) {
-            throw new Error('Parameter index must be a non-negative integer.');
+            throw new Error(
+                'Parameter index must be a non-negative integer.'
+            );
         }
 
         return '?';
@@ -42,12 +45,16 @@ export class MySqlDialect implements ISqlDialect {
     }
 
     paginationClause(limit: number, offset: number): string {
-        if (!Number.isFinite(limit) || limit < 0) {
-            throw new Error('limit must be a non-negative number.');
+        if (!Number.isSafeInteger(limit) || limit < 0) {
+            throw new Error(
+                'limit must be a non-negative safe integer.'
+            );
         }
 
-        if (!Number.isFinite(offset) || offset < 0) {
-            throw new Error('offset must be a non-negative number.');
+        if (!Number.isSafeInteger(offset) || offset < 0) {
+            throw new Error(
+                'offset must be a non-negative safe integer.'
+            );
         }
 
         return `LIMIT ${offset}, ${limit}`;
@@ -58,6 +65,7 @@ export class MySqlDialect implements ISqlDialect {
     }
 
     buildReturning(columns: string[]): string {
+        void columns;
         return '';
     }
 }

@@ -5,17 +5,30 @@ import type { IConnection } from '../contracts/IConnection';
 import type {
     MySqlConnectionConfig
 } from '../contracts/providerTypes';
+
 import { DatabaseError } from '../contracts/providerTypes';
 import { toDatabaseError } from '../common/errors';
 
 export class MySqlConnection implements IConnection {
     private pool: Pool | null = null;
 
-    constructor(private readonly config: MySqlConnectionConfig) {}
+    private disconnecting = false;
+
+    constructor(
+        private readonly config: MySqlConnectionConfig
+    ) { }
 
     async connect(): Promise<void> {
         if (this.pool) {
             return;
+        }
+
+        if (this.disconnecting) {
+            throw new DatabaseError(
+                'MySQL connection is disconnecting.',
+                'CONNECT_FAILED',
+                { provider: 'mysql' }
+            );
         }
 
         const pool = createPool({
@@ -27,7 +40,7 @@ export class MySqlConnection implements IConnection {
             connectTimeout: this.config.connectTimeout ?? 10000,
             ssl: this.resolveSsl(this.config.ssl),
             waitForConnections: true,
-            connectionLimit: 1,
+            connectionLimit: 5,
             namedPlaceholders: false
         });
 
@@ -39,16 +52,23 @@ export class MySqlConnection implements IConnection {
             } finally {
                 connection.release();
             }
+
+            this.pool = pool;
         } catch (error) {
             await pool.end().catch(() => undefined);
+
             throw new DatabaseError(
-                `MySQL connection failed: ${error instanceof Error ? error.message : String(error)}`,
+                `MySQL connection failed: ${error instanceof Error
+                    ? error.message
+                    : String(error)
+                }`,
                 'CONNECT_FAILED',
-                { provider: 'mysql', cause: error }
+                {
+                    provider: 'mysql',
+                    cause: error
+                }
             );
         }
-
-        this.pool = pool;
     }
 
     async disconnect(): Promise<void> {
@@ -57,10 +77,15 @@ export class MySqlConnection implements IConnection {
         }
 
         const pool = this.pool;
-        this.pool = null;
+
+        this.disconnecting = true;
 
         try {
             await pool.end();
+
+            if (this.pool === pool) {
+                this.pool = null;
+            }
         } catch (error) {
             throw toDatabaseError(
                 error,
@@ -68,13 +93,17 @@ export class MySqlConnection implements IConnection {
                 'CONNECT_FAILED',
                 'mysql'
             );
+        } finally {
+            this.disconnecting = false;
         }
     }
 
     async testConnection(): Promise<boolean> {
         try {
             await this.connect();
-            const connection = await this.pool!.getConnection();
+
+            const pool = this.getPool();
+            const connection = await pool.getConnection();
 
             try {
                 await connection.query('SELECT 1');
@@ -89,7 +118,7 @@ export class MySqlConnection implements IConnection {
     }
 
     getPool(): Pool {
-        if (!this.pool) {
+        if (!this.pool || this.disconnecting) {
             throw new DatabaseError(
                 'MySQL connection is not active.',
                 'CONNECT_FAILED',

@@ -22,7 +22,7 @@ interface ColumnRow {
     character_maximum_length: number | null;
     numeric_precision: number | null;
     numeric_scale: number | null;
-    is_generated: string;
+    generation_expression: string;
     extra: string;
 }
 
@@ -58,7 +58,7 @@ export class MySqlMetadata implements IMetadataProvider {
     constructor(
         private readonly config: MySqlConnectionConfig,
         private readonly connection: MySqlConnection
-    ) {}
+    ) { }
 
     private async run<T>(
         operation: string,
@@ -203,7 +203,7 @@ export class MySqlMetadata implements IMetadataProvider {
                                 character_maximum_length,
                                 numeric_precision,
                                 numeric_scale,
-                                is_generated,
+                                generation_expression,
                                 extra
                          FROM information_schema.columns
                          WHERE table_schema = ?
@@ -219,11 +219,12 @@ export class MySqlMetadata implements IMetadataProvider {
                         primaryKey.columns.map(column => column.toLowerCase())
                     )
                 );
-
                 return rows.map(row => {
-                    const extra = row.extra.toLowerCase();
+                    const extra = (row.extra ?? '').toLowerCase();
+                    const generationExpression = row.generation_expression ?? '';
+
                     const generated =
-                        row.is_generated !== 'NEVER' ||
+                        generationExpression.trim().length > 0 ||
                         extra.includes('generated');
 
                     return {

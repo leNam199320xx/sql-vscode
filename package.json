@@ -58,7 +58,12 @@
               },
               "provider": {
                 "type": "string",
-                "enum": ["mssql", "sqlite", "mysql", "postgres"],
+                "enum": [
+                  "mssql",
+                  "sqlite",
+                  "mysql",
+                  "postgres"
+                ],
                 "default": "mssql",
                 "description": "Loại provider cơ sở dữ liệu (mssql, sqlite, mysql, postgres)"
               },
@@ -111,8 +116,11 @@
                     "description": "SQLite: thời gian chờ khi database bị khóa (ms)"
                   },
                   "ssl": {
-                    "type": ["boolean", "object"],
-                    "default": undefined,
+                    "type": [
+                      "boolean",
+                      "object"
+                    ],
+                    "default": "",
                     "description": "MySQL/PostgreSQL: cấu hình SSL (true/false/options)"
                   }
                 }
