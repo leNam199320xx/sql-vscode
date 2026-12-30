@@ -479,6 +479,23 @@ window.addEventListener('message', event => {
                 setCellDisplayContent(cell, cell.dataset.col, rawValue);
             }
         });
+    } else if (message.command === 'globalValueLabelUpdated') {
+        const value = String(message.value ?? '');
+        const label = String(message.label || '');
+        for (const state of resultSetStates) {
+            state.displayLabels.globalValues = {
+                ...(state.displayLabels.globalValues || {})
+            };
+            if (label) state.displayLabels.globalValues[value] = label;
+            else delete state.displayLabels.globalValues[value];
+        }
+        const activeRoot = document.querySelector('.result-grid-panel.active') || document.querySelector('.table-container');
+        activeRoot?.querySelectorAll('td[data-col]').forEach(cell => {
+            const rawValue = getCellRawValue(cell);
+            if (rawValue !== undefined && getRawCellText(rawValue) === value) {
+                setCellDisplayContent(cell, cell.dataset.col, rawValue);
+            }
+        });
     } else if (message.command === 'virtualJoinReloaded') {
         const table = String(message.table || '');
         const column = String(message.column || '').toLowerCase();
