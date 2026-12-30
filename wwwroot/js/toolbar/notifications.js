@@ -4,7 +4,7 @@ function showToast(message, type = 'info') {
 
     const toast = document.createElement('div');
     toast.className = 'toast ' + type;
-    const icon = type === 'success' ? '✅' : (type === 'error' ? '❌' : 'ℹ️');
+    const icon = type === 'success' ? '✅' : (type === 'error' ? '❌' : (type === 'warning' ? '⚠️' : 'ℹ️'));
     toast.innerHTML = '<span>' + icon + '</span><span>' + escapeHtmlClient(message) + '</span>';
 
     container.appendChild(toast);
