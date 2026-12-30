@@ -123,16 +123,34 @@ export class SqliteCrud implements ICrudProvider {
         };
     }
 
-    private hasRowid(table: QualifiedObjectName): boolean {
-        try {
-            this.connection
-                .getDatabase()
-                .prepare(`SELECT rowid FROM ${this.qualify(table)} LIMIT 1`)
-                .get();
-            return true;
-        } catch {
-            return false;
+    private findRowidColumn(
+        table: QualifiedObjectName,
+        columns: DatabaseColumnInfo[]
+    ): string | null {
+        const columnNames = new Set(
+            columns.map(column => column.name.toLowerCase())
+        );
+        const qualified = this.qualify(table);
+
+        // SQLite exposes the hidden row identifier through any unshadowed alias.
+        for (const alias of ['rowid', '_rowid_', 'oid']) {
+            if (columnNames.has(alias)) {
+                continue;
+            }
+
+            try {
+                const identifier = this.dialect.quoteIdentifier(alias);
+                this.connection
+                    .getDatabase()
+                    .prepare(`SELECT ${identifier} FROM ${qualified} LIMIT 1`)
+                    .get();
+                return alias;
+            } catch {
+                // Try the next hidden-rowid alias; WITHOUT ROWID tables expose none.
+            }
         }
+
+        return null;
     }
 
     private buildWhere(
@@ -239,9 +257,10 @@ export class SqliteCrud implements ICrudProvider {
             );
         }
 
-        if (!this.hasRowid(table)) {
+        const rowidColumn = this.findRowidColumn(table, columns);
+        if (!rowidColumn) {
             throw new DatabaseError(
-                `Table "${table.name}" has no primary key and no rowid; update/delete requires a primary key.`,
+                `Table "${table.name}" has no primary key and no accessible rowid; update/delete requires a primary key.`,
                 'NOT_SUPPORTED',
                 { provider: 'sqlite' }
             );
@@ -279,8 +298,10 @@ export class SqliteCrud implements ICrudProvider {
         );
         const qualified = this.qualify(table);
 
+        const rowid = this.dialect.quoteIdentifier(rowidColumn);
+
         return {
-            clause: `rowid IN (SELECT rowid FROM ${qualified} WHERE ${direct.clause} LIMIT 1)`,
+            clause: `${rowid} IN (SELECT ${rowid} FROM ${qualified} WHERE ${direct.clause} LIMIT 1)`,
             params: direct.params
         };
     }
