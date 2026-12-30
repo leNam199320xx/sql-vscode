@@ -505,9 +505,7 @@ function q8BuildWhere(
 
     const hasPrimaryKey = keys.length > 0;
 
-    const whereColumns = hasPrimaryKey
-        ? keys
-        : Object.keys(normalized);
+    const whereColumns = Object.keys(normalized);
 
     let parameterIndex = 0;
 
@@ -533,13 +531,18 @@ function q8BuildWhere(
             continue;
         }
 
-        // Không bỏ qua cột object vì có thể làm WHERE khớp nhầm bản ghi.
+        // Với bảng có PK, bỏ qua cột object không thể so sánh ổn định;
+        // các giá trị scalar vẫn được dùng để phát hiện concurrent update.
         if (
-            !hasPrimaryKey &&
+            value !== null &&
             typeof value === 'object' &&
             !(value instanceof Date) &&
             !Buffer.isBuffer(value)
         ) {
+            if (hasPrimaryKey) {
+                continue;
+            }
+
             throw new Error(
                 `Không thể tạo WHERE an toàn cho cột ${columnName} khi bảng không có Primary Key.`
             );
