@@ -328,6 +328,7 @@ flowchart TD
     F -->|"postMessage"| A
     D -->|"postMessage"| A
     E -->|"postMessage"| A
+```
 
 **Luồng kiến trúc database:** `commands / webview` → `database services` → `ProviderFactory / ProviderRegistry` → `IDatabaseProvider` contracts → provider cụ thể (`mssql`, `sqlite`, `mysql`, `postgres`). SQL dialect, metadata, CRUD và transaction được triển khai riêng theo provider; các service phía trên dùng contract chung khi có thể.
 
