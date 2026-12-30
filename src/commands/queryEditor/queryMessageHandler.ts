@@ -57,6 +57,10 @@ export interface QueryMessageHandlerOptions {
         column: string;
     }) => Promise<string | undefined>;
     editGlobalValueLabel: (value: string) => Promise<string | undefined>;
+    editColumnOptions: (target: {
+        table: string;
+        column: string;
+    }) => Promise<{ options: Array<{ value: string | number | boolean; label: string }>; allowNull: boolean } | undefined>;
     editValueLabel: (target: {
         table: string;
         column: string;
@@ -84,6 +88,7 @@ export class QueryMessageHandler {
     private readonly editColumnLabel: QueryMessageHandlerOptions['editColumnLabel'];
     private readonly editValueLabel: QueryMessageHandlerOptions['editValueLabel'];
     private readonly editGlobalValueLabel: QueryMessageHandlerOptions['editGlobalValueLabel'];
+    private readonly editColumnOptions: QueryMessageHandlerOptions['editColumnOptions'];
     private readonly reloadVirtualJoin: QueryMessageHandlerOptions['reloadVirtualJoin'];
 
     constructor(options: QueryMessageHandlerOptions) {
@@ -99,6 +104,7 @@ export class QueryMessageHandler {
         this.editColumnLabel = options.editColumnLabel;
         this.editValueLabel = options.editValueLabel;
         this.editGlobalValueLabel = options.editGlobalValueLabel;
+        this.editColumnOptions = options.editColumnOptions;
         this.reloadVirtualJoin = options.reloadVirtualJoin;
     }
 
@@ -316,6 +322,31 @@ export class QueryMessageHandler {
                                         ? error.message
                                         : String(error)
                                 }`
+                            );
+                        }
+                        break;
+                    }
+
+                    case 'editColumnOptions': {
+                        const table = typeof message.table === 'string' ? message.table.trim() : '';
+                        const column = typeof message.column === 'string' ? message.column.trim() : '';
+                        if (!table || !column) break;
+                        try {
+                            const configured = await this.editColumnOptions({ table, column });
+                            if (configured) {
+                                await this.panel.webview.postMessage({
+                                    command: 'columnOptionsUpdated',
+                                    table,
+                                    column,
+                                    ...configured
+                                });
+                            }
+                        } catch (error) {
+                            postWebviewToast(
+                                this.panel,
+                                'error',
+                                'Không thể lưu danh sách Key - Value: ' +
+                                    (error instanceof Error ? error.message : String(error))
                             );
                         }
                         break;
