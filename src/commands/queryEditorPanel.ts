@@ -63,6 +63,7 @@ import {
     loadDisplayLabels,
     promptColumnDisplayLabel,
     promptValueDisplayLabel,
+    promptGlobalValueDisplayLabel,
     resolveDisplayLabels
 } from '../database/displayLabels';
 import { openTableGrid } from './tableGridPanel';
@@ -265,6 +266,7 @@ SELECT TOP 100 * FROM INFORMATION_SCHEMA.TABLES`;
                 target.table,
                 target.column
             ),
+        editGlobalValueLabel: value => promptGlobalValueDisplayLabel(value),
         editValueLabel: target =>
             promptValueDisplayLabel(
                 selectedConfig,
