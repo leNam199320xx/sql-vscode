@@ -243,7 +243,7 @@ export class MySqlMetadata implements IMetadataProvider {
                         maxLength: row.character_maximum_length,
                         precision: row.numeric_precision,
                         scale: row.numeric_scale,
-                        isGenerated: generated
+                        isGenerated: generated || extra.includes('auto_increment')
                     };
                 });
             }
