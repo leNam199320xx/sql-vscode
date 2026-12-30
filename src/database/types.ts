@@ -7,7 +7,7 @@ import type * as vscode from 'vscode';
  */
 export interface NamedSqlConfig extends sql.config {
     name: string;
-    provider?: 'mssql' | 'sqlite' | 'mysql';
+    provider?: 'mssql' | 'sqlite' | 'mysql' | 'postgres';
 }
 
 /**
