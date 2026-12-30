@@ -108,6 +108,7 @@ export class MySqlTransaction
         try {
             await this.connection.rollback();
         } catch (error) {
+            this.active = false;
             this.connection.destroy();
 
             throw toDatabaseError(
