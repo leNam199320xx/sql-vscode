@@ -55,6 +55,19 @@ export class SqliteConnection implements IConnection {
         }
     }
 
+
+    async discardDatabase(db: Database.Database): Promise<void> {
+        if (this.db === db) {
+            this.db = null;
+        }
+
+        try {
+            db.close();
+        } catch {
+            // Do not reuse a connection whose transaction state is unknown.
+        }
+    }
+
     getDatabase(): Database.Database {
         if (!this.db) {
             throw new DatabaseError(
