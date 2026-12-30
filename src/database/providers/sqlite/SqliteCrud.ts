@@ -75,7 +75,7 @@ export class SqliteCrud implements ICrudProvider {
             }
         }
 
-        if (Object.keys(data).length === 0) {
+        if (operation === 'UPDATE' && Object.keys(data).length === 0) {
             throw new DatabaseError(
                 'UPDATE requires at least one column to change.',
                 'INVALID_ARGUMENT',
@@ -90,6 +90,7 @@ export class SqliteCrud implements ICrudProvider {
                 .filter(column =>
                     Boolean(
                         column.isGenerated ||
+                        column.isIdentity ||
                         column.isComputed ||
                         column.isRowVersion
                     )
@@ -247,7 +248,9 @@ export class SqliteCrud implements ICrudProvider {
             const columns = await this.getColumns(table);
             const generated = this.generatedColumns(columns);
             const entries = Object.entries(data)
-                .filter(([key]) => !generated.has(key.toLowerCase()));
+                .filter(([key, value]) =>
+                    value !== undefined && !generated.has(key.toLowerCase())
+                );
 
             this.validateData(data, columns, 'INSERT');
 
