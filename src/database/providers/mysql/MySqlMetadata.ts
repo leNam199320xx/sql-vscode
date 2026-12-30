@@ -382,10 +382,6 @@ export class MySqlMetadata implements IMetadataProvider {
                 }>();
 
                 for (const row of rows) {
-                    if (row.column_name === null) {
-                        continue;
-                    }
-
                     let index = grouped.get(row.index_name);
 
                     if (!index) {
@@ -398,7 +394,7 @@ export class MySqlMetadata implements IMetadataProvider {
                         grouped.set(row.index_name, index);
                     }
 
-                    index.columns.push(row.column_name);
+                    index.columns.push(row.column_name ?? '(expression)');
                 }
 
                 return Array.from(grouped.values()).map(index => ({
