@@ -536,7 +536,7 @@ export async function promptColumnValueOptions(
     const current = resolveDisplayLabels(loaded, objectName)
         .columns[columnName.toLowerCase()] ?? {};
     const currentOptions = current.options ?? [];
-    const jsonValue = JSON.stringify(currentOptions, null, 2);
+    const jsonValue = JSON.stringify(currentOptions);
     const raw = await vscode.window.showInputBox({
         title: `Cấu hình Key - Value: ${objectName}.${columnName}`,
         prompt: 'Nhập JSON array gồm các cặp { "value": "A", "label": "Active" }. Nhập [] để xóa options.',
