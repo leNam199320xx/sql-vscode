@@ -58,7 +58,8 @@ export class PostgresTransaction
             await this.client.query('COMMIT');
             this.active = false;
         } catch (error) {
-            // Giữ active để caller có thể thử rollback.
+            this.active = false;
+            await this.onDiscard?.();
             throw toDatabaseError(
                 error,
                 'COMMIT TRANSACTION',
