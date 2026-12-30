@@ -187,6 +187,19 @@ export class PostgresCrud implements ICrudProvider {
                     { provider: 'postgres' }
                 );
             }
+
+            for (const primaryKey of primaryKeyColumns) {
+                const entry = Object.entries(resolved).find(
+                    ([column]) => column.toLowerCase() === primaryKey.toLowerCase()
+                );
+                if (!entry || entry[1] === null || entry[1] === undefined) {
+                    throw new DatabaseError(
+                        `Primary key "${primaryKey}" must have a non-null value in WHERE.`,
+                        'INVALID_ARGUMENT',
+                        { provider: 'postgres' }
+                    );
+                }
+            }
         } else if (Object.keys(resolved).length === 0) {
             throw new DatabaseError(
                 'UPDATE/DELETE requires a non-empty WHERE clause when the table has no primary key.',

@@ -7,21 +7,20 @@ import type {
 } from '../contracts/providerTypes';
 
 import { DatabaseError } from '../contracts/providerTypes';
-import { toDatabaseError } from '../common/errors';
+import { isDatabaseTimeout, toDatabaseError } from '../common/errors';
 
 export class MySqlConnection implements IConnection {
     private pool: Pool | null = null;
-
     private disconnecting = false;
 
-    constructor(
-        private readonly config: MySqlConnectionConfig
-    ) { }
+    constructor(private readonly config: MySqlConnectionConfig) {}
+
+    get requestTimeout(): number {
+        return Math.max(1, this.config.requestTimeout ?? 30000);
+    }
 
     async connect(): Promise<void> {
-        if (this.pool) {
-            return;
-        }
+        if (this.pool) return;
 
         if (this.disconnecting) {
             throw new DatabaseError(
@@ -41,61 +40,45 @@ export class MySqlConnection implements IConnection {
             ssl: this.resolveSsl(this.config.ssl),
             waitForConnections: true,
             connectionLimit: 5,
-            // UPDATE phải báo số dòng khớp WHERE, kể cả khi giá trị không đổi.
-            // Khai báo tường minh để không phụ thuộc default FOUND_ROWS của mysql2.
             flags: ['FOUND_ROWS'],
             namedPlaceholders: false
         });
 
         try {
             const connection = await pool.getConnection();
-
+            let reusable = true;
             try {
-                await connection.query('SELECT 1');
+                await connection.query({
+                    sql: 'SELECT 1',
+                    timeout: this.requestTimeout
+                });
+            } catch (error) {
+                if (isDatabaseTimeout(error, 'mysql')) {
+                    reusable = false;
+                    connection.destroy();
+                }
+                throw error;
             } finally {
-                connection.release();
+                if (reusable) connection.release();
             }
-
             this.pool = pool;
         } catch (error) {
             await pool.end().catch(() => undefined);
-
-            throw new DatabaseError(
-                `MySQL connection failed: ${error instanceof Error
-                    ? error.message
-                    : String(error)
-                }`,
-                'CONNECT_FAILED',
-                {
-                    provider: 'mysql',
-                    cause: error
-                }
-            );
+            throw toDatabaseError(error, 'MySQL connection check', 'CONNECT_FAILED', 'mysql');
         }
     }
 
     async disconnect(): Promise<void> {
-        if (!this.pool) {
-            return;
-        }
+        if (!this.pool) return;
 
         const pool = this.pool;
-
         this.disconnecting = true;
 
         try {
             await pool.end();
-
-            if (this.pool === pool) {
-                this.pool = null;
-            }
+            if (this.pool === pool) this.pool = null;
         } catch (error) {
-            throw toDatabaseError(
-                error,
-                'Disconnect',
-                'CONNECT_FAILED',
-                'mysql'
-            );
+            throw toDatabaseError(error, 'Disconnect', 'CONNECT_FAILED', 'mysql');
         } finally {
             this.disconnecting = false;
         }
@@ -104,16 +87,22 @@ export class MySqlConnection implements IConnection {
     async testConnection(): Promise<boolean> {
         try {
             await this.connect();
-
-            const pool = this.getPool();
-            const connection = await pool.getConnection();
-
+            const connection = await this.getPool().getConnection();
+            let reusable = true;
             try {
-                await connection.query('SELECT 1');
+                await connection.query({
+                    sql: 'SELECT 1',
+                    timeout: this.requestTimeout
+                });
+            } catch (error) {
+                if (isDatabaseTimeout(error, 'mysql')) {
+                    reusable = false;
+                    connection.destroy();
+                }
+                throw error;
             } finally {
-                connection.release();
+                if (reusable) connection.release();
             }
-
             return true;
         } catch {
             return false;
@@ -128,36 +117,22 @@ export class MySqlConnection implements IConnection {
                 { provider: 'mysql' }
             );
         }
-
         return this.pool;
     }
 
     async getConnection(): Promise<PoolConnection> {
-        const pool = this.getPool();
-
         try {
-            return await pool.getConnection();
+            return await this.getPool().getConnection();
         } catch (error) {
-            throw toDatabaseError(
-                error,
-                'Acquire MySQL connection',
-                'CONNECT_FAILED',
-                'mysql'
-            );
+            throw toDatabaseError(error, 'Acquire MySQL connection', 'CONNECT_FAILED', 'mysql');
         }
     }
 
     private resolveSsl(
         ssl: MySqlConnectionConfig['ssl']
     ): Record<string, unknown> | undefined {
-        if (ssl === undefined || ssl === false) {
-            return undefined;
-        }
-
-        if (ssl === true) {
-            return {};
-        }
-
+        if (ssl === undefined || ssl === false) return undefined;
+        if (ssl === true) return {};
         return ssl;
     }
 }

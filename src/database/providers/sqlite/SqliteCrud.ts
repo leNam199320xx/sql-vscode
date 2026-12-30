@@ -123,16 +123,34 @@ export class SqliteCrud implements ICrudProvider {
         };
     }
 
-    private hasRowid(table: QualifiedObjectName): boolean {
-        try {
-            this.connection
-                .getDatabase()
-                .prepare(`SELECT rowid FROM ${this.qualify(table)} LIMIT 1`)
-                .get();
-            return true;
-        } catch {
-            return false;
+    private findRowidColumn(
+        table: QualifiedObjectName,
+        columns: DatabaseColumnInfo[]
+    ): string | null {
+        const columnNames = new Set(
+            columns.map(column => column.name.toLowerCase())
+        );
+        const qualified = this.qualify(table);
+
+        // SQLite exposes the hidden row identifier through any unshadowed alias.
+        for (const alias of ['rowid', '_rowid_', 'oid']) {
+            if (columnNames.has(alias)) {
+                continue;
+            }
+
+            try {
+                const identifier = this.dialect.quoteIdentifier(alias);
+                this.connection
+                    .getDatabase()
+                    .prepare(`SELECT ${identifier} FROM ${qualified} LIMIT 1`)
+                    .get();
+                return alias;
+            } catch {
+                // Try the next hidden-rowid alias; WITHOUT ROWID tables expose none.
+            }
         }
+
+        return null;
     }
 
     private buildWhere(
@@ -151,6 +169,21 @@ export class SqliteCrud implements ICrudProvider {
                 'INVALID_ARGUMENT',
                 { provider: 'sqlite' }
             );
+        }
+
+        for (const [column, value] of Object.entries(where)) {
+            if (
+                value !== null &&
+                typeof value === 'object' &&
+                !(value instanceof Date) &&
+                !Buffer.isBuffer(value)
+            ) {
+                throw new DatabaseError(
+                    `WHERE value for "${column}" must be a scalar, date, or buffer.`,
+                    'INVALID_ARGUMENT',
+                    { provider: 'sqlite' }
+                );
+            }
         }
 
         const seen = new Set<string>();
@@ -189,6 +222,19 @@ export class SqliteCrud implements ICrudProvider {
                 );
             }
 
+            for (const primaryKey of primaryKeyColumns) {
+                const entry = Object.entries(where).find(
+                    ([column]) => column.toLowerCase() === primaryKey.toLowerCase()
+                );
+                if (!entry || entry[1] === null || entry[1] === undefined) {
+                    throw new DatabaseError(
+                        `Primary key "${primaryKey}" must have a non-null value in WHERE.`,
+                        'INVALID_ARGUMENT',
+                        { provider: 'sqlite' }
+                    );
+                }
+            }
+
             const selected = Object.keys(where).map(key => {
                 const column = columns.find(
                     item => item.name.toLowerCase() === key.toLowerCase()
@@ -211,9 +257,10 @@ export class SqliteCrud implements ICrudProvider {
             );
         }
 
-        if (!this.hasRowid(table)) {
+        const rowidColumn = this.findRowidColumn(table, columns);
+        if (!rowidColumn) {
             throw new DatabaseError(
-                `Table "${table.name}" has no primary key and no rowid; update/delete requires a primary key.`,
+                `Table "${table.name}" has no primary key and no accessible rowid; update/delete requires a primary key.`,
                 'NOT_SUPPORTED',
                 { provider: 'sqlite' }
             );
@@ -251,8 +298,10 @@ export class SqliteCrud implements ICrudProvider {
         );
         const qualified = this.qualify(table);
 
+        const rowid = this.dialect.quoteIdentifier(rowidColumn);
+
         return {
-            clause: `rowid IN (SELECT rowid FROM ${qualified} WHERE ${direct.clause} LIMIT 1)`,
+            clause: `${rowid} IN (SELECT ${rowid} FROM ${qualified} WHERE ${direct.clause} LIMIT 1)`,
             params: direct.params
         };
     }

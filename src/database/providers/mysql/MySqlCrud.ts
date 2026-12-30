@@ -182,6 +182,19 @@ export class MySqlCrud implements ICrudProvider {
                     { provider: 'mysql' }
                 );
             }
+
+            for (const primaryKey of primaryKeyColumns) {
+                const entry = Object.entries(resolved).find(
+                    ([column]) => column.toLowerCase() === primaryKey.toLowerCase()
+                );
+                if (!entry || entry[1] === null || entry[1] === undefined) {
+                    throw new DatabaseError(
+                        `Primary key "${primaryKey}" must have a non-null value in WHERE.`,
+                        'INVALID_ARGUMENT',
+                        { provider: 'mysql' }
+                    );
+                }
+            }
         } else if (Object.keys(resolved).length === 0) {
             throw new DatabaseError(
                 'UPDATE/DELETE requires a non-empty WHERE clause when the table has no primary key.',
@@ -236,7 +249,7 @@ export class MySqlCrud implements ICrudProvider {
 
         try {
             const [result] = await this.connection.getPool().execute(
-                sql, values as any[]
+                { sql, timeout: this.connection.requestTimeout }, values as any[]
             );
 
             return {

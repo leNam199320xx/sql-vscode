@@ -183,6 +183,18 @@ export class MsSqlCrud implements ICrudProvider {
             if (value === undefined) {
                 throw new DatabaseError(`WHERE value for "${key}" must not be undefined.`, 'INVALID_ARGUMENT', { provider: 'mssql' });
             }
+            if (
+                value !== null &&
+                typeof value === 'object' &&
+                !(value instanceof Date) &&
+                !Buffer.isBuffer(value)
+            ) {
+                throw new DatabaseError(
+                    `WHERE value for "${key}" must be a scalar, date, or buffer.`,
+                    'INVALID_ARGUMENT',
+                    { provider: 'mssql' }
+                );
+            }
         }
 
         if (primaryKeyColumns.length === 0) {
@@ -201,6 +213,19 @@ export class MsSqlCrud implements ICrudProvider {
                 'NOT_SUPPORTED',
                 { provider: 'mssql' }
             );
+        }
+
+        for (const primaryKey of primaryKeyColumns) {
+            const entry = Object.entries(where).find(
+                ([column]) => column.toLowerCase() === primaryKey.toLowerCase()
+            );
+            if (!entry || entry[1] === null || entry[1] === undefined) {
+                throw new DatabaseError(
+                    `Primary key "${primaryKey}" must have a non-null value in WHERE.`,
+                    'INVALID_ARGUMENT',
+                    { provider: 'mssql' }
+                );
+            }
         }
 
         // Giữ cả các cột gốc đã được xác thực để phát hiện lost update.

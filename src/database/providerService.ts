@@ -1,7 +1,7 @@
 import type { IDatabaseProvider } from './providers/contracts/IDatabaseProvider';
+import { DatabaseError } from './providers/contracts/providerTypes';
 import type {
     DatabaseBatchResult,
-    DatabaseError,
     DatabaseColumnInfo,
     DatabaseForeignKey,
     DatabaseIndexInfo,

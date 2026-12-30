@@ -24,7 +24,7 @@ suite('quoteTableName', () => {
 
 	test('không để tên thoát khỏi định danh bằng chuỗi injection', () => {
 		const result = quoteTableName('dbo.x]; DROP TABLE y; --');
-		assert.strictEqual(result, '[dbo].[x; DROP TABLE y; --]');
+		assert.strictEqual(result, '[dbo].[x]]; DROP TABLE y; --]');
 	});
 
 	test('giữ khoảng trắng và ký tự đặc biệt trong tên', () => {

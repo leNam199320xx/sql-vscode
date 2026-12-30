@@ -16,7 +16,7 @@ import type {
 } from '../contracts/providerTypes';
 import type { CrudOptions, CrudResult } from '../contracts/ICrudProvider';
 import type { ITransaction } from '../contracts/ITransaction';
-import { toDatabaseError } from '../common/errors';
+import { isDatabaseTimeout, toDatabaseError } from '../common/errors';
 
 import { MySqlConnection } from './MySqlConnection';
 import { MySqlMetadata } from './MySqlMetadata';
@@ -79,8 +79,8 @@ export class MySqlProvider {
         const values = (parameters ?? []).map(parameter => parameter.value);
         const pool = this.connection.getPool();
         const [result, fields] = values.length > 0
-            ? await pool.execute(query, values as any[])
-            : await pool.query(query);
+            ? await pool.execute({ sql: query, timeout: this.connection.requestTimeout }, values as any[])
+            : await pool.query({ sql: query, timeout: this.connection.requestTimeout });
 
         if (Array.isArray(result)) {
             const rows = result as Row[];
@@ -165,18 +165,22 @@ export class MySqlProvider {
                     );
                 }
 
-                await connection.query(
-                    `SET TRANSACTION ISOLATION LEVEL ${level}`
-                );
+                await connection.query({
+                    sql: `SET TRANSACTION ISOLATION LEVEL ${level}`,
+                    timeout: this.connection.requestTimeout
+                });
             }
 
             beginAttempted = true;
-            await connection.beginTransaction();
+            await connection.query({
+                sql: 'START TRANSACTION',
+                timeout: this.connection.requestTimeout
+            });
 
-            return new MySqlTransaction(connection);
+            return new MySqlTransaction(connection, this.connection.requestTimeout);
         } catch (error) {
             if (connection) {
-                if (beginAttempted) {
+                if (beginAttempted || isDatabaseTimeout(error, 'mysql')) {
                     connection.destroy();
                 } else {
                     connection.release();
