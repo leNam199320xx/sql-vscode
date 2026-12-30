@@ -496,6 +496,43 @@ window.addEventListener('message', event => {
                 setCellDisplayContent(cell, cell.dataset.col, rawValue);
             }
         });
+    } else if (message.command === 'columnOptionsUpdated') {
+        const table = String(message.table || '').toLowerCase();
+        const column = String(message.column || '').toLowerCase();
+        const options = Array.isArray(message.options) ? message.options : [];
+        const allowNull = message.allowNull === true;
+
+        for (const state of resultSetStates) {
+            if (String(state.currentTableName || '').toLowerCase() !== table) {
+                continue;
+            }
+            const columnConfig = state.displayLabels.columns[column] || {};
+            const optionValues = new Set(options.map(option => String(option.value)));
+            if (columnConfig.values) {
+                for (const value of optionValues) {
+                    delete columnConfig.values[value];
+                }
+                if (Object.keys(columnConfig.values).length === 0) {
+                    delete columnConfig.values;
+                }
+            }
+            if (options.length > 0) columnConfig.options = options;
+            else delete columnConfig.options;
+            columnConfig.allowNull = allowNull;
+            state.displayLabels.columns[column] = columnConfig;
+        }
+
+        displayLabels = getActiveGridResultSet().state.displayLabels;
+        const activeRoot =
+            document.querySelector('.result-grid-panel.active') ||
+            document.querySelector('.table-container');
+        activeRoot?.querySelectorAll('td[data-col]').forEach(cell => {
+            if (cell.dataset.col?.toLowerCase() !== column) return;
+            const rawValue = getCellRawValue(cell);
+            if (rawValue !== null && rawValue !== undefined) {
+                setCellDisplayContent(cell, cell.dataset.col, rawValue);
+            }
+        });
     } else if (message.command === 'virtualJoinReloaded') {
         const table = String(message.table || '');
         const column = String(message.column || '').toLowerCase();
