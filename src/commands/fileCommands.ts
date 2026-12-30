@@ -8,11 +8,6 @@ import { selectDatabaseConfig, getOrCreatePool } from '../sqlService';
 import { openCustomQueryEditor } from './queryEditorPanel';
 
 export function registerFileCommands(context: vscode.ExtensionContext) {
-    if (fileCommandsRegistered) {
-        return;
-    }
-    fileCommandsRegistered = true;
-
     const fileTreeProvider = new SqlFileTreeProvider(context);
     const fileTreeRegistration = vscode.window.registerTreeDataProvider('sqlFilesView', fileTreeProvider);
 
