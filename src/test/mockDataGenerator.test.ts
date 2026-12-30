@@ -43,7 +43,7 @@ suite('generateMockInsertSql', () => {
             [{ columnName: 'Name', dataType: 'varchar', isNullable: false, isIdentity: false }],
             { rowCount: 1 }
         );
-        assert.match(result.sql, /INSERT INTO \\[dbo\\]\\.\\[Order\\.Detail\\]/);
+        assert.match(result.sql, /INSERT INTO \[dbo\]\.\[Order\.Detail\]/);
     });
 
     test('quotes identifiers according to provider', () => {
