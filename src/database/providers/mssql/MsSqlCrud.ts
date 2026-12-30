@@ -345,10 +345,14 @@ export class MsSqlCrud implements ICrudProvider {
                     values.push(this.normalizeValue(value));
                     return `${this.quoteIdentifier(key)} = ${parameter}`;
                 });
-                return options.executor.execute(
-                    `UPDATE ${target} SET ${assignments.join(', ')} WHERE ${conditions.join(' AND ')}`,
+                const result = await options.executor.execute(
+                    `UPDATE ${primaryKeyColumns.length ? '' : 'TOP (1) '}${target} SET ${assignments.join(', ')} WHERE ${conditions.join(' AND ')}`,
                     values
                 );
+                if (primaryKeyColumns.length && result.rowsAffected > 1) {
+                    throw new DatabaseError('UPDATE affected more than one row for a primary key.', 'QUERY_FAILED', { provider: 'mssql' });
+                }
+                return result;
             }
 
             const affected = await updateTableRow(
@@ -391,10 +395,14 @@ export class MsSqlCrud implements ICrudProvider {
                     values.push(value);
                     return `${this.quoteIdentifier(key)} = ${parameter}`;
                 });
-                return options.executor.execute(
-                    `DELETE FROM ${target} WHERE ${conditions.join(' AND ')}`,
+                const result = await options.executor.execute(
+                    `DELETE ${primaryKeyColumns.length ? '' : 'TOP (1) '}FROM ${target} WHERE ${conditions.join(' AND ')}`,
                     values
                 );
+                if (primaryKeyColumns.length && result.rowsAffected > 1) {
+                    throw new DatabaseError('DELETE affected more than one row for a primary key.', 'QUERY_FAILED', { provider: 'mssql' });
+                }
+                return result;
             }
 
             const affected = await deleteTableRow(
