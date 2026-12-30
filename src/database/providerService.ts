@@ -1276,6 +1276,12 @@ async function providerSaveTableChangesInternal(
                 crudOptions
             );
 
+            if (result.rowsAffected !== 1) {
+                throw new Error(
+                    `INSERT phải tạo đúng một dòng; thực tế ảnh hưởng ${result.rowsAffected} dòng.`
+                );
+            }
+
             summary.inserted += result.rowsAffected;
         }
 
@@ -1311,6 +1317,12 @@ async function providerSaveTableChangesInternal(
                 crudOptions
             );
 
+            if (result.rowsAffected !== 1) {
+                throw new Error(
+                    `UPDATE phải ảnh hưởng đúng một dòng; thực tế ảnh hưởng ${result.rowsAffected} dòng. Transaction sẽ được rollback.`
+                );
+            }
+
             summary.updated += result.rowsAffected;
         }
 
@@ -1330,6 +1342,12 @@ async function providerSaveTableChangesInternal(
                 where,
                 crudOptions
             );
+
+            if (result.rowsAffected !== 1) {
+                throw new Error(
+                    `DELETE phải ảnh hưởng đúng một dòng; thực tế ảnh hưởng ${result.rowsAffected} dòng. Transaction sẽ được rollback.`
+                );
+            }
 
             summary.deleted += result.rowsAffected;
         }
