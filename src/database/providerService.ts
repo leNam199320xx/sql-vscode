@@ -874,6 +874,13 @@ export async function providerInsertTableRow(
     );
 
     if (result !== undefined) {
+        if (result > 0) {
+            const { invalidateTableCache } =
+                await import('./queryCache.js');
+
+            invalidateTableCache(cfg, tableName);
+        }
+
         return result;
     }
 
