@@ -6,6 +6,7 @@ import {
     type NamedSqlConfig
 } from '../sqlService';
 import { generateMockInsertSql } from '../database/mockDataGenerator';
+import { splitSqlStatements } from '../database/resultSetSource';
 
 function isSupportedConfig(config: NamedSqlConfig): boolean {
     return ['mssql', 'sqlite', 'mysql', 'postgres'].includes(config.provider ?? 'mssql');
@@ -74,7 +75,7 @@ export function registerMockDataCommand(context: vscode.ExtensionContext): void 
                 await vscode.window.showTextDocument(document, vscode.ViewColumn.Beside);
 
                 const action = await vscode.window.showInformationMessage(
-                    `Đã sinh ${generated.rowCount} dòng mock cho ${tableName}. Bạn có thể xem/sửa SQL trước khi insert.`,
+                    `Đã sinh ${generated.rowCount} dòng mock cho ${tableName}. Hãy kiểm tra hoặc chỉnh sửa SQL trước khi insert.`,
                     'Insert vào database',
                     'Lưu SQL',
                     'Đóng'
@@ -97,7 +98,7 @@ export function registerMockDataCommand(context: vscode.ExtensionContext): void 
                 }
 
                 const confirm = await vscode.window.showWarningMessage(
-                    `Bạn sắp INSERT ${generated.rowCount} dòng vào ${tableName} trên kết nối "${config.name}". Thao tác này sẽ ghi dữ liệu thật. Tiếp tục?`,
+                    `SQL trong editor sẽ được thực thi trên kết nối "${config.name}". Chỉ cho phép các câu INSERT. Thao tác này sẽ ghi dữ liệu thật. Tiếp tục?`,
                     { modal: true },
                     'Xác nhận INSERT'
                 );
@@ -112,7 +113,16 @@ export function registerMockDataCommand(context: vscode.ExtensionContext): void 
                         cancellable: false
                     },
                     async () => {
-                        for (const statement of generated.statements) {
+                        const statements = splitSqlStatements(document.getText());
+                        if (statements.length === 0 || statements.some(statement => {
+                            const withoutLeadingComments = statement
+                                .replace(/^(?:\\s|--[^\\r\\n]*(?:\\r?\\n|$)|\\/\\*[\\s\\S]*?\\*\\/)+/, '')
+                                .trim();
+                            return !/^INSERT\\s+INTO\\b/i.test(withoutLeadingComments);
+                        })) {
+                            throw new Error('SQL preview chỉ được chứa các câu INSERT INTO.');
+                        }
+                        for (const statement of statements) {
                             await executeCustomSql(config, statement, 1, 100);
                         }
                     }
