@@ -10,8 +10,16 @@ suite('quoteTableName', () => {
 		assert.strictEqual(quoteTableName('Users'), '[Users]');
 	});
 
-	test('loại bỏ dấu ngoặc vuông nằm trong tên', () => {
-		assert.strictEqual(quoteTableName('dbo.Us]ers[x'), '[dbo].[Usersx]');
+	test('escape dấu ] và giữ dấu [ nằm trong tên', () => {
+		assert.strictEqual(quoteTableName('dbo.Us]ers[x'), '[dbo].[Us]]ers[x]');
+	});
+
+	 test('không tách dấu chấm bên trong identifier đã quote', () => {
+		assert.strictEqual(quoteTableName('[dbo].[Order.Detail]'), '[dbo].[Order.Detail]');
+	});
+
+	test('giữ escape ] trong identifier đã quote', () => {
+		assert.strictEqual(quoteTableName('[dbo].[Order]]Detail]'), '[dbo].[Order]]Detail]');
 	});
 
 	test('không để tên thoát khỏi định danh bằng chuỗi injection', () => {
