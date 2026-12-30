@@ -9,6 +9,7 @@ export interface MockDataResult {
     sql: string;
     rowCount: number;
     columns: string[];
+    statements: string[];
 }
 
 function quoteIdentifier(provider: string, identifier: string): string {
@@ -136,26 +137,35 @@ export function generateMockInsertSql(
 
     const target = parts.map(part => quoteIdentifier(config.provider ?? 'mssql', part)).join('.');
     const columns = insertable.map(column => quoteIdentifier(config.provider ?? 'mssql', column.columnName));
-    const rows: string[] = [];
+    const statements: string[] = [];
+    const batchSize = 500;
 
-    for (let index = 0; index < rowCount; index++) {
+    for (let batchStart = 0; batchStart < rowCount; batchStart += batchSize) {
+        const rows: string[] = [];
+        const batchEnd = Math.min(batchStart + batchSize, rowCount);
+        for (let index = batchStart; index < batchEnd; index++) {
         const values = insertable.map(column =>
             sqlLiteral(makeValue(column, index, options), config.provider ?? 'mssql')
         );
-        rows.push(`    (${values.join(', ')})`);
+            rows.push(`    (${values.join(', ')})`);
+        }
+        statements.push([
+            `INSERT INTO ${target} (${columns.join(', ')})`,
+            'VALUES',
+            rows.join(',\n')
+        ].join('\n'));
     }
 
     const sql = [
-        `-- Mock Data Generator: ${rowCount} rows`,
+        `-- Mock Data Generator: ${rowCount} rows in ${statements.length} batch(es)`,
         `-- Table: ${tableName}`,
-        `INSERT INTO ${target} (${columns.join(', ')})`,
-        'VALUES',
-        rows.join(',\n') + ';'
+        statements.map(statement => statement + ';').join('\n\n')
     ].join('\n');
 
     return {
         sql,
         rowCount,
-        columns: insertable.map(column => column.columnName)
+        columns: insertable.map(column => column.columnName),
+        statements
     };
 }
