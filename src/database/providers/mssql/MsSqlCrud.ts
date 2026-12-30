@@ -203,6 +203,19 @@ export class MsSqlCrud implements ICrudProvider {
             );
         }
 
+        for (const primaryKey of primaryKeyColumns) {
+            const entry = Object.entries(where).find(
+                ([column]) => column.toLowerCase() === primaryKey.toLowerCase()
+            );
+            if (!entry || entry[1] === null || entry[1] === undefined) {
+                throw new DatabaseError(
+                    `Primary key "${primaryKey}" must have a non-null value in WHERE.`,
+                    'INVALID_ARGUMENT',
+                    { provider: 'mssql' }
+                );
+            }
+        }
+
         // Giữ cả các cột gốc đã được xác thực để phát hiện lost update.
         return where as LegacyRow;
     }
