@@ -282,6 +282,13 @@ function getCellDisplayText(columnName, value) {
 
     const column =
         displayLabels?.columns?.[columnName.toLowerCase()];
+    const configuredOption = column?.options?.find(
+        option => String(option.value) === rawText
+    );
+    if (configuredOption) {
+        return configuredOption.label;
+    }
+
     const virtualLabel = column?.resolvedValues?.[rawText];
     const mappedLabel =
         virtualLabel !== undefined
@@ -408,6 +415,9 @@ function setCellDisplayContent(element, columnName, value) {
     menu.className = 'value-label-context-menu';
     menu.setAttribute('aria-hidden', 'true');
     menu.innerHTML = `
+        <button type="button" class="column-options-context-action">
+            ⚙️ Cấu hình danh sách Key - Value...
+        </button>
         <button type="button" class="value-label-context-action">
             🏷️ Gắn nhãn theo cột
         </button>
@@ -453,6 +463,8 @@ function setCellDisplayContent(element, columnName, value) {
         const reloadAction =
             menu.querySelector('.reload-join-context-action');
         valueAction.style.display = header ? 'none' : '';
+        menu.querySelector('.column-options-context-action').style.display =
+            header ? '' : 'none';
         reloadAction.style.display =
             header ||
             !displayLabels?.columns?.[
@@ -472,6 +484,21 @@ function setCellDisplayContent(element, columnName, value) {
         menu.style.top = `${Math.max(0, y)}px`;
         menu.classList.add('visible');
         menu.setAttribute('aria-hidden', 'false');
+    });
+
+    menu.querySelector('.column-options-context-action').addEventListener('mousedown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const selection = selectedValue;
+        selectedValue = null;
+        menu.classList.remove('visible');
+        menu.setAttribute('aria-hidden', 'true');
+        if (!selection?.fromHeader || !selection.column || !selection.table) return;
+        vscode.postMessage({
+            command: 'editColumnOptions',
+            table: selection.table,
+            column: selection.column
+        });
     });
 
     menu.querySelector('.value-label-context-action').addEventListener('mousedown', event => {
