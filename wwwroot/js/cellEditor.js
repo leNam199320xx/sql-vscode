@@ -83,7 +83,10 @@
         const config = displayLabels?.columns?.[columnName.toLowerCase()];
         const trimmed = text.trim();
         if (trimmed.toUpperCase() === 'NULL') {
-            if (config?.allowNull === false) throw new Error('Cột này không cho phép NULL.');
+            const schema = schemaMap?.[columnName.toLowerCase()];
+            if (config?.allowNull === false || schema?.isNullable === false) {
+                throw new Error('Cột này không cho phép NULL.');
+            }
             return null;
         }
         const options = Array.isArray(config?.options) ? config.options : [];
