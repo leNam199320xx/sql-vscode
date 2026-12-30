@@ -153,6 +153,16 @@ export class SqliteCrud implements ICrudProvider {
             );
         }
 
+        for (const key of Object.keys(where)) {
+            if (!allowed.has(key.toLowerCase())) {
+                throw new DatabaseError(
+                    `UPDATE/DELETE: unknown column "${key}".`,
+                    'QUERY_FAILED',
+                    { provider: 'sqlite' }
+                );
+            }
+        }
+
         if (primaryKeyColumns.length > 0) {
             const missing = primaryKeyColumns.filter(
                 primaryKey => !Object.keys(where).some(
