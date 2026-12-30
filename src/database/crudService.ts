@@ -511,7 +511,13 @@ function q8BuildWhere(
     for (const columnName of whereColumns) {
         const value = normalized[columnName];
 
-        if (hasPrimaryKey && (value === null || value === undefined)) {
+        if (value === undefined) {
+            throw new Error(
+                `WHERE value for column ${columnName} không được undefined.`
+            );
+        }
+
+        if (hasPrimaryKey && value === null) {
             throw new Error(
                 `Primary Key ${columnName} không được NULL hoặc thiếu giá trị.`
             );
@@ -519,19 +525,21 @@ function q8BuildWhere(
 
         const safeColumn = q8QuoteColumnName(columnName);
 
-        if (value === null || value === undefined) {
+        if (value === null) {
             clauses.push(`${safeColumn} IS NULL`);
             continue;
         }
 
-        // Không so sánh trực tiếp object phức tạp khi không có PK.
+        // Không bỏ qua cột object vì có thể làm WHERE khớp nhầm bản ghi.
         if (
             !hasPrimaryKey &&
             typeof value === 'object' &&
             !(value instanceof Date) &&
             !Buffer.isBuffer(value)
         ) {
-            continue;
+            throw new Error(
+                `Không thể tạo WHERE an toàn cho cột ${columnName} khi bảng không có Primary Key.`
+            );
         }
 
         const parameterName = `q8_where_${parameterIndex++}`;
