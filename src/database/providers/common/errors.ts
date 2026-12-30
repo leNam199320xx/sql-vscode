@@ -97,7 +97,7 @@ export function toDatabaseError(
         // transaction was rolled back before attempting a retry.
         retryable:
             !timedOut &&
-            !/^\\s*(COMMIT|ROLLBACK)\\b/i.test(operation) &&
+            !/^\s*(COMMIT|ROLLBACK)\b/i.test(operation) &&
             isRetryableDatabaseFailure(error, provider)
     });
 }
