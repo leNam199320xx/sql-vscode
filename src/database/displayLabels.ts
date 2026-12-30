@@ -522,6 +522,132 @@ export async function setColumnVirtualJoin(
     );
 }
 
+
+/**
+ * Cấu hình danh sách Key - Value cho một cột.
+ * Giá trị option thay thế nhãn value cũ tương ứng để tránh hiển thị trùng.
+ */
+export async function promptColumnValueOptions(
+    config: NamedSqlConfig,
+    objectName: string,
+    columnName: string
+): Promise<{ options: ColumnValueOption[]; allowNull: boolean } | undefined> {
+    const loaded = await loadDisplayLabels(config);
+    const current = resolveDisplayLabels(loaded, objectName)
+        .columns[columnName.toLowerCase()] ?? {};
+    const currentOptions = current.options ?? [];
+    const jsonValue = JSON.stringify(currentOptions, null, 2);
+    const raw = await vscode.window.showInputBox({
+        title: `Cấu hình Key - Value: ${objectName}.${columnName}`,
+        prompt: 'Nhập JSON array gồm các cặp { "value": "A", "label": "Active" }. Nhập [] để xóa options.',
+        value: jsonValue,
+        placeHolder: '[{ "value": "A", "label": "Active" }]',
+        ignoreFocusOut: true
+    });
+    if (raw === undefined) return undefined;
+
+    let options: ColumnValueOption[];
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed)) {
+            throw new Error('Options phải là một JSON array.');
+        }
+        options = parsed.map((item, index) => {
+            if (!item || typeof item !== 'object' || Array.isArray(item)) {
+                throw new Error(`Phần tử options[${index}] không hợp lệ.`);
+            }
+            const option = item as Record<string, unknown>;
+            if (!['string', 'number', 'boolean'].includes(typeof option.value) ||
+                typeof option.label !== 'string' || !option.label.trim()) {
+                throw new Error(`options[${index}] cần value (string/number/boolean) và label không rỗng.`);
+            }
+            return { value: option.value as string | number | boolean, label: option.label.trim() };
+        });
+        const keys = new Set(options.map(option => String(option.value)));
+        if (keys.size !== options.length) {
+            throw new Error('Không được khai báo trùng value trong options.');
+        }
+    } catch (error) {
+        void vscode.window.showErrorMessage(
+            error instanceof Error ? error.message : String(error)
+        );
+        return undefined;
+    }
+
+    const nullChoice = await vscode.window.showQuickPick(
+        [
+            { label: 'Cho phép NULL', description: 'Hiển thị lựa chọn NULL khi sửa ô', value: true },
+            { label: 'Không cho phép NULL', description: 'Ẩn lựa chọn NULL trong dropdown', value: false }
+        ],
+        {
+            title: `Giá trị NULL cho ${objectName}.${columnName}`,
+            placeHolder: 'Chọn có cho phép NULL hay không',
+            ignoreFocusOut: true
+        }
+    );
+    if (!nullChoice) return undefined;
+
+    const uri = getDisplayLabelsUri();
+    let document: DisplayLabelDocument = { version: 1, objects: [] };
+    try {
+        const bytes = await vscode.workspace.fs.readFile(uri);
+        document = parseDocument(Buffer.from(bytes).toString('utf8'));
+    } catch (error) {
+        if (!(error instanceof vscode.FileSystemError && error.code === 'FileNotFound')) {
+            throw error;
+        }
+    }
+
+    const databaseName = String(config.database ?? '');
+    const connectionName = config.name || databaseName;
+    const normalizedObject = normalizeIdentifier(objectName);
+    let target = document.objects.find(object =>
+        normalizeIdentifier(object.name) === normalizedObject &&
+        normalizeIdentifier(object.database) === normalizeIdentifier(databaseName) &&
+        (!object.connection ||
+            object.connection === connectionName ||
+            object.connection === getConnectionKey(config))
+    );
+    if (!target) {
+        target = { name: objectName, database: databaseName, connection: connectionName, columns: {} };
+        document.objects.push(target);
+    }
+
+    const columnKey = Object.keys(target.columns).find(
+        key => key.toLowerCase() === columnName.toLowerCase()
+    ) ?? columnName;
+    const column = target.columns[columnKey] ?? {};
+    const optionValues = new Set(options.map(option => String(option.value)));
+
+    // Xóa nhãn value cũ nếu value đó đã được quản lý bởi options.
+    if (column.values) {
+        for (const value of optionValues) delete column.values[value];
+        if (Object.keys(column.values).length === 0) delete column.values;
+    }
+
+    if (options.length > 0) column.options = options;
+    else delete column.options;
+    column.allowNull = nullChoice.value;
+    delete column.resolvedValues;
+    if (column.label === undefined && column.values === undefined &&
+        column.options === undefined && column.allowNull === undefined &&
+        column.virtualJoin === undefined) {
+        delete target.columns[columnKey];
+    } else {
+        target.columns[columnKey] = column;
+    }
+
+    if (!vscode.workspace.workspaceFolders?.length && globalStorageUri) {
+        await vscode.workspace.fs.createDirectory(globalStorageUri);
+    }
+    await vscode.workspace.fs.writeFile(
+        uri,
+        Buffer.from(JSON.stringify(document, null, 2), 'utf8')
+    );
+
+    return { options, allowNull: nullChoice.value };
+}
+
 export async function promptColumnDisplayLabel(
     config: NamedSqlConfig,
     objectName: string,
