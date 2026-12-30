@@ -39,6 +39,7 @@ interface IndexRow {
     columns: string[] | string;
     is_unique: boolean;
     is_primary: boolean;
+    is_partial: boolean;
 }
 
 interface RoutineRow {
