@@ -5,9 +5,16 @@ import { getConnectionKey } from './connectionPool';
 
 export const DISPLAY_LABELS_FILE = 'sql-labels.json';
 
+export interface ColumnValueOption {
+    value: string | number | boolean;
+    label: string;
+}
+
 export interface ColumnDisplayLabel {
     label?: string;
     values?: Record<string, string>;
+    options?: ColumnValueOption[];
+    allowNull?: boolean;
     virtualJoin?: VirtualJoinConfig;
     resolvedValues?: Record<string, string>;
 }
@@ -30,11 +37,13 @@ export interface ObjectDisplayLabel {
 export interface DisplayLabelDocument {
     version: 1;
     objects: ObjectDisplayLabel[];
+    globalValues?: Record<string, string>;
     activeDatabase?: string;
 }
 
 export interface ResolvedDisplayLabels {
     columns: Record<string, ColumnDisplayLabel>;
+    globalValues?: Record<string, string>;
 }
 
 const EMPTY_DOCUMENT: DisplayLabelDocument = {
@@ -108,9 +117,32 @@ function parseColumnLabels(
         const label = column.label;
         const values = column.values;
         const virtualJoin = column.virtualJoin;
+        const options = column.options;
+        const allowNull = column.allowNull;
 
         if (label !== undefined && typeof label !== 'string') {
             throw new Error(`Nhãn của cột "${objectName}.${columnName}" phải là string.`);
+        }
+
+        if (allowNull !== undefined && typeof allowNull !== 'boolean') {
+            throw new Error('allowNull của cột ' + objectName + '.' + columnName + ' phải là boolean.');
+        }
+
+        const parsedOptions: ColumnValueOption[] = [];
+        if (options !== undefined) {
+            if (!Array.isArray(options)) {
+                throw new Error('Options của cột ' + objectName + '.' + columnName + ' phải là một array.');
+            }
+            for (const [optionIndex, rawOption] of options.entries()) {
+                if (!rawOption || typeof rawOption !== 'object' || Array.isArray(rawOption)) {
+                    throw new Error('Options[' + optionIndex + '] của ' + objectName + '.' + columnName + ' không hợp lệ.');
+                }
+                const option = rawOption as Record<string, unknown>;
+                if (!['string', 'number', 'boolean'].includes(typeof option.value) || typeof option.label !== 'string') {
+                    throw new Error('Mỗi option cần value (string/number/boolean) và label (string).');
+                }
+                parsedOptions.push({ value: option.value as string | number | boolean, label: option.label });
+            }
         }
 
         const parsedValues: Record<string, string> = {};
@@ -178,6 +210,8 @@ function parseColumnLabels(
         result[columnName.toLowerCase()] = {
             label: label as string | undefined,
             values: parsedValues,
+            options: parsedOptions,
+            allowNull: allowNull as boolean | undefined,
             virtualJoin: parsedVirtualJoin
         };
     }
@@ -203,6 +237,19 @@ function parseDocument(text: string): DisplayLabelDocument {
     const raw = data as Record<string, unknown>;
     if (raw.version !== 1 || !Array.isArray(raw.objects)) {
         throw new Error('File nhãn yêu cầu "version": 1 và "objects": [].');
+    }
+
+    const globalValues: Record<string, string> = {};
+    if (raw.globalValues !== undefined) {
+        if (!raw.globalValues || typeof raw.globalValues !== 'object' || Array.isArray(raw.globalValues)) {
+            throw new Error('globalValues phải là một JSON object ánh xạ value sang label.');
+        }
+        for (const [value, label] of Object.entries(raw.globalValues)) {
+            if (typeof label !== 'string') {
+                throw new Error('Nhãn globalValues cho ' + value + ' phải là string.');
+            }
+            globalValues[value] = label;
+        }
     }
 
     const objects = raw.objects.map((item, index) => {
@@ -245,7 +292,7 @@ function parseDocument(text: string): DisplayLabelDocument {
         };
     });
 
-    return { version: 1, objects };
+    return { version: 1, objects, globalValues };
 }
 
 export async function loadDisplayLabels(
@@ -281,6 +328,7 @@ export async function loadDisplayLabels(
             objects: applicableObjects.sort((a, b) =>
                 Number(Boolean(a.connection)) - Number(Boolean(b.connection))
             ),
+            globalValues: document.globalValues ?? {},
             activeDatabase: config.database
         };
     } catch (error) {
@@ -325,7 +373,7 @@ export function resolveDisplayLabels(
         }
     }
 
-    return { columns };
+    return { columns, globalValues: document?.globalValues ?? {} };
 }
 
 export async function setColumnDisplayLabel(
@@ -392,6 +440,8 @@ export async function setColumnDisplayLabel(
     if (
         column.label === undefined &&
         column.values === undefined &&
+        column.options === undefined &&
+        column.allowNull === undefined &&
         column.virtualJoin === undefined
     ) {
         delete target.columns[existingKey ?? columnName];
@@ -596,6 +646,8 @@ async function setValueDisplayLabel(
     if (
         column.label === undefined &&
         Object.keys(values).length === 0 &&
+        column.options === undefined &&
+        column.allowNull === undefined &&
         column.virtualJoin === undefined
     ) {
         delete target.columns[columnKey];
