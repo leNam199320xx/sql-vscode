@@ -23,7 +23,7 @@ export class SqliteTransaction implements ITransaction, CrudStatementExecutor {
 
         try {
             const statement = this.db.prepare(sql);
-            if (statement.reader || /\\bRETURNING\\b/i.test(sql)) {
+            if (statement.reader || /\bRETURNING\b/i.test(sql)) {
                 const rows = statement.all(...values) as Record<string, unknown>[];
                 return { rowsAffected: rows.length, rows };
             }
