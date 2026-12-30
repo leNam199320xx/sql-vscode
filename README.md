@@ -56,6 +56,17 @@ Extension hỗ trợ kết nối, truy vấn và quản lý dữ liệu trên nh
 - Bật/tắt theo dõi từ menu ngữ cảnh hoặc Command Palette.
 - Kiểm tra theo chu kỳ, mặc định mỗi 60 giây và tối thiểu 10 giây.
 
+### Mock Data Generator
+
+- Sinh dữ liệu giả lập theo metadata thực tế của bảng trên SQL Server, SQLite, MySQL và PostgreSQL.
+- Tự bỏ qua cột identity, computed, rowversion và cột có default; nhận diện kiểu số, chuỗi, ngày giờ, boolean, UUID và JSON.
+- Chọn số dòng từ 1 đến 10.000; mặc định 100 dòng.
+- Mở SQL INSERT trong editor để xem và chỉnh sửa trước khi thực thi; có thể lưu thành file `.sql`.
+- Chỉ ghi dữ liệu khi người dùng chọn **Insert vào database** và xác nhận modal.
+- Có thể mở từ menu chuột phải của bảng trong Sidebar hoặc Command Palette (**SQL: Generate Mock Data**).
+
+**Lưu ý:** dữ liệu được insert trực tiếp vào database thật sau khi xác nhận. Generator không tự xóa dữ liệu và không tự xử lý các ràng buộc nghiệp vụ/foreign key đặc thù; hãy xem lại SQL preview trước khi chạy.
+
 ### Export dữ liệu
 
 - Export **Grid snapshot** đang hiển thị ra `CSV` hoặc `JSON`, bao gồm các thay đổi đang chờ lưu nhưng chưa bao gồm dòng đã xóa.
@@ -267,6 +278,7 @@ sql-vscode/
 ├── .vscode/                       # Cấu hình debug, task và workspace
 ├── src/
 │   ├── commands/                  # Command handlers và các panel
+│   │   ├── mockDataCommands.ts    # UI/command cho Mock Data Generator
 │   │   └── queryEditor/           # SQL Editor: session, execution, export và Result Set
 │   │       ├── queryMessageHandler.ts
 │   │       ├── queryMessageHandlerTypes.ts
@@ -274,6 +286,7 @@ sql-vscode/
 │   │       ├── queryMessageLabelActions.ts
 │   │       └── queryMessageMetadataActions.ts
 │   ├── database/                  # Database services và provider abstraction
+│   │   ├── mockDataGenerator.ts    # Sinh SQL INSERT dữ liệu giả lập đa provider
 │   │   ├── providers/
 │   │   │   ├── contracts/         # Interface/type contracts
 │   │   │   ├── common/            # Tiện ích dùng chung
