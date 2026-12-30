@@ -191,17 +191,20 @@ export async function updateTableRow(
 
         const origVal = originalRow[col];
 
-        // Bỏ qua object phức tạp.
-        if (
-            origVal !== null &&
-            origVal !== undefined &&
-            typeof origVal === 'object' &&
-            !(origVal instanceof Date)
-        ) {
-            continue;
+        if (origVal === undefined) {
+            throw new Error(`WHERE value for column ${col} must not be undefined.`);
         }
 
-        if (origVal === null || origVal === undefined) {
+        if (
+            origVal !== null &&
+            typeof origVal === 'object' &&
+            !(origVal instanceof Date) &&
+            !Buffer.isBuffer(origVal)
+        ) {
+            throw new Error(`Không thể tạo WHERE an toàn cho cột ${col}.`);
+        }
+
+        if (origVal === null) {
             whereClauses.push(`${safeCol} IS NULL`);
         } else {
             const paramName = `where_${whereIdx++}`;
