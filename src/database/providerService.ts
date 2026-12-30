@@ -966,6 +966,26 @@ function buildPrimaryKeyWhere(
         where[key] = value;
     }
 
+    // Optimistic concurrency: giữ thêm các giá trị scalar của dòng gốc.
+    // Nếu dòng đã bị người khác sửa, WHERE không còn khớp và thao tác bị từ chối.
+    for (const [column, value] of Object.entries(originalRow)) {
+        if (keys.some(key => key.toLowerCase() === column.toLowerCase())) {
+            continue;
+        }
+
+        if (
+            value === null ||
+            typeof value === 'string' ||
+            typeof value === 'number' ||
+            typeof value === 'boolean' ||
+            typeof value === 'bigint' ||
+            value instanceof Date ||
+            Buffer.isBuffer(value)
+        ) {
+            where[column] = value;
+        }
+    }
+
     return where;
 }
 
