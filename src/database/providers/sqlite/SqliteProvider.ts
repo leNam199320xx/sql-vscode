@@ -136,6 +136,12 @@ export class SqliteProvider implements IDatabaseProvider {
         options?: TransactionOptions
     ): Promise<ITransaction> {
         try {
+            if (options?.isolationLevel) {
+                throw new Error(
+                    `SQLite does not support configuring transaction isolation level: ${options.isolationLevel}`
+                );
+            }
+
             const db = this.connection.getDatabase();
             db.exec('BEGIN');
             return new SqliteTransaction(db);
