@@ -14,6 +14,7 @@ import { registerTableGroupCommands } from './commands/tableGroupCommands';
 import { registerDisplayLabelCommands } from './database/displayLabels';
 import { registerDataCheckCommands } from './database/dataChecks';
 import { initVirtualJoinCache } from './database/virtualJoins';
+import { registerMockDataCommand } from './commands/mockDataCommands';
 
 export function activate(context: vscode.ExtensionContext) {
     if (activationStarted) {
@@ -99,6 +100,7 @@ export function activate(context: vscode.ExtensionContext) {
     registerDbCommands(context);
     registerFileCommands(context);
     registerFollowCommands(context);
+    registerMockDataCommand(context);
 }
 
 export async function deactivate() {
