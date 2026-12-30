@@ -4,7 +4,7 @@
 
     editorRoot.addEventListener('dblclick', function (e) {
         const td = e.target.closest('td');
-        if (!td || td.dataset.locked === 'true' || td.classList.contains('action-col') || td.querySelector('input')) {
+        if (!td || td.dataset.locked === 'true' || td.classList.contains('action-col') || td.querySelector('input, select')) {
             return;
         }
 
@@ -30,11 +30,36 @@
         const wrapper = document.createElement('div');
         wrapper.className = 'editor-wrapper';
 
-        const input = document.createElement('input');
-        input.type = 'text';
+        const columnConfig = displayLabels?.columns?.[colName.toLowerCase()];
+        const configuredOptions = Array.isArray(columnConfig?.options)
+            ? columnConfig.options
+            : [];
+        const useSelect = configuredOptions.length > 0;
+        const input = document.createElement(useSelect ? 'select' : 'input');
         input.className = 'cell-editor';
-        input.value = currentText;
-        input.placeholder = 'Nhập giá trị...';
+        if (useSelect) {
+            input.add(new Option('-- Chọn giá trị --', '__UNSELECTED__'));
+            configuredOptions.forEach((option, index) => {
+                const optionElement = new Option(
+                    option.label + ' (' + String(option.value) + ')',
+                    String(index)
+                );
+                input.add(optionElement);
+                if (String(option.value) === currentText) {
+                    optionElement.selected = true;
+                }
+            });
+            if (columnConfig.allowNull === true) {
+                input.add(new Option('NULL', '__SQL_NULL__'));
+            }
+            if (rawValue === null || rawValue === undefined) {
+                input.value = columnConfig.allowNull === true ? '__SQL_NULL__' : '__UNSELECTED__';
+            }
+        } else {
+            input.type = 'text';
+            input.value = currentText;
+            input.placeholder = 'Nhập giá trị...';
+        }
 
         const btnBar = document.createElement('div');
         btnBar.className = 'quick-actions';
@@ -47,7 +72,9 @@
             ev.preventDefault();
             commitValue(null);
         };
-        btnBar.appendChild(nullBtn);
+        if (!useSelect || columnConfig.allowNull === true) {
+            btnBar.appendChild(nullBtn);
+        }
 
         if (isDateCol) {
             const getdateBtn = document.createElement('button');
@@ -68,7 +95,7 @@
         td.innerHTML = '';
         td.appendChild(wrapper);
         input.focus();
-        input.select();
+        if (!useSelect) input.select();
 
         let finished = false;
 
@@ -121,16 +148,28 @@
             td.innerHTML = prevHtml;
         }
 
+        function selectedValue() {
+            if (!useSelect) return input.value === 'NULL' ? null : input.value;
+            if (input.value === '__SQL_NULL__') return null;
+            if (input.value === '__UNSELECTED__') return rawValue;
+            const selectedOption = configuredOptions[Number(input.value)];
+            return selectedOption ? selectedOption.value : rawValue;
+        }
+
         input.addEventListener('keydown', function (ev) {
             if (ev.key === 'Enter') {
-                commitValue(input.value === 'NULL' ? null : input.value);
+                commitValue(selectedValue());
             } else if (ev.key === 'Escape') {
                 cancelEdit();
             }
         });
 
+        input.addEventListener('change', function () {
+            if (useSelect) commitValue(selectedValue());
+        });
+
         input.addEventListener('blur', function () {
-            commitValue(input.value === 'NULL' ? null : input.value);
+            commitValue(selectedValue());
         });
     });
 })();
