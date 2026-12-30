@@ -210,7 +210,7 @@ function parseColumnLabels(
         result[columnName.toLowerCase()] = {
             label: label as string | undefined,
             values: parsedValues,
-            options: parsedOptions,
+            options: options === undefined ? undefined : parsedOptions,
             allowNull: allowNull as boolean | undefined,
             virtualJoin: parsedVirtualJoin
         };
@@ -720,6 +720,11 @@ export async function openDisplayLabelsFile(): Promise<void> {
 
         const sample: DisplayLabelDocument = {
             version: 1,
+            globalValues: {
+                A: 'Active',
+                I: 'Inactive',
+                D: 'Deleted'
+            },
             objects: [
                 {
                     name: 'dbo.YourTable',
@@ -730,7 +735,13 @@ export async function openDisplayLabelsFile(): Promise<void> {
                             values: {
                                 A: 'Hoạt động',
                                 I: 'Ngừng hoạt động'
-                            }
+                            },
+                            options: [
+                                { value: 'A', label: 'Hoạt động' },
+                                { value: 'I', label: 'Ngừng hoạt động' },
+                                { value: 'D', label: 'Đã xóa' }
+                            ],
+                            allowNull: true
                         },
                         CustomerId: {
                             label: 'Khách hàng',
