@@ -309,7 +309,7 @@ function formatResultCell(
     const mappedValue =
         virtualValue !== undefined
             ? virtualValue
-            : column?.values?.[rawValue];
+            : (column?.values?.[rawValue] ?? displayLabels?.globalValues?.[rawValue]);
 
     return mappedValue !== undefined
         ? (mappedValue === rawValue
