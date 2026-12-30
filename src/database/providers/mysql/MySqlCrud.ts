@@ -236,7 +236,7 @@ export class MySqlCrud implements ICrudProvider {
 
         try {
             const [result] = await this.connection.getPool().execute(
-                sql, values as any[]
+                { sql, timeout: this.connection.requestTimeout }, values as any[]
             );
 
             return {
