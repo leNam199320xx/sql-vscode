@@ -331,7 +331,8 @@ export class MySqlCrud implements ICrudProvider {
                 (column, index) =>
                     `${this.dialect.quoteIdentifier(column)} = ${this.dialect.parameterPlaceholder(index)}`
             );
-            const sql = `UPDATE ${qualified} SET ${sets.join(', ')} WHERE ${clause}`;
+            const rowLimit = primaryKeyColumns.length === 0 ? ' LIMIT 1' : '';
+            const sql = `UPDATE ${qualified} SET ${sets.join(', ')} WHERE ${clause}${rowLimit}`;
 
             const result = await this.execute(sql, [
                 ...Object.values(setValues),
@@ -367,7 +368,7 @@ export class MySqlCrud implements ICrudProvider {
             );
             const { qualified } = this.resolveTable(table);
             const result = await this.execute(
-                `DELETE FROM ${qualified} WHERE ${clause}`,
+                `DELETE FROM ${qualified} WHERE ${clause}${primaryKeyColumns.length === 0 ? ' LIMIT 1' : ''}`,
                 params,
                 options?.executor
             );
