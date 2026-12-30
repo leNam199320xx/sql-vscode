@@ -36,6 +36,16 @@ suite('generateMockInsertSql', () => {
         assert.strictEqual((result.sql.match(/INSERT INTO/g) ?? []).length, 3);
     });
 
+    test('supports already quoted identifiers containing dots', () => {
+        const result = generateMockInsertSql(
+            { provider: 'mssql' },
+            '[dbo].[Order.Detail]',
+            [{ columnName: 'Name', dataType: 'varchar', isNullable: false, isIdentity: false }],
+            { rowCount: 1 }
+        );
+        assert.match(result.sql, /INSERT INTO \\[dbo\\]\\.\\[Order\\.Detail\\]/);
+    });
+
     test('quotes identifiers according to provider', () => {
         const columns = [
             { columnName: 'Display"Name', dataType: 'text', isNullable: false, isIdentity: false }
@@ -53,6 +63,10 @@ suite('generateMockInsertSql', () => {
     test('rejects unsafe row counts and empty insertable schema', () => {
         assert.throws(
             () => generateMockInsertSql({ provider: 'sqlite' }, 'users', schema, { rowCount: 0 }),
+            /1–10.000/
+        );
+        assert.throws(
+            () => generateMockInsertSql({ provider: 'sqlite' }, 'users', schema, { rowCount: 1.5 }),
             /1–10.000/
         );
         assert.throws(
