@@ -1,0 +1,66 @@
+name: Build VS Code Extension (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-vsix:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    env:
+      GYP_MSVS_VERSION: '2022'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build better-sqlite3 native addon
+        run: npm run build-release --prefix node_modules/better-sqlite3
+
+      - name: Verify SQLite native addon
+        shell: pwsh
+        run: |
+          $native = Get-ChildItem node_modules/better-sqlite3 -Recurse -Filter better_sqlite3.node |
+            Select-Object -First 1
+          if (-not $native) {
+            throw "better_sqlite3.node was not produced by the native build."
+          }
+          Write-Host "Native addon: $($native.FullName)"
+
+      - name: Package VS Code extension
+        run: npx @vscode/vsce package --out sql-vscode-windows-x64.vsix
+
+      - name: Verify VSIX contains SQLite native addon
+        shell: pwsh
+        run: |
+          $entries = tar -tf sql-vscode-windows-x64.vsix
+          $nativeEntry = $entries | Select-String 'node_modules/better-sqlite3/.*/better_sqlite3\.node'
+          if (-not $nativeEntry) {
+            throw "The VSIX does not contain better_sqlite3.node."
+          }
+          Write-Host "Packaged native addon:"
+          $nativeEntry
+
+      - name: Upload VSIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sql-vscode-windows-x64
+          path: sql-vscode-windows-x64.vsix
+          if-no-files-found: error
+          retention-days: 14
