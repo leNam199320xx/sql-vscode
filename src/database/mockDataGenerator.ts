@@ -176,7 +176,7 @@ export function generateMockInsertSql(
     schema: ColumnSchema[],
     options: MockDataOptions
 ): MockDataResult {
-    const rowCount = Math.floor(options.rowCount);
+    const rowCount = options.rowCount;
     if (!Number.isInteger(rowCount) || rowCount < 1 || rowCount > 10000) {
         throw new Error('Số dòng phải nằm trong khoảng 1–10.000.');
     }
