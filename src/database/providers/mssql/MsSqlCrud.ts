@@ -59,7 +59,7 @@ export class MsSqlCrud implements ICrudProvider {
     private normalizeValue(value: unknown): unknown {
         if (
             typeof value === 'string' &&
-            /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}/.test(value)
+            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(value)
         ) {
             const date = new Date(value);
             if (Number.isNaN(date.getTime())) {
@@ -342,7 +342,7 @@ export class MsSqlCrud implements ICrudProvider {
                         return `${this.quoteIdentifier(key)} IS NULL`;
                     }
                     const parameter = `@p${values.length}`;
-                    values.push(value);
+                    values.push(this.normalizeValue(value));
                     return `${this.quoteIdentifier(key)} = ${parameter}`;
                 });
                 return options.executor.execute(
