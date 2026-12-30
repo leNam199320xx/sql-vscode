@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+
+let fileCommandsRegistered = false;
 import * as fs from 'fs';
 import * as path from 'path';
 import { SqlFileTreeProvider, FileTreeItem } from '../fileTreeProvider';
@@ -6,8 +8,13 @@ import { selectDatabaseConfig, getOrCreatePool } from '../sqlService';
 import { openCustomQueryEditor } from './queryEditorPanel';
 
 export function registerFileCommands(context: vscode.ExtensionContext) {
+    if (fileCommandsRegistered) {
+        return;
+    }
+    fileCommandsRegistered = true;
+
     const fileTreeProvider = new SqlFileTreeProvider(context);
-    vscode.window.registerTreeDataProvider('sqlFilesView', fileTreeProvider);
+    const fileTreeRegistration = vscode.window.registerTreeDataProvider('sqlFilesView', fileTreeProvider);
 
     // 1. Tạo File mới (.sql)
     const createFileCmd = vscode.commands.registerCommand(
@@ -217,6 +224,7 @@ export function registerFileCommands(context: vscode.ExtensionContext) {
     );
 
     context.subscriptions.push(
+        fileTreeRegistration,
         createFileCmd,
         createFolderCmd,
         renameFileItemCmd,
