@@ -83,7 +83,14 @@ function insertNewRowIntoDom(rowObj) {
     tr.className = 'new-row';
     tr.dataset.newIndex = newIdx;
 
+    // Grid thường có cột checkbox ở đầu; Result Grid không có cột này.
+    // Phải giữ đúng cấu trúc cột của từng loại bảng để dữ liệu không bị lệch.
+    const isResultGrid = Boolean(
+        tbody.closest('table.result-data-table')
+    );
+
     let html = `
+        ${isResultGrid ? '' : `<td class="chk-col"></td>`}
         <td class="action-col">
             <button
                 class="icon-btn danger"
