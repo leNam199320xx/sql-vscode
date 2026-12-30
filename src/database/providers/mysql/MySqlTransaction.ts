@@ -11,15 +11,12 @@ export class MySqlTransaction
     private active = true;
 
     constructor(
-        private readonly connection: PoolConnection
+        private readonly connection: PoolConnection,
+        private readonly requestTimeout = 30000
     ) { }
 
     get isActive(): boolean {
         return this.active;
-    }
-
-    private get requestTimeout(): number {
-        return Math.max(1, Number((this.connection.config as { requestTimeout?: number }).requestTimeout ?? 30000));
     }
 
     /**
