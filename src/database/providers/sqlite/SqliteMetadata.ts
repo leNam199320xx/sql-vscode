@@ -65,7 +65,7 @@ function parseSqliteType(type: string): {
 }
 
 function isGeneratedColumn(hidden: number): boolean {
-    return hidden > 0 && hidden !== 1 && hidden !== 2;
+    return hidden === 2 || hidden === 3;
 }
 
 export class SqliteMetadata implements IMetadataProvider {
