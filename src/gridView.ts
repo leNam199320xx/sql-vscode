@@ -221,7 +221,11 @@ export function getWebviewContent(
     const replacements: Record<string, string> = {
         '{{cspSource}}': webview.cspSource,
         '{{cssUri}}': getWebviewUri('grid.css'),
-        '{{stateJsUri}}': getWebviewUri('js', 'stateAndHelpers.js'),
+                '{{gridStateJsUri}}': getWebviewUri('js', 'core', 'gridState.js'),
+        '{{cellValueHelpersJsUri}}': getWebviewUri('js', 'core', 'cellValueHelpers.js'),
+        '{{columnLabelEditorJsUri}}': getWebviewUri('js', 'core', 'columnLabelEditor.js'),
+        '{{valueLabelContextMenuJsUri}}': getWebviewUri('js', 'core', 'valueLabelContextMenu.js'),
+        '{{rowSnapshotJsUri}}': getWebviewUri('js', 'core', 'rowSnapshot.js'),
         '{{rowActionsJsUri}}': getWebviewUri('js', 'rowActions.js'),
         '{{cellEditorJsUri}}': getWebviewUri('js', 'cellEditor.js'),
         '{{exportManagerJsUri}}': getWebviewUri('js', 'exportManager.js'),
