@@ -24,6 +24,7 @@ export class PostgresConnection implements IConnection {
             user: this.config.user,
             password: this.config.password,
             connectionTimeoutMillis: this.config.connectTimeout ?? 10000,
+            statement_timeout: Math.max(1, this.config.requestTimeout ?? 30000),
             ssl: this.resolveSsl(this.config.ssl)
         });
 
