@@ -286,7 +286,7 @@ function getCellDisplayText(columnName, value) {
     const mappedLabel =
         virtualLabel !== undefined
             ? virtualLabel
-            : column?.values?.[rawText];
+            : (column?.values?.[rawText] ?? displayLabels?.globalValues?.[rawText]);
 
     return mappedLabel !== undefined
         ? (mappedLabel === rawText
