@@ -1,6 +1,4 @@
 import * as assert from 'node:assert/strict';
-import { suite, test } from 'mocha';
-
 import { toDatabaseError } from '../../database/providers/common/errors';
 
 suite('Database error classification', () => {
