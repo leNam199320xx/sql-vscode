@@ -34,6 +34,7 @@ export interface ColumnSchema {
     isComputed?: boolean;
     hasDefault?: boolean;
     isRowVersion?: boolean;
+    maxLength?: number | null;
 }
 
 /**
