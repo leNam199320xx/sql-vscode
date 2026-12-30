@@ -87,7 +87,7 @@ export function registerMockDataCommand(context: vscode.ExtensionContext): void 
                         filters: { 'SQL Files': ['sql'] }
                     });
                     if (uri) {
-                        await vscode.workspace.fs.writeFile(uri, Buffer.from(generated.sql, 'utf8'));
+                        await vscode.workspace.fs.writeFile(uri, Buffer.from(document.getText(), 'utf8'));
                         vscode.window.showInformationMessage('Đã lưu file Mock SQL.');
                     }
                     return;
@@ -128,7 +128,7 @@ export function registerMockDataCommand(context: vscode.ExtensionContext): void 
                     }
                 );
                 vscode.window.showInformationMessage(
-                    `Đã thực thi lệnh tạo ${generated.rowCount} dòng mock cho ${tableName}.`
+                    `Đã thực thi SQL mock preview trên kết nối "${config.name}".`
                 );
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
