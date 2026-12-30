@@ -20,6 +20,7 @@ import {
     loadDisplayLabels,
     promptColumnDisplayLabel,
     promptValueDisplayLabel,
+    promptGlobalValueDisplayLabel,
     resolveDisplayLabels
 } from '../database/displayLabels';
 import {
@@ -428,6 +429,21 @@ export async function openTableGrid(
                                             : String(error)
                                     }`
                                 );
+                            }
+                        } else if (message.command === 'editGlobalValueLabel') {
+                            const value = message.value === null || message.value === undefined
+                                ? undefined
+                                : String(message.value);
+                            if (value === undefined) return;
+                            try {
+                                const label = await promptGlobalValueDisplayLabel(value);
+                                if (label !== undefined) {
+                                    postWebviewToast(panel, 'success', label
+                                        ? 'Đã lưu nhãn chung cho giá trị ' + value + '.'
+                                        : 'Đã xóa nhãn chung cho giá trị ' + value + '.');
+                                }
+                            } catch (error) {
+                                postWebviewToast(panel, 'error', 'Không thể lưu nhãn chung: ' + (error instanceof Error ? error.message : String(error)));
                             }
                         } else if (message.command === 'reloadVirtualJoin') {
                             const column =
