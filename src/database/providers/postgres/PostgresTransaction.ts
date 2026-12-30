@@ -9,7 +9,10 @@ export class PostgresTransaction
 
     private active = true;
 
-    constructor(private readonly client: Client) { }
+    constructor(
+        private readonly client: Client,
+        private readonly onDiscard?: () => Promise<void>
+    ) { }
 
     get isActive(): boolean {
         return this.active;
@@ -73,6 +76,7 @@ export class PostgresTransaction
         try {
             await this.client.query('ROLLBACK');
         } catch (error) {
+            await this.onDiscard?.();
             throw toDatabaseError(
                 error,
                 'ROLLBACK TRANSACTION',
