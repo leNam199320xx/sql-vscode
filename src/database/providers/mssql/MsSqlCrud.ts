@@ -129,6 +129,24 @@ export class MsSqlCrud implements ICrudProvider {
         where: Record<string, unknown>,
         primaryKeyColumns: string[]
     ): Promise<LegacyRow> {
+        if (Object.keys(where).length === 0) {
+            throw new DatabaseError(
+                'UPDATE/DELETE requires a non-empty WHERE clause.',
+                'INVALID_ARGUMENT',
+                { provider: 'mssql' }
+            );
+        }
+
+        for (const [key, value] of Object.entries(where)) {
+            if (value === undefined) {
+                throw new DatabaseError(
+                    `WHERE value for "${key}" must not be undefined.`,
+                    'INVALID_ARGUMENT',
+                    { provider: 'mssql' }
+                );
+            }
+        }
+
         if (primaryKeyColumns.length === 0) {
             return where as LegacyRow;
         }
@@ -211,6 +229,9 @@ export class MsSqlCrud implements ICrudProvider {
             const primaryKeyColumns = await this.getPrimaryKeys(table);
 
             this.validateData(data, columns, 'UPDATE');
+            const updateData = Object.fromEntries(
+                Object.entries(data).filter(([, value]) => value !== undefined)
+            );
 
             const generated = new Set(
                 columns
@@ -225,7 +246,7 @@ export class MsSqlCrud implements ICrudProvider {
                     .map(column => column.name.toLowerCase())
             );
 
-            for (const key of Object.keys(data)) {
+            for (const key of Object.keys(updateData)) {
                 if (generated.has(key.toLowerCase())) {
                     throw new DatabaseError(
                         `Cannot update generated column "${key}".`,
@@ -235,7 +256,7 @@ export class MsSqlCrud implements ICrudProvider {
                 }
             }
 
-            if (Object.keys(data).length === 0) {
+            if (Object.keys(updateData).length === 0) {
                 throw new DatabaseError(
                     'UPDATE requires at least one column to change.',
                     'INVALID_ARGUMENT',
@@ -253,7 +274,7 @@ export class MsSqlCrud implements ICrudProvider {
                 this.config,
                 qualified,
                 originalRow,
-                data as LegacyRow,
+                updateData as LegacyRow,
                 primaryKeyColumns
             );
 
