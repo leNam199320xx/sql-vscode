@@ -4,6 +4,30 @@ import {
     type DatabaseProviderType
 } from '../contracts/providerTypes';
 
+function errorCode(error: unknown): string {
+    if (!error || typeof error !== 'object') return '';
+    const value = error as { code?: unknown };
+    return String(value.code ?? '').toUpperCase();
+}
+
+export function isDatabaseTimeout(
+    error: unknown,
+    provider: DatabaseProviderType
+): boolean {
+    const code = errorCode(error);
+
+    switch (provider) {
+        case 'mysql':
+            return code === 'PROTOCOL_SEQUENCE_TIMEOUT';
+        case 'postgres':
+            return code === '57014';
+        case 'mssql':
+            return code === 'ETIMEOUT';
+        case 'sqlite':
+            return false;
+    }
+}
+
 function isRetryableDatabaseFailure(
     error: unknown,
     provider: DatabaseProviderType
@@ -61,12 +85,13 @@ export function toDatabaseError(
     }
 
     const message = error instanceof Error ? error.message : String(error);
+    const timedOut = isDatabaseTimeout(error, provider);
 
-    return new DatabaseError(`${operation}: ${message}`, code, {
+    return new DatabaseError(`${operation}: ${message}`, timedOut ? 'TIMEOUT' : code, {
         provider,
         cause: error,
         // Retryable is metadata only; callers must still ensure the whole
         // transaction was rolled back before attempting a retry.
-        retryable: isRetryableDatabaseFailure(error, provider)
+        retryable: !timedOut && isRetryableDatabaseFailure(error, provider)
     });
 }
