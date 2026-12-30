@@ -263,39 +263,72 @@ Bảng dưới đây phản ánh các cờ capability được khai báo trong i
 ```text
 sql-vscode/
 ├── .github/
-│   └── workflows/              # CI workflow
-├── .vscode/                    # Cấu hình debug, task và workspace cho VS Code
+│   └── workflows/                 # CI: cài dependencies, compile và test
+├── .vscode/                       # Cấu hình debug, task và workspace
 ├── src/
-│   ├── commands/                # Command handlers và panel của extension
-│   │   └── queryEditor/         # Session, execution, message handling và Result Set CRUD
-│   ├── database/                # Facade/service và nghiệp vụ database dùng chung
+│   ├── commands/                  # Command handlers và các panel
+│   │   └── queryEditor/           # SQL Editor: session, execution, export và Result Set
+│   │       ├── queryMessageHandler.ts
+│   │       ├── queryMessageHandlerTypes.ts
+│   │       ├── queryMessageQueryActions.ts
+│   │       ├── queryMessageLabelActions.ts
+│   │       └── queryMessageMetadataActions.ts
+│   ├── database/                  # Database services và provider abstraction
 │   │   ├── providers/
-│   │   │   ├── contracts/       # Interface và type contracts giữa core và provider
-│   │   │   ├── common/          # Tiện ích dùng chung, mutex và xử lý lỗi
-│   │   │   ├── mssql/           # SQL Server provider, dialect, metadata, CRUD, transaction
-│   │   │   ├── sqlite/          # SQLite provider, dialect, metadata, CRUD, transaction
-│   │   │   ├── mysql/           # MySQL provider, dialect, metadata, CRUD, transaction
-│   │   │   └── postgres/        # PostgreSQL provider, dialect, metadata, CRUD, transaction
-│   │   └── query/               # Query execution, parameterized query và export query
-│   ├── export/                  # Full export và ghi dữ liệu dạng streaming
-│   ├── test/                    # Unit/integration test của extension và database layer
-│   ├── extension.ts             # Extension activation và đăng ký command/provider
-│   ├── dbTreeProvider.ts        # Database Explorer tree
-│   ├── fileTreeProvider.ts      # SQL Script tree
-│   ├── gridView.ts              # Webview Data Grid
-│   └── sqlService.ts            # Facade tương thích cho các service SQL
+│   │   │   ├── contracts/         # Interface/type contracts
+│   │   │   ├── common/            # Tiện ích dùng chung
+│   │   │   ├── mssql/             # SQL Server provider
+│   │   │   ├── sqlite/            # SQLite provider
+│   │   │   ├── mysql/             # MySQL provider
+│   │   │   └── postgres/          # PostgreSQL provider
+│   │   └── query/                 # Query execution và query helpers
+│   ├── export/                    # Full export và streaming writer
+│   ├── grid/                      # Escape HTML, format cell và dựng Grid HTML
+│   ├── test/                      # Unit/integration tests
+│   ├── extension.ts               # Extension activation và đăng ký command/provider
+│   ├── dbTreeProvider.ts          # Database Explorer tree
+│   ├── fileTreeProvider.ts        # SQL Script tree
+│   ├── gridView.ts                # Ghép dữ liệu và render Webview Data Grid
+│   └── sqlService.ts              # Facade tương thích cho database services
 ├── wwwroot/
-│   ├── js/                      # JavaScript phía Webview
-│   │   ├── sqlEditor/           # Lexer, highlighter, autocomplete, editor actions/UI
-│   │   └── vendor/              # Thư viện vendor (sql-formatter)
-│   ├── index.html               # Webview markup
-│   └── grid.css                 # Webview styles
-├── package.json                 # Extension manifest, scripts và dependencies
+│   ├── js/
+│   │   ├── core/                  # Grid state, cell helpers, labels và row snapshot
+│   │   ├── toolbar/               # Toolbar actions, save, filter, export, navigation
+│   │   ├── sqlEditor/             # Lexer, highlighter, autocomplete, editor UI/actions
+│   │   ├── vendor/                # Thư viện vendor (sql-formatter)
+│   │   └── *.js                   # Row/cell actions và compatibility entry points
+│   ├── index.html                 # Webview markup và thứ tự nạp script
+│   └── grid.css                   # Webview styles
+├── package.json                   # Extension manifest, scripts và dependencies
 ├── package-lock.json
-├── esbuild.js                   # Build configuration
-├── eslint.config.mjs            # ESLint configuration
+├── esbuild.js                     # Build configuration
+├── eslint.config.mjs              # ESLint configuration
 └── README.md
 ```
+
+Các file `stateAndHelpers.js` và `toolbarActions.js` vẫn được giữ làm compatibility entry points; phần triển khai thực tế đã được chuyển vào `wwwroot/js/core/` và `wwwroot/js/toolbar/`. Tương tự, `gridView.ts` giữ vai trò điều phối và sử dụng các hàm dựng HTML trong `src/grid/`.
+
+### Luồng xử lý SQL Editor
+
+```mermaid
+flowchart TD
+    A["Webview: index.html + JS modules"] -->|"postMessage"| B["QueryMessageHandler"]
+    B --> C["QueryMessageQueryActions"]
+    B --> D["QueryMessageLabelActions"]
+    B --> E["QueryMessageMetadataActions"]
+    C --> F["QueryEditorRunner / SaveHandler / ExportHandler"]
+    D --> G["Label & Virtual Join callbacks"]
+    E --> H["Table schema lookup"]
+    F --> I["Database services"]
+    G --> I
+    H --> I
+    I --> J["ProviderFactory / ProviderRegistry"]
+    J --> K["IDatabaseProvider contracts"]
+    K --> L["mssql / sqlite / mysql / postgres"]
+    F -->|"postMessage"| A
+    D -->|"postMessage"| A
+    E -->|"postMessage"| A
+end
 
 **Luồng kiến trúc database:** `commands / webview` → `database services` → `ProviderFactory / ProviderRegistry` → `IDatabaseProvider` contracts → provider cụ thể (`mssql`, `sqlite`, `mysql`, `postgres`). SQL dialect, metadata, CRUD và transaction được triển khai riêng theo provider; các service phía trên dùng contract chung khi có thể.
 
