@@ -79,6 +79,11 @@ async function withLockedProvider<T>(
             return { handled: false };
         }
 
+        // Provider instances are cached before they are necessarily connected.
+        // Ensure the underlying connection is active before metadata/query operations.
+        // Each provider's connect() implementation is idempotent.
+        await provider.connect();
+
         const value = await operation(provider);
 
         return {
