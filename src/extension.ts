@@ -1,4 +1,7 @@
 import * as vscode from 'vscode';
+
+// Prevent duplicate registrations if VS Code or an integration invokes activate more than once.
+let activationStarted = false;
 import { clearAllPoolsAndCache, selectDatabaseConfig } from './sqlService';
 import { initSecretStorage, storePassword } from './database/connectionPool';
 import { initQueryHistory, getQueryHistory, clearQueryHistory } from './database/queryHistory';
@@ -13,6 +16,11 @@ import { registerDataCheckCommands } from './database/dataChecks';
 import { initVirtualJoinCache } from './database/virtualJoins';
 
 export function activate(context: vscode.ExtensionContext) {
+    if (activationStarted) {
+        return;
+    }
+    activationStarted = true;
+
     initSecretStorage(context.secrets);
     initQueryHistory(context.globalState);
     initTableGroups(context.globalState);
@@ -96,4 +104,5 @@ export function activate(context: vscode.ExtensionContext) {
 export async function deactivate() {
     stopAllFollows();
     await clearAllPoolsAndCache();
+    activationStarted = false;
 }
