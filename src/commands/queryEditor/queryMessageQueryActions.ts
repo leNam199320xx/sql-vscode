@@ -29,7 +29,7 @@ export class QueryMessageQueryActions {
                                 'Câu SQL không hợp lệ.'
                             );
 
-                            return;
+                            return true;
                         }
 
                         const requestedPage = Number(message.page);
