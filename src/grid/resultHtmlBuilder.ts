@@ -10,7 +10,7 @@ import { formatResultCellHtml, formatColumnName } from './cellFormatting';
  * Chuyển tab chỉ ẩn/hiện panel, không tạo lại Grid.
  */
 
-function buildMultiResultTabsHtml(
+export function buildMultiResultTabsHtml(
     resultSets: QueryResultSet[],
     displayLabels?: DisplayLabelDocument
 ): string {
@@ -243,7 +243,7 @@ function buildMultiResultTabsHtml(
     `;
 }
 
-function buildTableHtml(
+export function buildTableHtml(
     rows: any[],
     columns: string[],
     pkSet: Set<string>,
