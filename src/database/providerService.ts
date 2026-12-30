@@ -1155,6 +1155,10 @@ async function providerSaveTableChangesInternal(
         );
     }
 
+    // CRUD batch save bypasses withLockedProvider(), so it must establish
+    // the provider connection before beginTransaction()/CRUD operations.
+    await provider.connect();
+
     // ==========================================
     // 2. NORMALIZE CHANGES
     // ==========================================
