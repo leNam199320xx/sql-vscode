@@ -137,24 +137,30 @@ export class PostgresProvider implements IDatabaseProvider {
     async beginTransaction(
         options?: TransactionOptions
     ): Promise<ITransaction> {
+        const isolation = options?.isolationLevel?.trim().toLowerCase();
+
+        if (isolation && !isolationLevels[isolation]) {
+            throw toDatabaseError(
+                new Error(`Unsupported isolation level: ${options?.isolationLevel}`),
+                'BEGIN TRANSACTION',
+                'TRANSACTION_FAILED',
+                'postgres'
+            );
+        }
+
+        const client = this.connection.getClient();
+        const isolationClause = isolation
+            ? ` ISOLATION LEVEL ${isolationLevels[isolation]}`
+            : '';
+
         try {
-            const client = this.connection.getClient();
-            const isolation = options?.isolationLevel?.trim().toLowerCase();
-
-            if (isolation && !isolationLevels[isolation]) {
-                throw new Error(`Unsupported isolation level: ${options?.isolationLevel}`);
-            }
-
-            const isolationClause = isolation
-                ? ` ISOLATION LEVEL ${isolationLevels[isolation]}`
-                : '';
-
             await client.query(`BEGIN${isolationClause}`);
             return new PostgresTransaction(
                 client,
                 () => this.connection.discardClient(client)
             );
         } catch (error) {
+            await this.connection.discardClient(client);
             throw toDatabaseError(
                 error,
                 'BEGIN TRANSACTION',
