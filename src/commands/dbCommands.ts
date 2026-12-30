@@ -17,11 +17,6 @@ import {
 } from '../database/dataChecks';
 
 export function registerDbCommands(context: vscode.ExtensionContext) {
-    if (dbCommandsRegistered) {
-        return;
-    }
-    dbCommandsRegistered = true;
-
     const treeProvider = new SqlTreeDataProvider(context);
     const treeViewRegistration = vscode.window.registerTreeDataProvider('sqlConnectionsView', treeProvider);
 
