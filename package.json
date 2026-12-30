@@ -490,5 +490,6 @@
     "pg": "^8.23.1",
     "sql-formatter": "^15.10.1",
     "xlsx": "^0.18.5"
-  }
+  },
+  "publisher": "lenam199320xx"
 }
