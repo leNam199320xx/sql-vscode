@@ -286,7 +286,7 @@ function getCellDisplayText(columnName, value) {
         option => String(option.value) === rawText
     );
     if (configuredOption) {
-        return configuredOption.label;
+        return `${configuredOption.label} (${rawText})`;
     }
 
     const virtualLabel = column?.resolvedValues?.[rawText];
