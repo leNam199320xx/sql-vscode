@@ -124,6 +124,18 @@
                     "description": "MySQL/PostgreSQL: cấu hình SSL (true/false/options)"
                   }
                 }
+              },
+              "connectionTimeout": {
+                "type": "number",
+                "minimum": 1,
+                "default": 10000,
+                "description": "Thời gian chờ kết nối (ms), áp dụng cho MSSQL, MySQL và PostgreSQL."
+              },
+              "requestTimeout": {
+                "type": "number",
+                "minimum": 1,
+                "default": 30000,
+                "description": "Giới hạn thời gian một câu lệnh (ms). MSSQL/MySQL/PostgreSQL hỗ trợ; SQLite dùng busyTimeoutMs cho thời gian chờ khóa."
               }
             }
           }
