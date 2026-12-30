@@ -212,6 +212,37 @@ export class MsSqlCrud implements ICrudProvider {
 
             this.validateData(data, columns, 'UPDATE');
 
+            const generated = new Set(
+                columns
+                    .filter(column =>
+                        Boolean(
+                            column.isGenerated ||
+                            column.isIdentity ||
+                            column.isComputed ||
+                            column.isRowVersion
+                        )
+                    )
+                    .map(column => column.name.toLowerCase())
+            );
+
+            for (const key of Object.keys(data)) {
+                if (generated.has(key.toLowerCase())) {
+                    throw new DatabaseError(
+                        `Cannot update generated column "${key}".`,
+                        'NOT_SUPPORTED',
+                        { provider: 'mssql' }
+                    );
+                }
+            }
+
+            if (Object.keys(data).length === 0) {
+                throw new DatabaseError(
+                    'UPDATE requires at least one column to change.',
+                    'INVALID_ARGUMENT',
+                    { provider: 'mssql' }
+                );
+            }
+
             const originalRow = await this.resolveWhere(
                 where,
                 primaryKeyColumns
