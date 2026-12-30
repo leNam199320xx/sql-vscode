@@ -34,6 +34,7 @@ interface PragmaIndex {
     name: string | null;
     unique: number;
     origin: string;
+    partial: number;
 }
 
 interface PragmaIndexColumn {
@@ -318,10 +319,10 @@ export class SqliteMetadata implements IMetadataProvider {
                         name: index.name,
                         columns: columns
                             .sort((a, b) => a.seqno - b.seqno)
-                            .map(column => column.name)
-                            .filter((name): name is string => name !== null),
+                            .map(column => column.name ?? '(expression)'),
                         isUnique: Boolean(index.unique),
-                        isPrimary: index.origin === 'pk'
+                        isPrimary: index.origin === 'pk',
+                        isPartial: Boolean(index.partial)
                     });
                 }
 
