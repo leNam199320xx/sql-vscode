@@ -7,7 +7,10 @@ import type Database from 'better-sqlite3';
 export class SqliteTransaction implements ITransaction, CrudStatementExecutor {
     private finalized = false;
 
-    constructor(private readonly db: Database.Database) {}
+    constructor(
+        private readonly db: Database.Database,
+        private readonly onDiscard?: () => Promise<void>
+    ) {}
 
     async execute(
         sql: string,
@@ -68,6 +71,8 @@ export class SqliteTransaction implements ITransaction, CrudStatementExecutor {
             this.db.exec('ROLLBACK');
             this.finalized = true;
         } catch (error) {
+            this.finalized = true;
+            await this.onDiscard?.();
             throw new DatabaseError(
                 `ROLLBACK failed: ${error instanceof Error ? error.message : String(error)}`,
                 'TRANSACTION_FAILED',
