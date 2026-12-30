@@ -189,6 +189,19 @@ export class SqliteCrud implements ICrudProvider {
                 );
             }
 
+            for (const primaryKey of primaryKeyColumns) {
+                const entry = Object.entries(where).find(
+                    ([column]) => column.toLowerCase() === primaryKey.toLowerCase()
+                );
+                if (!entry || entry[1] === null || entry[1] === undefined) {
+                    throw new DatabaseError(
+                        `Primary key "${primaryKey}" must have a non-null value in WHERE.`,
+                        'INVALID_ARGUMENT',
+                        { provider: 'sqlite' }
+                    );
+                }
+            }
+
             const selected = Object.keys(where).map(key => {
                 const column = columns.find(
                     item => item.name.toLowerCase() === key.toLowerCase()
