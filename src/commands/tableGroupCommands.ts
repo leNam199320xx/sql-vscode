@@ -14,8 +14,6 @@ import {
     removeMember
 } from '../database/tableGroups';
 
-let tableGroupCommandsRegistered = false;
-
 const NEW_GROUP_VALUE = '__new__';
 const EXPORT_FORMAT = 'sql-table-reader.table-groups';
 
@@ -302,11 +300,6 @@ async function importTableGroupsCommand(): Promise<void> {
  * Đăng ký các lệnh quản lý nhóm nghiệp vụ.
  */
 export function registerTableGroupCommands(context: vscode.ExtensionContext): void {
-    if (tableGroupCommandsRegistered) {
-        return;
-    }
-    tableGroupCommandsRegistered = true;
-
     context.subscriptions.push(
         vscode.commands.registerCommand('sql-table-reader.createTableGroup', createTableGroupCommand),
         vscode.commands.registerCommand('sql-table-reader.addTableToGroup', addTableToGroupCommand),
