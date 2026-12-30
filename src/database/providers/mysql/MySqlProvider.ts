@@ -165,15 +165,16 @@ export class MySqlProvider {
                     );
                 }
 
-                await connection.query(
-                    `SET TRANSACTION ISOLATION LEVEL ${level}`
-                );
+                await connection.query({
+                    sql: `SET TRANSACTION ISOLATION LEVEL ${level}`,
+                    timeout: this.connection.requestTimeout
+                });
             }
 
             beginAttempted = true;
             await connection.beginTransaction();
 
-            return new MySqlTransaction(connection);
+            return new MySqlTransaction(connection, this.connection.requestTimeout);
         } catch (error) {
             if (connection) {
                 if (beginAttempted) {
