@@ -1544,14 +1544,21 @@ export async function providerDisconnect(
 }
 
 export async function providerCloseAllPools(): Promise<void> {
-    for (const [key, provider] of providerCache.entries()) {
-        try {
-            await provider.disconnect();
-        } catch {
-            // Bỏ qua lỗi
-        }
+    const providers = [...providerCache.entries()];
+
+    for (const [key, provider] of providers) {
+        await providerTransactionMutex.runExclusive(key, async () => {
+            try {
+                await provider.disconnect();
+            } catch {
+                // Bỏ qua lỗi khi đóng toàn bộ connection.
+            } finally {
+                if (providerCache.get(key) === provider) {
+                    providerCache.delete(key);
+                }
+            }
+        });
     }
-    providerCache.clear();
 
     const { closeAllPools } = await import('./connectionPool.js');
     await closeAllPools();
