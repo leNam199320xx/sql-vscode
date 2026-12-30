@@ -180,19 +180,31 @@ export async function updateTableRow(
     }
 
     // 2. Xác định các cột WHERE.
-    const whereColumns = primaryKeys.length > 0
-        ? primaryKeys
-        : Object.keys(originalRow);
+    const whereColumns = Object.keys(originalRow);
+    const primaryKeySet = new Set(primaryKeys.map(key => key.toLowerCase()));
+
+    if (primaryKeys.length > 0) {
+        for (const key of primaryKeys) {
+            const entry = Object.entries(originalRow).find(
+                ([column]) => column.toLowerCase() === key.toLowerCase()
+            );
+            if (!entry || entry[1] === null || entry[1] === undefined) {
+                throw new Error(`Primary Key "${key}" must have a non-null value.`);
+            }
+        }
+    }
 
     let whereIdx = 0;
 
     for (const col of whereColumns) {
         const safeCol = quoteColumnName(col);
-
         const origVal = originalRow[col];
 
         if (origVal === undefined) {
             throw new Error(`WHERE value for column ${col} must not be undefined.`);
+        }
+        if (primaryKeySet.has(col.toLowerCase()) && origVal === null) {
+            throw new Error(`Primary Key "${col}" must not be NULL.`);
         }
 
         if (
@@ -201,6 +213,12 @@ export async function updateTableRow(
             !(origVal instanceof Date) &&
             !Buffer.isBuffer(origVal)
         ) {
+            if (primaryKeySet.has(col.toLowerCase())) {
+                throw new Error(`Primary Key "${col}" has an unsupported object value.`);
+            }
+            if (primaryKeys.length > 0) {
+                continue;
+            }
             throw new Error(`Không thể tạo WHERE an toàn cho cột ${col}.`);
         }
 
@@ -208,14 +226,8 @@ export async function updateTableRow(
             whereClauses.push(`${safeCol} IS NULL`);
         } else {
             const paramName = `where_${whereIdx++}`;
-
-            const parsedVal = normalizeDateValue(origVal);
-
-            request.input(paramName, parsedVal);
-
-            whereClauses.push(
-                `${safeCol} = @${paramName}`
-            );
+            request.input(paramName, normalizeDateValue(origVal));
+            whereClauses.push(`${safeCol} = @${paramName}`);
         }
     }
 
@@ -265,39 +277,54 @@ export async function deleteTableRow(
 
     const whereClauses: string[] = [];
 
-    const whereColumns = primaryKeys.length > 0
-        ? primaryKeys
-        : Object.keys(originalRow);
+    const whereColumns = Object.keys(originalRow);
+    const primaryKeySet = new Set(primaryKeys.map(key => key.toLowerCase()));
+
+    if (primaryKeys.length > 0) {
+        for (const key of primaryKeys) {
+            const entry = Object.entries(originalRow).find(
+                ([column]) => column.toLowerCase() === key.toLowerCase()
+            );
+            if (!entry || entry[1] === null || entry[1] === undefined) {
+                throw new Error(`Primary Key "${key}" must have a non-null value.`);
+            }
+        }
+    }
 
     let whereIdx = 0;
 
     for (const col of whereColumns) {
         const safeCol = quoteColumnName(col);
-
         const origVal = originalRow[col];
 
-        // Bỏ qua object phức tạp.
-        if (
-            origVal !== null &&
-            origVal !== undefined &&
-            typeof origVal === 'object' &&
-            !(origVal instanceof Date)
-        ) {
-            continue;
+        if (origVal === undefined) {
+            throw new Error(`WHERE value for column ${col} must not be undefined.`);
+        }
+        if (primaryKeySet.has(col.toLowerCase()) && origVal === null) {
+            throw new Error(`Primary Key "${col}" must not be NULL.`);
         }
 
-        if (origVal === null || origVal === undefined) {
+        if (
+            origVal !== null &&
+            typeof origVal === 'object' &&
+            !(origVal instanceof Date) &&
+            !Buffer.isBuffer(origVal)
+        ) {
+            if (primaryKeySet.has(col.toLowerCase())) {
+                throw new Error(`Primary Key "${col}" has an unsupported object value.`);
+            }
+            if (primaryKeys.length > 0) {
+                continue;
+            }
+            throw new Error(`Không thể tạo WHERE an toàn cho cột ${col}.`);
+        }
+
+        if (origVal === null) {
             whereClauses.push(`${safeCol} IS NULL`);
         } else {
             const paramName = `del_${whereIdx++}`;
-
-            const parsedVal = normalizeDateValue(origVal);
-
-            request.input(paramName, parsedVal);
-
-            whereClauses.push(
-                `${safeCol} = @${paramName}`
-            );
+            request.input(paramName, normalizeDateValue(origVal));
+            whereClauses.push(`${safeCol} = @${paramName}`);
         }
     }
 
