@@ -144,7 +144,10 @@ export class SqliteProvider implements IDatabaseProvider {
 
             const db = this.connection.getDatabase();
             db.exec('BEGIN');
-            return new SqliteTransaction(db);
+            return new SqliteTransaction(
+                db,
+                () => this.connection.discardDatabase(db)
+            );
         } catch (error) {
             throw toDatabaseError(
                 error,
