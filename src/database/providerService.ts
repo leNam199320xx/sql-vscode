@@ -1571,10 +1571,8 @@ export async function providerCloseAllPools(): Promise<void> {
 }
 
 export function providerIsPoolConnected(cfg: NamedSqlConfig): boolean {
-    const provider = getProviderForConfig(cfg);
-
-    if (provider) {
-        const key = `${resolveProviderType(cfg)}:${cfg.database ?? ''}:${cfg.server ?? ''}:${cfg.port ?? 0}:${cfg.user ?? ''}`;
+    if (isNonMssqlProvider(cfg)) {
+        const key = getProviderLockKey(cfg);
         return providerCache.has(key);
     }
 
