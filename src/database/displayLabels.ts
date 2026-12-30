@@ -364,6 +364,8 @@ export function resolveDisplayLabels(
                     ...(existing.values ?? {}),
                     ...(column.values ?? {})
                 },
+                options: column.options ?? existing.options,
+                allowNull: column.allowNull ?? existing.allowNull,
                 virtualJoin: column.virtualJoin ?? existing.virtualJoin,
                 resolvedValues: {
                     ...(existing.resolvedValues ?? {}),
@@ -579,6 +581,35 @@ export async function promptValueDisplayLabel(
         value,
         label
     );
+    return label.trim();
+}
+
+export async function promptGlobalValueDisplayLabel(
+    value: string
+): Promise<string | undefined> {
+    const uri = getDisplayLabelsUri();
+    let document: DisplayLabelDocument = { version: 1, objects: [], globalValues: {} };
+    try {
+        const bytes = await vscode.workspace.fs.readFile(uri);
+        document = parseDocument(Buffer.from(bytes).toString('utf8'));
+    } catch (error) {
+        if (!(error instanceof vscode.FileSystemError && error.code === 'FileNotFound')) throw error;
+    }
+    const label = await vscode.window.showInputBox({
+        title: 'Gắn nhãn chung cho giá trị: ' + value,
+        prompt: 'Nhãn này áp dụng cho mọi bảng và kết nối. Để trống để xóa.',
+        value: document.globalValues?.[value] ?? '',
+        placeHolder: 'Nhãn hiển thị'
+    });
+    if (label === undefined) return undefined;
+    const globalValues = { ...(document.globalValues ?? {}) };
+    if (label.trim()) globalValues[value] = label.trim();
+    else delete globalValues[value];
+    document.globalValues = globalValues;
+    if (!vscode.workspace.workspaceFolders?.length && globalStorageUri) {
+        await vscode.workspace.fs.createDirectory(globalStorageUri);
+    }
+    await vscode.workspace.fs.writeFile(uri, Buffer.from(JSON.stringify(document, null, 2), 'utf8'));
     return label.trim();
 }
 
