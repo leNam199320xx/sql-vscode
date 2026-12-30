@@ -697,6 +697,10 @@ async function q8UpdateRow(
     let parameterIndex = 0;
 
     for (const [columnName, value] of Object.entries(updates)) {
+        if (value === undefined) {
+            continue;
+        }
+
         const schema = schemaMap.get(columnName.toLowerCase())!;
 
         if (
