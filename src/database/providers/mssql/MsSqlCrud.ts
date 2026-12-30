@@ -47,6 +47,17 @@ export class MsSqlCrud implements ICrudProvider {
         );
     }
 
+    private quoteIdentifier(value: string): string {
+        return `[${value.replace(/]/g, ']]')}]`;
+    }
+
+    private quotedTable(table: QualifiedObjectName): string {
+        this.qualify(table);
+        return table.schema
+            ? `${this.quoteIdentifier(table.schema)}.${this.quoteIdentifier(table.name)}`
+            : this.quoteIdentifier(table.name);
+    }
+
     private qualify(table: QualifiedObjectName): string {
         if (
             table.database &&
@@ -181,14 +192,6 @@ export class MsSqlCrud implements ICrudProvider {
     }
 
     private assertNoReturning(options?: CrudOptions): void {
-        if (options?.executor) {
-            throw new DatabaseError(
-                'SQL Server CRUD transaction executor is not supported by this provider yet.',
-                'NOT_SUPPORTED',
-                { provider: 'mssql' }
-            );
-        }
-
         if (options?.returningColumns && options.returningColumns.length > 0) {
             throw new DatabaseError(
                 'SQL Server INSERT/UPDATE/DELETE RETURNING is not supported by this provider yet.',
@@ -211,6 +214,16 @@ export class MsSqlCrud implements ICrudProvider {
 
             const filtered = this.filterGeneratedColumns(data, columns);
             const qualified = this.qualify(table);
+            if (options?.executor) {
+                const names = Object.keys(filtered);
+                const values = names.map(name => filtered[name]);
+                const target = this.quotedTable(table);
+                const query = names.length
+                    ? `INSERT INTO ${target} (${names.map(name => this.quoteIdentifier(name)).join(', ')}) VALUES (${values.map((_, i) => `@p${i}`).join(', ')})`
+                    : `INSERT INTO ${target} DEFAULT VALUES`;
+                return options.executor.execute(query, values);
+            }
+
             const affected = await insertTableRow(
                 this.config,
                 qualified,
@@ -278,6 +291,25 @@ export class MsSqlCrud implements ICrudProvider {
             );
             const qualified = this.qualify(table);
 
+            if (options?.executor) {
+                const target = this.quotedTable(table);
+                const values: unknown[] = [];
+                const assignments = Object.entries(updateData).map(([key, value]) => {
+                    const parameter = `@p${values.length}`;
+                    values.push(value);
+                    return `${this.quoteIdentifier(key)} = ${parameter}`;
+                });
+                const conditions = Object.entries(originalRow).map(([key, value]) => {
+                    const parameter = `@p${values.length}`;
+                    values.push(value);
+                    return `${this.quoteIdentifier(key)} = ${parameter}`;
+                });
+                return options.executor.execute(
+                    `UPDATE ${target} SET ${assignments.join(', ')} WHERE ${conditions.join(' AND ')}`,
+                    values
+                );
+            }
+
             const affected = await updateTableRow(
                 this.config,
                 qualified,
@@ -306,6 +338,20 @@ export class MsSqlCrud implements ICrudProvider {
                 primaryKeyColumns
             );
             const qualified = this.qualify(table);
+
+            if (options?.executor) {
+                const target = this.quotedTable(table);
+                const values: unknown[] = [];
+                const conditions = Object.entries(originalRow).map(([key, value]) => {
+                    const parameter = `@p${values.length}`;
+                    values.push(value);
+                    return `${this.quoteIdentifier(key)} = ${parameter}`;
+                });
+                return options.executor.execute(
+                    `DELETE FROM ${target} WHERE ${conditions.join(' AND ')}`,
+                    values
+                );
+            }
 
             const affected = await deleteTableRow(
                 this.config,
