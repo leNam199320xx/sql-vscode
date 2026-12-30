@@ -111,7 +111,7 @@ export async function getCachedOrLiveTableSchema(
 
 export function postWebviewToast(
     panel: vscode.WebviewPanel,
-    type: 'success' | 'error' | 'info',
+    type: 'success' | 'error' | 'info' | 'warning',
     text: string
 ) {
     setTimeout(() => {
