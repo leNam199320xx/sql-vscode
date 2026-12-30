@@ -250,6 +250,14 @@ tr:hover td {
     cursor: cell;
 }
 
+/* Dải ô được chọn khi kéo chuột trong cùng một cột. */
+td.column-range-selected {
+    background-color: rgba(56, 189, 248, 0.24) !important;
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+    user-select: none;
+}
+
 td.modified {
     background-color: rgba(234, 179, 8, 0.22) !important;
     outline: 1px solid #eab308;
