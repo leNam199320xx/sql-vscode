@@ -184,6 +184,21 @@ export class SqliteCrud implements ICrudProvider {
         }
 
         const keys = Object.keys(where);
+        if (keys.length === 0) {
+            throw new DatabaseError(
+                'UPDATE/DELETE requires a non-empty WHERE clause.',
+                'INVALID_ARGUMENT',
+                { provider: 'sqlite' }
+            );
+        }
+        if (keys.some(key => where[key] === undefined)) {
+            throw new DatabaseError(
+                'WHERE values must not be undefined.',
+                'INVALID_ARGUMENT',
+                { provider: 'sqlite' }
+            );
+        }
+
         const direct = this.buildCondition(
             keys,
             keys.map(key => where[key])
@@ -288,8 +303,11 @@ export class SqliteCrud implements ICrudProvider {
             const columns = await this.getColumns(table);
             const primaryKeyColumns = await this.getPrimaryKeys(table);
             const generated = this.generatedColumns(columns);
+            const updateData = Object.fromEntries(
+                Object.entries(data).filter(([, value]) => value !== undefined)
+            );
 
-            for (const key of Object.keys(data)) {
+            for (const key of Object.keys(updateData)) {
                 if (generated.has(key.toLowerCase())) {
                     throw new DatabaseError(
                         `Cannot update generated column "${key}".`,
@@ -299,7 +317,7 @@ export class SqliteCrud implements ICrudProvider {
                 }
             }
 
-            this.validateData(data, columns, 'UPDATE');
+            this.validateData(updateData, columns, 'UPDATE');
 
             const whereClause = this.buildWhere(
                 table,
@@ -309,7 +327,7 @@ export class SqliteCrud implements ICrudProvider {
             );
             const qualified = this.qualify(table);
             const returning = this.returningClause(options, columns);
-            const sets = Object.entries(data).map(
+            const sets = Object.entries(updateData).map(
                 ([column], index) =>
                     `${this.dialect.quoteIdentifier(column)} = ${this.dialect.parameterPlaceholder(index)}`
             );
@@ -319,7 +337,7 @@ export class SqliteCrud implements ICrudProvider {
             const result = this.execute(
                 sql,
                 [
-                    ...Object.values(data).map(bindSqliteValue),
+                    ...Object.values(updateData).map(bindSqliteValue),
                     ...whereClause.params.map(bindSqliteValue)
                 ],
                 Boolean(returning)
