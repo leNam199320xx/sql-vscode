@@ -85,9 +85,13 @@ function insertNewRowIntoDom(rowObj) {
 
     // Grid thường có cột checkbox ở đầu; Result Grid không có cột này.
     // Phải giữ đúng cấu trúc cột của từng loại bảng để dữ liệu không bị lệch.
-    const isResultGrid = Boolean(
-        tbody.closest('table.result-data-table')
+    const gridLayout = tbody.dataset.gridLayout || (
+        tbody.closest('table.result-data-table') ? 'result' : 'table'
     );
+    const isResultGrid = gridLayout === 'result';
+    const expectedColumnCount = tbody.closest('table')
+        ?.querySelector('thead tr')?.children.length;
+    const leadingCellCount = isResultGrid ? 1 : 2;
 
     let html = `
         ${isResultGrid ? '' : `<td class="chk-col"></td>`}
@@ -141,6 +145,19 @@ function insertNewRowIntoDom(rowObj) {
     }
 
     tr.innerHTML = html;
+
+    // Kiểm tra cấu trúc hàng mới khớp số cột header trước khi chèn.
+    if (Number.isInteger(expectedColumnCount) && tr.children.length !== expectedColumnCount) {
+        console.error('[SQL Grid] Row layout mismatch', {
+            gridLayout,
+            expectedColumnCount,
+            actualColumnCount: tr.children.length,
+            leadingCellCount
+        });
+        newRows[newIdx] = null;
+        showToast('Không thể tạo dòng: cấu trúc cột của Grid không khớp.', 'error');
+        return;
+    }
 
     // Dòng mới được thêm lên đầu đúng Result Grid đang chọn.
     tbody.insertBefore(tr, tbody.firstChild);
