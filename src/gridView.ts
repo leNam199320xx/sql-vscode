@@ -304,6 +304,13 @@ function formatResultCell(
     const column = columnName
         ? displayLabels?.columns[columnName.toLowerCase()]
         : undefined;
+    const configuredOption = column?.options?.find(
+        option => String(option.value) === rawValue
+    );
+    if (configuredOption) {
+        return `${configuredOption.label} (${rawValue})`;
+    }
+
     const virtualValue =
         column?.resolvedValues?.[rawValue];
     const mappedValue =
