@@ -67,10 +67,29 @@ export class MySqlTransaction
         }
 
         try {
-            await this.connection.commit();
+            await this.connection.query({
+                sql: 'COMMIT',
+                timeout: this.requestTimeout
+            });
         } catch (error) {
+            if (isDatabaseTimeout(error, 'mysql')) {
+                this.active = false;
+                // The client timeout does not prove whether COMMIT reached the server.
+                // Discard the session rather than queueing another command behind it.
+                this.connection.destroy();
+                throw toDatabaseError(
+                    error,
+                    'COMMIT TRANSACTION',
+                    'TRANSACTION_FAILED',
+                    'mysql'
+                );
+            }
+
             try {
-                await this.connection.rollback();
+                await this.connection.query({
+                    sql: 'ROLLBACK',
+                    timeout: this.requestTimeout
+                });
             } catch (rollbackError) {
                 console.error(
                     '[MySQL Transaction] Rollback after commit failure:',
@@ -103,7 +122,10 @@ export class MySqlTransaction
         }
 
         try {
-            await this.connection.rollback();
+            await this.connection.query({
+                sql: 'ROLLBACK',
+                timeout: this.requestTimeout
+            });
         } catch (error) {
             this.active = false;
             this.connection.destroy();
