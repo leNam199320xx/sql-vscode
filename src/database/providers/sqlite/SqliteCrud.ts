@@ -246,13 +246,17 @@ export class SqliteCrud implements ICrudProvider {
         return this.dialect.buildReturning(columnsToReturn);
     }
 
-    private execute(
+    private async execute(
         sql: string,
         params: unknown[],
-        returning: boolean
-    ): { rowsAffected: number; rows?: Row[] } {
-        const statement = this.connection.getDatabase().prepare(sql);
+        returning: boolean,
+        executor?: CrudOptions['executor']
+    ): Promise<{ rowsAffected: number; rows?: Row[] }> {
+        if (executor) {
+            return executor.execute(sql, params);
+        }
 
+        const statement = this.connection.getDatabase().prepare(sql);
         if (returning) {
             const rows = statement.all(...params) as Row[];
             return { rowsAffected: rows.length, rows };
@@ -289,10 +293,11 @@ export class SqliteCrud implements ICrudProvider {
                 ? `INSERT INTO ${qualified} DEFAULT VALUES${returning}`
                 : `INSERT INTO ${qualified} (${columnList.join(', ')}) VALUES (${placeholders.join(', ')})${returning}`;
 
-            const result = this.execute(
+            const result = await this.execute(
                 sql,
                 entries.map(([, value]) => bindSqliteValue(value)),
-                Boolean(returning)
+                Boolean(returning),
+                options?.executor
             );
 
             return result;
@@ -342,13 +347,14 @@ export class SqliteCrud implements ICrudProvider {
 
             const sql = `UPDATE ${qualified} SET ${sets.join(', ')} WHERE ${whereClause.clause}${returning}`;
 
-            const result = this.execute(
+            const result = await this.execute(
                 sql,
                 [
                     ...Object.values(updateData).map(bindSqliteValue),
                     ...whereClause.params.map(bindSqliteValue)
                 ],
-                Boolean(returning)
+                Boolean(returning),
+                options?.executor
             );
 
             return result;
@@ -375,10 +381,11 @@ export class SqliteCrud implements ICrudProvider {
             const returning = this.returningClause(options, columns);
             const sql = `DELETE FROM ${qualified} WHERE ${whereClause.clause}${returning}`;
 
-            const result = this.execute(
+            const result = await this.execute(
                 sql,
                 whereClause.params.map(bindSqliteValue),
-                Boolean(returning)
+                Boolean(returning),
+                options?.executor
             );
 
             return result;
