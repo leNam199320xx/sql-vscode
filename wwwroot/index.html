@@ -37,6 +37,7 @@
     <div class="sql-editor-box">
         <div class="sql-editor-header">
             <span>📝 <b>SQL Command</b> (Nhấn <b>Ctrl + Enter</b> để thực thi, <b>Ctrl + Space</b> để gợi ý)</span>
+            <button class="btn-create" style="padding: 3px 10px;" onclick="saveSqlFile()" title="Lưu nội dung SQL thành file .sql (Ctrl + S)">💾 Lưu SQL</button>
             <button class="btn-create" style="padding: 3px 10px;" onclick="cancelSqlCommand()" title="Hủy truy vấn đang chạy">Hủy</button>
             <button class="btn-create" style="padding: 3px 10px;" onclick="runSqlCommand()">▶ Chạy SQL</button>
             <button class="btn-create" style="padding: 3px 10px;" onclick="runSqlCommand(true)" title="Chạy trực tiếp và bỏ qua cache dữ liệu của bảng">▶ Chạy No Cache</button>
