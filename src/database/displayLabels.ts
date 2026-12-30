@@ -536,43 +536,47 @@ export async function promptColumnValueOptions(
     const current = resolveDisplayLabels(loaded, objectName)
         .columns[columnName.toLowerCase()] ?? {};
     const currentOptions = current.options ?? [];
-    const jsonValue = JSON.stringify(currentOptions);
+    const compactValue = currentOptions
+        .map(option => `${String(option.value)}:${option.label}`)
+        .join(', ');
     const raw = await vscode.window.showInputBox({
         title: `Cấu hình Key - Value: ${objectName}.${columnName}`,
-        prompt: 'Nhập JSON array gồm các cặp { "value": "A", "label": "Active" }. Nhập [] để xóa options.',
-        value: jsonValue,
-        placeHolder: '[{ "value": "A", "label": "Active" }]',
-        ignoreFocusOut: true
+        prompt: 'Nhập theo dạng KEY:LABEL, ví dụ A:Active, B:Inactive, D:Deleted. Để trống để xóa options.',
+        value: compactValue,
+        placeHolder: 'A:Active, B:Inactive, D:Deleted',
+        ignoreFocusOut: true,
+        validateInput: value => {
+            if (!value.trim()) return undefined;
+            const entries = value.split(',');
+            const keys = new Set<string>();
+            for (const entry of entries) {
+                const separator = entry.indexOf(':');
+                if (separator <= 0 || separator === entry.length - 1) {
+                    return 'Mỗi cặp phải có dạng KEY:LABEL, ví dụ A:Active.';
+                }
+                const key = entry.slice(0, separator).trim();
+                const label = entry.slice(separator + 1).trim();
+                if (!key || !label) {
+                    return 'KEY và LABEL không được để trống.';
+                }
+                if (keys.has(key)) {
+                    return `Key "${key}" bị trùng.`;
+                }
+                keys.add(key);
+            }
+            return undefined;
+        }
     });
     if (raw === undefined) return undefined;
 
-    let options: ColumnValueOption[];
-    try {
-        const parsed: unknown = JSON.parse(raw);
-        if (!Array.isArray(parsed)) {
-            throw new Error('Options phải là một JSON array.');
-        }
-        options = parsed.map((item, index) => {
-            if (!item || typeof item !== 'object' || Array.isArray(item)) {
-                throw new Error(`Phần tử options[${index}] không hợp lệ.`);
-            }
-            const option = item as Record<string, unknown>;
-            if (!['string', 'number', 'boolean'].includes(typeof option.value) ||
-                typeof option.label !== 'string' || !option.label.trim()) {
-                throw new Error(`options[${index}] cần value (string/number/boolean) và label không rỗng.`);
-            }
-            return { value: option.value as string | number | boolean, label: option.label.trim() };
-        });
-        const keys = new Set(options.map(option => String(option.value)));
-        if (keys.size !== options.length) {
-            throw new Error('Không được khai báo trùng value trong options.');
-        }
-    } catch (error) {
-        void vscode.window.showErrorMessage(
-            error instanceof Error ? error.message : String(error)
-        );
-        return undefined;
-    }
+    const options: ColumnValueOption[] = raw.trim()
+        ? raw.split(',').map(entry => {
+            const separator = entry.indexOf(':');
+            const key = entry.slice(0, separator).trim();
+            const label = entry.slice(separator + 1).trim();
+            return { value: key, label };
+        })
+        : [];
 
     const nullChoice = await vscode.window.showQuickPick(
         [
