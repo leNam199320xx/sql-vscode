@@ -56,6 +56,7 @@ export interface QueryMessageHandlerOptions {
         table: string;
         column: string;
     }) => Promise<string | undefined>;
+    editGlobalValueLabel: (value: string) => Promise<string | undefined>;
     editValueLabel: (target: {
         table: string;
         column: string;
@@ -82,6 +83,7 @@ export class QueryMessageHandler {
     private readonly configureVirtualJoin: QueryMessageHandlerOptions['configureVirtualJoin'];
     private readonly editColumnLabel: QueryMessageHandlerOptions['editColumnLabel'];
     private readonly editValueLabel: QueryMessageHandlerOptions['editValueLabel'];
+    private readonly editGlobalValueLabel: QueryMessageHandlerOptions['editGlobalValueLabel'];
     private readonly reloadVirtualJoin: QueryMessageHandlerOptions['reloadVirtualJoin'];
 
     constructor(options: QueryMessageHandlerOptions) {
@@ -96,6 +98,7 @@ export class QueryMessageHandler {
         this.configureVirtualJoin = options.configureVirtualJoin;
         this.editColumnLabel = options.editColumnLabel;
         this.editValueLabel = options.editValueLabel;
+        this.editGlobalValueLabel = options.editGlobalValueLabel;
         this.reloadVirtualJoin = options.reloadVirtualJoin;
     }
 
@@ -313,6 +316,30 @@ export class QueryMessageHandler {
                                         ? error.message
                                         : String(error)
                                 }`
+                            );
+                        }
+                        break;
+                    }
+
+                    case 'editGlobalValueLabel': {
+                        const value = message.value === null || message.value === undefined
+                            ? undefined
+                            : String(message.value);
+                        if (value === undefined) break;
+                        try {
+                            const label = await this.editGlobalValueLabel(value);
+                            if (label !== undefined) {
+                                await this.panel.webview.postMessage({
+                                    command: 'globalValueLabelUpdated',
+                                    value,
+                                    label
+                                });
+                            }
+                        } catch (error) {
+                            postWebviewToast(
+                                this.panel,
+                                'error',
+                                'Không thể lưu nhãn chung: ' + (error instanceof Error ? error.message : String(error))
                             );
                         }
                         break;
