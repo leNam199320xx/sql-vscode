@@ -373,7 +373,10 @@ export class PostgresCrud implements ICrudProvider {
                     `${this.dialect.quoteIdentifier(column)} = ${this.dialect.parameterPlaceholder(index)}`
             );
             const returning = this.returningClause(columns, options);
-            const sql = `UPDATE ${qualified} SET ${sets.join(', ')} WHERE ${clause}${returning ? ` ${returning}` : ''
+            const safeWhere = primaryKeyColumns.length === 0
+                ? `ctid IN (SELECT ctid FROM ${qualified} WHERE ${clause} LIMIT 1)`
+                : clause;
+            const sql = `UPDATE ${qualified} SET ${sets.join(', ')} WHERE ${safeWhere}${returning ? ` ${returning}` : ''
                 }`;
 
             const result = await this.execute(sql, [
@@ -405,7 +408,10 @@ export class PostgresCrud implements ICrudProvider {
             );
             const { qualified } = this.resolveTable(table);
             const returning = this.returningClause(columns, options);
-            const sql = `DELETE FROM ${qualified} WHERE ${clause}${returning ? ` ${returning}` : ''
+            const safeWhere = primaryKeyColumns.length === 0
+                ? `ctid IN (SELECT ctid FROM ${qualified} WHERE ${clause} LIMIT 1)`
+                : clause;
+            const sql = `DELETE FROM ${qualified} WHERE ${safeWhere}${returning ? ` ${returning}` : ''
                 }`;
 
             const result = await this.execute(sql, params, options?.executor);
