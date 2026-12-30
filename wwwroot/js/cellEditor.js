@@ -41,7 +41,7 @@
             input.add(new Option('-- Chọn giá trị --', '__UNSELECTED__'));
             configuredOptions.forEach((option, index) => {
                 const optionElement = new Option(
-                    option.label + ' (' + String(option.value) + ')',
+                    option.label,
                     String(index)
                 );
                 input.add(optionElement);
