@@ -139,7 +139,12 @@ export class MySqlProvider {
     async beginTransaction(
         options?: TransactionOptions
     ): Promise<ITransaction> {
-        void options;
+        const isolationLevels: Record<string, string> = {
+            readuncommitted: 'READ UNCOMMITTED',
+            readcommitted: 'READ COMMITTED',
+            repeatableread: 'REPEATABLE READ',
+            serializable: 'SERIALIZABLE'
+        };
 
         let connection: Awaited<
             ReturnType<MySqlConnection['getConnection']>
@@ -147,6 +152,22 @@ export class MySqlProvider {
 
         try {
             connection = await this.connection.getConnection();
+
+            const isolation = options?.isolationLevel?.trim().toLowerCase();
+
+            if (isolation) {
+                const level = isolationLevels[isolation];
+
+                if (!level) {
+                    throw new Error(
+                        `Unsupported isolation level: ${options?.isolationLevel}`
+                    );
+                }
+
+                await connection.query(
+                    `SET TRANSACTION ISOLATION LEVEL ${level}`
+                );
+            }
 
             await connection.beginTransaction();
 
