@@ -119,7 +119,9 @@ export class MySqlCrud implements ICrudProvider {
         );
 
         return Object.fromEntries(
-            Object.entries(data).filter(([column]) => !generated.has(column.toLowerCase()))
+            Object.entries(data).filter(([column, value]) =>
+                value !== undefined && !generated.has(column.toLowerCase())
+            )
         );
     }
 
