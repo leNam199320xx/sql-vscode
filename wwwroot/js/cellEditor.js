@@ -1,3 +1,173 @@
+/**
+ * Chọn một dải ô theo chiều dọc trong cùng một cột.
+ * Ctrl+C sao chép dải đã chọn; dán danh sách nhiều dòng vào ô
+ * sẽ phân bổ lần lượt xuống các dòng tiếp theo của chính cột đó.
+ */
+(function initColumnRangeSelection() {
+    let anchor = null;
+    let active = false;
+    let selectedCells = [];
+
+    function getCell(target) {
+        const element = target instanceof Element ? target : target?.parentElement;
+        const cell = element?.closest('td[data-col]');
+        if (!cell || cell.dataset.locked === 'true') return null;
+        if (!cell.closest('.table-container, .result-grid-panel')) return null;
+        if (cell.classList.contains('action-col') || cell.querySelector('input, select, button')) return null;
+        return cell;
+    }
+
+    function clearSelection() {
+        selectedCells.forEach(cell => cell.classList.remove('column-range-selected'));
+        selectedCells = [];
+    }
+
+    function selectRange(from, to) {
+        if (!from || !to || from.dataset.col !== to.dataset.col) return;
+        const root = from.closest('.result-grid-panel') || from.closest('.table-container');
+        if (!root || !root.contains(to)) return;
+        const start = Number(from.dataset.row);
+        const end = Number(to.dataset.row);
+        if (!Number.isInteger(start) || !Number.isInteger(end)) return;
+
+        clearSelection();
+        const low = Math.min(start, end);
+        const high = Math.max(start, end);
+        selectedCells = Array.from(root.querySelectorAll('td[data-col]')).filter(cell =>
+            cell.dataset.col === from.dataset.col &&
+            cell.dataset.locked !== 'true' &&
+            Number(cell.dataset.row) >= low &&
+            Number(cell.dataset.row) <= high
+        ).sort((a, b) => Number(a.dataset.row) - Number(b.dataset.row));
+
+        selectedCells.forEach(cell => cell.classList.add('column-range-selected'));
+    }
+
+    document.addEventListener('mousedown', event => {
+        if (event.button !== 0 || event.detail > 1) return;
+        const cell = getCell(event.target);
+        if (!cell) {
+            if (!event.target.closest?.('.column-range-selected')) clearSelection();
+            return;
+        }
+        if (event.target.closest('button, input, select, a')) return;
+        anchor = cell;
+        active = true;
+        clearSelection();
+        selectRange(anchor, anchor);
+    });
+
+    document.addEventListener('mouseover', event => {
+        if (!active || !anchor) return;
+        const cell = getCell(event.target);
+        if (cell && cell.dataset.col === anchor.dataset.col) {
+            selectRange(anchor, cell);
+        }
+    });
+
+    document.addEventListener('mouseup', () => {
+        active = false;
+        anchor = null;
+    });
+
+    document.addEventListener('copy', event => {
+        if (selectedCells.length < 2) return;
+        event.preventDefault();
+        event.clipboardData.setData('text/plain', selectedCells.map(cell => {
+            const value = getCellRawValue(cell);
+            return value === null || value === undefined ? '' : getRawCellText(value);
+        }).join('\n'));
+    });
+
+    function parsePastedValue(text, columnName) {
+        const config = displayLabels?.columns?.[columnName.toLowerCase()];
+        const trimmed = text.trim();
+        if (trimmed.toUpperCase() === 'NULL') {
+            if (config?.allowNull === false) throw new Error('Cột này không cho phép NULL.');
+            return null;
+        }
+        const options = Array.isArray(config?.options) ? config.options : [];
+        const match = options.find(option =>
+            String(option.value) === trimmed ||
+            String(option.label) === trimmed ||
+            `${option.label} (${option.value})` === trimmed
+        );
+        return match ? match.value : text;
+    }
+
+    document.addEventListener('paste', event => {
+        const target = getCell(event.target);
+        if (!target) return;
+        const text = event.clipboardData?.getData('text/plain');
+        if (typeof text !== 'string' || !/[\r\n]/.test(text)) return;
+
+        event.preventDefault();
+        const values = text.replace(/\r/g, '').split('\n');
+        if (values.length && values[values.length - 1] === '') values.pop();
+        if (!values.length) return;
+
+        const columnName = target.dataset.col;
+        const startIndex = Number(target.dataset.row);
+        if (!Number.isInteger(startIndex)) return;
+
+        const root = target.closest('.result-grid-panel') || target.closest('.table-container');
+        const rows = Array.from(root.querySelectorAll(`td[data-col="${CSS.escape(columnName)}"][data-locked="false"]`));
+        const byIndex = new Map(rows.map(cell => [Number(cell.dataset.row), cell]));
+        const targets = values.map((_, offset) => byIndex.get(startIndex + offset));
+
+        if (targets.some(cell => !cell)) {
+            if (typeof showToast === 'function') showToast('Danh sách dán vượt quá số dòng hiện có hoặc gặp ô không thể chỉnh sửa.', 'error');
+            return;
+        }
+
+        let parsed;
+        try {
+            parsed = values.map(value => parsePastedValue(value, columnName));
+        } catch (error) {
+            if (typeof showToast === 'function') showToast(error.message || 'Giá trị dán không hợp lệ.', 'error');
+            return;
+        }
+
+        const columnSchema = schemaMap?.[columnName.toLowerCase()];
+        if (columnSchema?.isComputed || columnSchema?.isRowVersion || columnSchema?.isIdentity) {
+            if (typeof showToast === 'function') showToast('Không thể dán vào cột Identity/Computed/RowVersion.', 'error');
+            return;
+        }
+
+        targets.forEach((cell, offset) => {
+            const rowIndex = Number(cell.dataset.row);
+            const value = parsed[offset];
+            const original = originalRows[rowIndex]?.[columnName];
+            const originalComparable = original === null || original === undefined ? null : String(original);
+            const changed = value === null
+                ? originalComparable !== null
+                : originalComparable !== String(value);
+
+            cell.classList.remove('null-val', 'getdate-val', 'modified');
+            if (value === null) {
+                cell.textContent = 'NULL';
+                cell.classList.add('null-val');
+            } else {
+                setCellDisplayContent(cell, columnName, value);
+            }
+
+            if (changed) {
+                cell.classList.add('modified');
+                if (!pendingEdits[rowIndex]) pendingEdits[rowIndex] = {};
+                pendingEdits[rowIndex][columnName] = value;
+            } else if (pendingEdits[rowIndex]) {
+                delete pendingEdits[rowIndex][columnName];
+                if (Object.keys(pendingEdits[rowIndex]).length === 0) delete pendingEdits[rowIndex];
+            }
+        });
+
+        clearSelection();
+        selectRange(targets[0], targets[targets.length - 1]);
+        updateSaveButton();
+        if (typeof showToast === 'function') showToast(`Đã áp dụng ${values.length} giá trị vào cột "${columnName}". Nhấn Lưu thay đổi để ghi xuống database.`, 'success');
+    });
+})();
+
 (function initCellEditor() {
     const editorRoot = document.querySelector('.table-container');
     if (!editorRoot) { return; }
