@@ -153,8 +153,19 @@ export class SqliteCrud implements ICrudProvider {
             );
         }
 
+        const seen = new Set<string>();
         for (const key of Object.keys(where)) {
-            if (!allowed.has(key.toLowerCase())) {
+            const normalized = key.toLowerCase();
+            if (seen.has(normalized)) {
+                throw new DatabaseError(
+                    `Duplicate WHERE column "${key}".`,
+                    'INVALID_ARGUMENT',
+                    { provider: 'sqlite' }
+                );
+            }
+            seen.add(normalized);
+
+            if (!allowed.has(normalized)) {
                 throw new DatabaseError(
                     `UPDATE/DELETE: unknown column "${key}".`,
                     'QUERY_FAILED',
