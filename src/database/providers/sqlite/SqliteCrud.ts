@@ -189,15 +189,21 @@ export class SqliteCrud implements ICrudProvider {
                 );
             }
 
-            const selected = primaryKeyColumns.map(primaryKey => {
-                const match = Object.keys(where).find(
-                    key => key.toLowerCase() === primaryKey.toLowerCase()
+            const selected = Object.keys(where).map(key => {
+                const column = columns.find(
+                    item => item.name.toLowerCase() === key.toLowerCase()
                 );
 
-                return match === undefined
-                    ? undefined
-                    : { column: primaryKey, value: where[match] };
-            }).filter((entry): entry is { column: string; value: unknown } => entry !== undefined);
+                if (!column) {
+                    throw new DatabaseError(
+                        `UPDATE/DELETE: unknown column "${key}".`,
+                        'QUERY_FAILED',
+                        { provider: 'sqlite' }
+                    );
+                }
+
+                return { column: column.name, value: where[key] };
+            });
 
             return this.buildCondition(
                 selected.map(entry => entry.column),
