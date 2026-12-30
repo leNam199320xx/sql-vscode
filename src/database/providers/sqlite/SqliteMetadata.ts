@@ -174,7 +174,7 @@ export class SqliteMetadata implements IMetadataProvider {
                         isPrimaryKey: row.pk > 0,
                         ordinalPosition: row.cid,
                         isIdentity: false,
-                        isComputed: false,
+                        isComputed: isGeneratedColumn(row.hidden),
                         isRowVersion: false,
                         hasDefault: row.dflt_value !== null,
                         defaultValue: row.dflt_value !== null
