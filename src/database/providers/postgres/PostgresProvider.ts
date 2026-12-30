@@ -150,7 +150,10 @@ export class PostgresProvider implements IDatabaseProvider {
                 : '';
 
             await client.query(`BEGIN${isolationClause}`);
-            return new PostgresTransaction(client);
+            return new PostgresTransaction(
+                client,
+                () => this.connection.discardClient(client)
+            );
         } catch (error) {
             throw toDatabaseError(
                 error,
