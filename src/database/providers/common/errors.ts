@@ -95,6 +95,9 @@ export function toDatabaseError(
         cause: error,
         // Retryable is metadata only; callers must still ensure the whole
         // transaction was rolled back before attempting a retry.
-        retryable: !timedOut && isRetryableDatabaseFailure(error, provider)
+        retryable:
+            !timedOut &&
+            !/^\\s*(COMMIT|ROLLBACK)\\b/i.test(operation) &&
+            isRetryableDatabaseFailure(error, provider)
     });
 }
