@@ -39,11 +39,7 @@ export function quoteTableName(tableName: string): string {
             continue;
         }
 
-        if (char === '[') {
-            if (current.trim() || segmentWasBracketed || closedBracket) {
-                throw new Error(`Tên bảng không hợp lệ: "${tableName}".`);
-            }
-
+        if (char === '[' && !current.trim() && !segmentWasBracketed && !closedBracket) {
             bracketed = true;
             segmentWasBracketed = true;
             continue;
@@ -64,10 +60,6 @@ export function quoteTableName(tableName: string): string {
         }
 
         if (closedBracket && !/\\s/.test(char)) {
-            throw new Error(`Tên bảng không hợp lệ: "${tableName}".`);
-        }
-
-        if (char === ']') {
             throw new Error(`Tên bảng không hợp lệ: "${tableName}".`);
         }
 
