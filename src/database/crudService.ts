@@ -504,9 +504,20 @@ function q8BuildWhere(
     });
 
     const hasPrimaryKey = keys.length > 0;
+    const primaryKeySet = new Set(keys.map(key => key.toLowerCase()));
+
+    if (hasPrimaryKey) {
+        for (const key of keys) {
+            if (!Object.prototype.hasOwnProperty.call(normalized, key)) {
+                throw new Error(`Thiếu giá trị Primary Key "${key}".`);
+            }
+            if (normalized[key] === null || normalized[key] === undefined) {
+                throw new Error(`Primary Key "${key}" không được NULL hoặc thiếu giá trị.`);
+            }
+        }
+    }
 
     const whereColumns = Object.keys(normalized);
-
     let parameterIndex = 0;
 
     for (const columnName of whereColumns) {
@@ -518,7 +529,7 @@ function q8BuildWhere(
             );
         }
 
-        if (hasPrimaryKey && value === null) {
+        if (primaryKeySet.has(columnName.toLowerCase()) && value === null) {
             throw new Error(
                 `Primary Key ${columnName} không được NULL hoặc thiếu giá trị.`
             );
@@ -957,6 +968,10 @@ export async function saveTableChanges(
                 console.error(
                     '[CRUD Transaction] Rollback failed:',
                     rollbackError
+                );
+                throw new AggregateError(
+                    [error, rollbackError],
+                    'SQL Server CRUD transaction failed and rollback also failed; verify database state before retrying.'
                 );
             }
         }
