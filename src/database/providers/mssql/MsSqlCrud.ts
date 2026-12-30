@@ -183,6 +183,18 @@ export class MsSqlCrud implements ICrudProvider {
             if (value === undefined) {
                 throw new DatabaseError(`WHERE value for "${key}" must not be undefined.`, 'INVALID_ARGUMENT', { provider: 'mssql' });
             }
+            if (
+                value !== null &&
+                typeof value === 'object' &&
+                !(value instanceof Date) &&
+                !Buffer.isBuffer(value)
+            ) {
+                throw new DatabaseError(
+                    `WHERE value for "${key}" must be a scalar, date, or buffer.`,
+                    'INVALID_ARGUMENT',
+                    { provider: 'mssql' }
+                );
+            }
         }
 
         if (primaryKeyColumns.length === 0) {
