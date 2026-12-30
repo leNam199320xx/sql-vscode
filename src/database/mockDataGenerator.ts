@@ -44,6 +44,65 @@ function sqlLiteral(value: unknown, provider: string): string {
     return `'${String(value).replace(/'/g, "''")}'`;
 }
 
+function quoteQualifiedTable(provider: string, tableName: string): string {
+    const parts: string[] = [];
+    let current = '';
+    let quote: '[' | '"' | '`' | null = null;
+    for (let index = 0; index < tableName.length; index++) {
+        const char = tableName[index];
+        if (quote) {
+            const closing = quote === '[' ? ']' : quote;
+            if (char === closing) {
+                if (tableName[index + 1] === closing) {
+                    current += closing;
+                    index++;
+                } else {
+                    quote = null;
+                }
+            } else {
+                current += char;
+            }
+            continue;
+        }
+        if ((char === '[' || char === '"' || char === '`') && current.trim() === '') {
+            quote = char as '[' | '"' | '`';
+            continue;
+        }
+        if (char === '.') {
+            if (!current.trim()) {
+                throw new Error('Tên bảng không hợp lệ.');
+            }
+            parts.push(current.trim());
+            current = '';
+            continue;
+        }
+        current += char;
+    }
+    if (quote || !current.trim()) {
+        throw new Error('Tên bảng không hợp lệ hoặc chưa đóng quote.');
+    }
+    parts.push(current.trim());
+    if (parts.length > 3) {
+        throw new Error('Tên bảng không được vượt quá 3 phần.');
+    }
+    return parts.map(part => quoteIdentifier(provider, part)).join('.');
+}
+
+function columnLiteral(column: ColumnSchema, value: unknown, provider: string): string {
+    const type = column.dataType.toLowerCase();
+    if (value === null || !/binary|blob|bytea|image/.test(type)) {
+        return sqlLiteral(value, provider);
+    }
+    const hex = String(value);
+    if (provider === 'mssql') {
+        return `0x${hex}`;
+    }
+    if (provider === 'postgres') {
+        return `decode('${hex}', 'hex')`;
+    }
+    return `X'${hex}'`;
+}
+
 function makeValue(
     column: ColumnSchema,
     rowIndex: number,
@@ -90,7 +149,7 @@ function makeValue(
         return JSON.stringify({ mock: true, index: rowIndex + 1 });
     }
     if (/binary|blob|bytea|image/.test(type)) {
-        return 'MOCK_' + String(rowIndex + 1).padStart(6, '0');
+        return Buffer.from('MOCK_' + String(rowIndex + 1).padStart(6, '0')).toString('hex');
     }
 
     const base = /email/.test(column.columnName.toLowerCase())
@@ -119,11 +178,6 @@ export function generateMockInsertSql(
         throw new Error('Số dòng phải nằm trong khoảng 1–10.000.');
     }
 
-    const parts = tableName.split('.').map(part => part.trim()).filter(Boolean);
-    if (parts.length < 1 || parts.length > 3) {
-        throw new Error('Tên bảng không hợp lệ. Dùng table, schema.table hoặc database.schema.table.');
-    }
-
     const insertable = schema.filter(column =>
         !column.isIdentity &&
         !column.isComputed &&
@@ -135,7 +189,7 @@ export function generateMockInsertSql(
         throw new Error('Bảng không có cột phù hợp để sinh dữ liệu (các cột đều tự sinh hoặc có default).');
     }
 
-    const target = parts.map(part => quoteIdentifier(config.provider ?? 'mssql', part)).join('.');
+    const target = quoteQualifiedTable(config.provider ?? 'mssql', tableName);
     const columns = insertable.map(column => quoteIdentifier(config.provider ?? 'mssql', column.columnName));
     const statements: string[] = [];
     const batchSize = 500;
@@ -144,8 +198,8 @@ export function generateMockInsertSql(
         const rows: string[] = [];
         const batchEnd = Math.min(batchStart + batchSize, rowCount);
         for (let index = batchStart; index < batchEnd; index++) {
-        const values = insertable.map(column =>
-            sqlLiteral(makeValue(column, index, options), config.provider ?? 'mssql')
+            const values = insertable.map(column =>
+            columnLiteral(column, makeValue(column, index, options), config.provider ?? 'mssql')
         );
             rows.push(`    (${values.join(', ')})`);
         }
