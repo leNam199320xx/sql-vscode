@@ -128,7 +128,7 @@ export class MsSqlCrud implements ICrudProvider {
         const result: LegacyRow = {};
 
         for (const [key, value] of Object.entries(data)) {
-            if (!generated.has(key.toLowerCase())) {
+            if (!generated.has(key.toLowerCase()) && value !== undefined) {
                 result[key] = value;
             }
         }
@@ -300,6 +300,9 @@ export class MsSqlCrud implements ICrudProvider {
                     return `${this.quoteIdentifier(key)} = ${parameter}`;
                 });
                 const conditions = Object.entries(originalRow).map(([key, value]) => {
+                    if (value === null) {
+                        return `${this.quoteIdentifier(key)} IS NULL`;
+                    }
                     const parameter = `@p${values.length}`;
                     values.push(value);
                     return `${this.quoteIdentifier(key)} = ${parameter}`;
@@ -343,6 +346,9 @@ export class MsSqlCrud implements ICrudProvider {
                 const target = this.quotedTable(table);
                 const values: unknown[] = [];
                 const conditions = Object.entries(originalRow).map(([key, value]) => {
+                    if (value === null) {
+                        return `${this.quoteIdentifier(key)} IS NULL`;
+                    }
                     const parameter = `@p${values.length}`;
                     values.push(value);
                     return `${this.quoteIdentifier(key)} = ${parameter}`;
