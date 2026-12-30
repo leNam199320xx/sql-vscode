@@ -151,6 +151,25 @@ function navigateSqlCommandHistory(direction) {
         saveSqlEditorState();
     }
 }
+function saveSqlFile() {
+    const editor = getSqlEditorUIElement();
+    if (!editor || !editor.value.trim()) return;
+
+    if (
+        typeof vscode === 'undefined' ||
+        !vscode ||
+        typeof vscode.postMessage !== 'function'
+    ) {
+        console.error('VS Code API is not available.');
+        return;
+    }
+
+    vscode.postMessage({
+        command: 'saveSqlFile',
+        sql: editor.value
+    });
+}
+
 function handleSqlEditorKeydown(event) {
     const editor = getSqlEditorUIElement();
 
@@ -172,6 +191,13 @@ function handleSqlEditorKeydown(event) {
     ) {
         event.preventDefault();
         formatSqlEditor();
+        return;
+    }
+
+    // Ctrl/Command + S: Save SQL to a .sql file.
+    if (modifier && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        saveSqlFile();
         return;
     }
 
