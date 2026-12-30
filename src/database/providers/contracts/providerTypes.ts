@@ -71,6 +71,7 @@ export interface DatabaseIndexInfo {
     columns: string[];
     isUnique: boolean;
     isPrimary?: boolean;
+    isPartial?: boolean;
 }
 
 export interface DatabaseRoutineParameterInfo {
