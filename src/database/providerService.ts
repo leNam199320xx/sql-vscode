@@ -1561,8 +1561,6 @@ export async function providerCloseAllPools(): Promise<void> {
         });
     }
 
-    const { closeAllPools } = await import('./connectionPool.js');
-    await closeAllPools();
 }
 
 export function providerIsPoolConnected(cfg: NamedSqlConfig): boolean {
