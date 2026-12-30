@@ -550,6 +550,9 @@ function q8BuildWhere(
             !(value instanceof Date) &&
             !Buffer.isBuffer(value)
         ) {
+            if (primaryKeySet.has(columnName.toLowerCase())) {
+                throw new Error(`Primary Key "${columnName}" has an unsupported object value.`);
+            }
             if (hasPrimaryKey) {
                 continue;
             }
