@@ -149,6 +149,7 @@ export class MySqlProvider {
         let connection: Awaited<
             ReturnType<MySqlConnection['getConnection']>
         > | undefined;
+        let beginAttempted = false;
 
         try {
             connection = await this.connection.getConnection();
@@ -169,11 +170,18 @@ export class MySqlProvider {
                 );
             }
 
+            beginAttempted = true;
             await connection.beginTransaction();
 
             return new MySqlTransaction(connection);
         } catch (error) {
-            connection?.release();
+            if (connection) {
+                if (beginAttempted) {
+                    connection.destroy();
+                } else {
+                    connection.release();
+                }
+            }
 
             throw toDatabaseError(
                 error,
