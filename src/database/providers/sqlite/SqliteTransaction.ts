@@ -1,8 +1,8 @@
-
 import type { ITransaction } from '../contracts/ITransaction';
 import type { CrudStatementExecutor } from '../contracts/ICrudProvider';
 import { DatabaseError } from '../contracts/providerTypes';
 import type Database from 'better-sqlite3';
+import { toDatabaseError } from '../common/errors';
 
 export class SqliteTransaction implements ITransaction, CrudStatementExecutor {
     private finalized = false;
@@ -33,10 +33,11 @@ export class SqliteTransaction implements ITransaction, CrudStatementExecutor {
             const result = statement.run(...values);
             return { rowsAffected: result.changes };
         } catch (error) {
-            throw new DatabaseError(
-                `Transaction query failed: ${error instanceof Error ? error.message : String(error)}`,
+            throw toDatabaseError(
+                error,
+                'Transaction query failed',
                 'QUERY_FAILED',
-                { provider: 'sqlite', cause: error }
+                'sqlite'
             );
         }
     }
