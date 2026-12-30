@@ -359,6 +359,12 @@ tr.deleted-row td {
     border-left: 4px solid #3b82f6;
 }
 
+.toast.warning {
+    background-color: #854d0e;
+    color: #fef3c7;
+    border-left: 4px solid #f59e0b;
+}
+
 /* Vùng nhập SQL Command có Syntax Highlight */
 .sql-editor-box {
     margin-bottom: 10px;
