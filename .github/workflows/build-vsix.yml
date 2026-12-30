@@ -43,6 +43,31 @@ jobs:
           }
           Write-Host "Native addon: $($native.FullName)"
 
+      - name: Prepare standalone SQLite native artifact
+        shell: pwsh
+        run: |
+          $native = Get-ChildItem node_modules/better-sqlite3 -Recurse -Filter better_sqlite3.node |
+            Select-Object -First 1
+          if (-not $native) {
+            throw "Cannot prepare standalone artifact: better_sqlite3.node was not found."
+          }
+
+          New-Item -ItemType Directory -Force -Path artifacts/sqlite-native | Out-Null
+          Copy-Item $native.FullName artifacts/sqlite-native/better_sqlite3.node
+
+          $hash = (Get-FileHash artifacts/sqlite-native/better_sqlite3.node -Algorithm SHA256).Hash
+          @(
+            "File: better_sqlite3.node"
+            "Platform: win32"
+            "Architecture: x64"
+            "Build Node.js: $((node --version).Trim())"
+            "Package: better-sqlite3"
+            "Package version: $((node -p "require('./node_modules/better-sqlite3/package.json').version").Trim())"
+            "SHA256: $hash"
+          ) | Set-Content artifacts/sqlite-native/BUILD-INFO.txt
+
+          Write-Host "Standalone native addon prepared. SHA256: $hash"
+
       - name: Package VS Code extension
         run: npx @vscode/vsce package --out sql-vscode-windows-x64.vsix
 
@@ -56,6 +81,14 @@ jobs:
           }
           Write-Host "Packaged native addon:"
           $nativeEntry
+
+      - name: Upload standalone SQLite native addon
+        uses: actions/upload-artifact@v4
+        with:
+          name: better-sqlite3-native-win32-x64
+          path: artifacts/sqlite-native/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload VSIX artifact
         uses: actions/upload-artifact@v4
