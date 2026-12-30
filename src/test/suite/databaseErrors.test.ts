@@ -75,4 +75,20 @@ suite('Database error classification', () => {
         assert.equal(mapped.code, 'TIMEOUT');
         assert.equal(mapped.retryable, false);
     });
+
+    test('does not mark COMMIT or ROLLBACK failures as retryable', () => {
+        const error = Object.assign(new Error('deadlock'), {
+            code: 'ER_LOCK_DEADLOCK',
+            errno: 1213
+        });
+
+        assert.equal(
+            toDatabaseError(error, 'COMMIT TRANSACTION', 'TRANSACTION_FAILED', 'mysql').retryable,
+            false
+        );
+        assert.equal(
+            toDatabaseError(error, 'ROLLBACK TRANSACTION', 'TRANSACTION_FAILED', 'mysql').retryable,
+            false
+        );
+    });
 });
