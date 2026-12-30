@@ -41,6 +41,9 @@ export class MySqlConnection implements IConnection {
             ssl: this.resolveSsl(this.config.ssl),
             waitForConnections: true,
             connectionLimit: 5,
+            // UPDATE phải báo số dòng khớp WHERE, kể cả khi giá trị không đổi.
+            // Khai báo tường minh để không phụ thuộc default FOUND_ROWS của mysql2.
+            flags: ['FOUND_ROWS'],
             namedPlaceholders: false
         });
 
