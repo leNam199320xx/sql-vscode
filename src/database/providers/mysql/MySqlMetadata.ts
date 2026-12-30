@@ -105,7 +105,7 @@ export class MySqlMetadata implements IMetadataProvider {
         sql: string,
         values: unknown[]
     ): Promise<T[]> {
-        const [rows] = await this.connection.getPool().query(sql, values);
+        const [rows] = await this.connection.getPool().query({ sql, timeout: this.connection.requestTimeout }, values);
         return rows as T[];
     }
 
