@@ -164,7 +164,10 @@ function makeValue(
                         ? `MOCK-${String(rowIndex + 1).padStart(6, '0')}`
                         : `Mock ${column.columnName} ${rowIndex + 1}`;
 
-    return maxLength && maxLength > 0 ? base.slice(0, maxLength) : base;
+    if (maxLength && maxLength > 0 && base.length > maxLength) {
+        return (rowIndex + 1).toString(36).toUpperCase().padStart(maxLength, '0').slice(-maxLength);
+    }
+    return base;
 }
 
 export function generateMockInsertSql(
