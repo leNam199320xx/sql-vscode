@@ -62,6 +62,14 @@ export class PostgresConnection implements IConnection {
         }
     }
 
+    async discardClient(client: Client): Promise<void> {
+        if (this.client === client) {
+            this.client = null;
+        }
+
+        await client.end().catch(() => undefined);
+    }
+
     async testConnection(): Promise<boolean> {
         try {
             await this.connect();
