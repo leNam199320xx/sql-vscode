@@ -54,6 +54,8 @@ export class SqliteTransaction implements ITransaction, CrudStatementExecutor {
             this.db.exec('COMMIT');
             this.finalized = true;
         } catch (error) {
+            this.finalized = true;
+            await this.onDiscard?.();
             throw new DatabaseError(
                 `COMMIT failed: ${error instanceof Error ? error.message : String(error)}`,
                 'TRANSACTION_FAILED',
