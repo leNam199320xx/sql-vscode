@@ -240,6 +240,27 @@ SELECT TOP 100 * FROM INFORMATION_SCHEMA.TABLES`;
         runner,
         saveHandler,
         exportHandler,
+        saveSqlFile: async sql => {
+            const target = await vscode.window.showSaveDialog({
+                defaultUri: vscode.Uri.file('query.sql'),
+                filters: { 'SQL Files': ['sql'] },
+                saveLabel: 'Lưu SQL'
+            });
+            if (!target) {
+                return;
+            }
+            const fileUri = target.fsPath.toLowerCase().endsWith('.sql')
+                ? target
+                : vscode.Uri.file(target.fsPath + '.sql');
+            await vscode.workspace.fs.writeFile(
+                fileUri,
+                Buffer.from(sql, 'utf8')
+            );
+            await vscode.commands.executeCommand('sql-table-reader.refreshFiles');
+            vscode.window.showInformationMessage(
+                `Đã lưu file SQL: ${fileUri.fsPath}`
+            );
+        },
         openVirtualJoin: async target => {
             const targetConfig = target.database
                 ? await withDatabase(
