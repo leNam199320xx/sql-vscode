@@ -7,7 +7,7 @@ import type {
 } from '../contracts/providerTypes';
 
 import { DatabaseError } from '../contracts/providerTypes';
-import { toDatabaseError } from '../common/errors';
+import { isDatabaseTimeout, toDatabaseError } from '../common/errors';
 
 export class MySqlConnection implements IConnection {
     private pool: Pool | null = null;
@@ -46,13 +46,20 @@ export class MySqlConnection implements IConnection {
 
         try {
             const connection = await pool.getConnection();
+            let reusable = true;
             try {
                 await connection.query({
                     sql: 'SELECT 1',
                     timeout: this.requestTimeout
                 });
+            } catch (error) {
+                if (isDatabaseTimeout(error, 'mysql')) {
+                    reusable = false;
+                    connection.destroy();
+                }
+                throw error;
             } finally {
-                connection.release();
+                if (reusable) connection.release();
             }
             this.pool = pool;
         } catch (error) {
@@ -81,13 +88,20 @@ export class MySqlConnection implements IConnection {
         try {
             await this.connect();
             const connection = await this.getPool().getConnection();
+            let reusable = true;
             try {
                 await connection.query({
                     sql: 'SELECT 1',
                     timeout: this.requestTimeout
                 });
+            } catch (error) {
+                if (isDatabaseTimeout(error, 'mysql')) {
+                    reusable = false;
+                    connection.destroy();
+                }
+                throw error;
             } finally {
-                connection.release();
+                if (reusable) connection.release();
             }
             return true;
         } catch {
