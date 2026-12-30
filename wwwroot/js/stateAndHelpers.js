@@ -70,7 +70,7 @@ function createGridResultState(result = {}) {
             result.displayLabels &&
             typeof result.displayLabels === 'object'
                 ? result.displayLabels
-                : { columns: {} },
+                : { columns: {}, globalValues: {} },
 
         schemaMap:
             result.schemaMap &&
