@@ -340,30 +340,7 @@ export interface TableSaveResult {
 }
 
 function q8QuoteTableName(tableName: string): string {
-    const parts = tableName.split('.');
-
-    if (parts.length < 1 || parts.length > 3) {
-        throw new Error('Tên bảng không hợp lệ.');
-    }
-
-    return parts.map(part => {
-        let identifier = part.trim();
-
-        if (
-            identifier.startsWith('[') &&
-            identifier.endsWith(']')
-        ) {
-            identifier = identifier
-                .slice(1, -1)
-                .replace(/]]/g, ']');
-        }
-
-        if (!identifier) {
-            throw new Error('Tên bảng không được để trống.');
-        }
-
-        return `[${identifier.replace(/]/g, ']]')}]`;
-    }).join('.');
+    return quoteTableName(tableName);
 }
 
 function q8QuoteColumnName(columnName: string): string {
