@@ -86,8 +86,11 @@ export function toDatabaseError(
 
     const message = error instanceof Error ? error.message : String(error);
     const timedOut = isDatabaseTimeout(error, provider);
+    const detail = timedOut && provider === 'mysql'
+        ? `${message} The client stopped waiting, but MySQL may still complete the statement; verify the data before retrying.`
+        : message;
 
-    return new DatabaseError(`${operation}: ${message}`, timedOut ? 'TIMEOUT' : code, {
+    return new DatabaseError(`${operation}: ${detail}`, timedOut ? 'TIMEOUT' : code, {
         provider,
         cause: error,
         // Retryable is metadata only; callers must still ensure the whole
