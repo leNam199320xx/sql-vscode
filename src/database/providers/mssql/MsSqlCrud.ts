@@ -392,7 +392,7 @@ export class MsSqlCrud implements ICrudProvider {
                         return `${this.quoteIdentifier(key)} IS NULL`;
                     }
                     const parameter = `@p${values.length}`;
-                    values.push(value);
+                    values.push(this.normalizeValue(value));
                     return `${this.quoteIdentifier(key)} = ${parameter}`;
                 });
                 const result = await options.executor.execute(
