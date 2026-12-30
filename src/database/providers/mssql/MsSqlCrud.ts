@@ -181,6 +181,14 @@ export class MsSqlCrud implements ICrudProvider {
     }
 
     private assertNoReturning(options?: CrudOptions): void {
+        if (options?.executor) {
+            throw new DatabaseError(
+                'SQL Server CRUD transaction executor is not supported by this provider yet.',
+                'NOT_SUPPORTED',
+                { provider: 'mssql' }
+            );
+        }
+
         if (options?.returningColumns && options.returningColumns.length > 0) {
             throw new DatabaseError(
                 'SQL Server INSERT/UPDATE/DELETE RETURNING is not supported by this provider yet.',
