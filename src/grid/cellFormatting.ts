@@ -4,7 +4,7 @@ import { escapeHtml } from './htmlEscaping';
 /**
  * Chuyển giá trị SQL thành nội dung hiển thị trong Grid.
  */
-function formatResultCell(
+export function formatResultCell(
     value: any,
     columnName?: string,
     displayLabels?: ResolvedDisplayLabels
@@ -47,7 +47,7 @@ function formatResultCell(
         : rawValue;
 }
 
-function formatResultCellHtml(
+export function formatResultCellHtml(
     value: any,
     columnName: string,
     displayLabels?: ResolvedDisplayLabels
@@ -84,7 +84,7 @@ function formatResultCellHtml(
     >${escapeHtml(text)}</button>`;
 }
 
-function formatColumnName(
+export function formatColumnName(
     columnName: string,
     displayLabels?: ResolvedDisplayLabels
 ): string {
