@@ -309,12 +309,13 @@ function toColumnSchemaArray(
 export async function providerFetchDatabaseList(
     cfg: NamedSqlConfig
 ): Promise<string[]> {
-    const provider = getProviderForConfig(cfg);
-    if (provider) {
-        return withProviderTransactionLock(
-            cfg,
-            () => provider.getDatabases()
-        );
+    const locked = await withLockedProvider(
+        cfg,
+        provider => provider.getDatabases()
+    );
+
+    if (locked.handled) {
+        return locked.value;
     }
     return legacyFetchDatabaseList(cfg);
 }
@@ -323,13 +324,13 @@ export async function providerFetchSchemaList(
     cfg: NamedSqlConfig,
     database?: string
 ): Promise<string[]> {
-    const provider = getProviderForConfig(cfg);
+    const locked = await withLockedProvider(
+        cfg,
+        provider => provider.getSchemas(database)
+    );
 
-    if (provider) {
-        return withProviderTransactionLock(
-            cfg,
-            () => provider.getSchemas(database)
-        );
+    if (locked.handled) {
+        return locked.value;
     }
 
     const { fetchSchemaList } = await import('./metadataService.js');
@@ -339,14 +340,13 @@ export async function providerFetchSchemaList(
 export async function providerFetchTableList(
     cfg: NamedSqlConfig
 ): Promise<string[]> {
-    const provider = getProviderForConfig(cfg);
+    const locked = await withLockedProvider(
+        cfg,
+        provider => provider.getTables()
+    );
 
-    if (provider) {
-        const tables = await withProviderTransactionLock(
-            cfg,
-            () => provider.getTables()
-        );
-        return tables.map(t => `${t.schema ?? ''}.${t.name}`);
+    if (locked.handled) {
+        return locked.value.map(t => `${t.schema ?? ''}.${t.name}`);
     }
 
     const { fetchTableList } = await import('./metadataService.js');
@@ -357,14 +357,13 @@ export async function providerFetchTableListInDatabase(
     cfg: NamedSqlConfig,
     database: string
 ): Promise<string[]> {
-    const provider = getProviderForConfig(cfg);
+    const locked = await withLockedProvider(
+        cfg,
+        provider => provider.getTables(database)
+    );
 
-    if (provider) {
-        const tables = await withProviderTransactionLock(
-            cfg,
-            () => provider.getTables(database)
-        );
-        return tables.map(t => `${t.schema ?? ''}.${t.name}`);
+    if (locked.handled) {
+        return locked.value.map(t => `${t.schema ?? ''}.${t.name}`);
     }
 
     const { fetchTableListInDatabase } = await import('./metadataService.js');
@@ -374,14 +373,13 @@ export async function providerFetchTableListInDatabase(
 export async function providerFetchViewList(
     cfg: NamedSqlConfig
 ): Promise<string[]> {
-    const provider = getProviderForConfig(cfg);
+    const locked = await withLockedProvider(
+        cfg,
+        provider => provider.getViews()
+    );
 
-    if (provider) {
-        const views = await withProviderTransactionLock(
-            cfg,
-            () => provider.getViews()
-        );
-        return views.map(v => `${v.schema ?? ''}.${v.name}`);
+    if (locked.handled) {
+        return locked.value.map(v => `${v.schema ?? ''}.${v.name}`);
     }
 
     const { fetchViewList } = await import('./metadataService.js');
@@ -391,13 +389,16 @@ export async function providerFetchViewList(
 export async function providerFetchStoredProcedureList(
     cfg: NamedSqlConfig
 ): Promise<string[]> {
-    const provider = getProviderForConfig(cfg);
-
-    if (provider) {
-        return withProviderTransactionLock(cfg, async () => {
+    const locked = await withLockedProvider(
+        cfg,
+        async provider => {
             const procs = await provider.getStoredProcedures();
             return procs.map(p => `${p.schema ?? ''}.${p.name}`);
-        });
+        }
+    );
+
+    if (locked.handled) {
+        return locked.value;
     }
 
     const { fetchStoredProcedureList } = await import('./metadataService.js');
