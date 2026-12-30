@@ -172,7 +172,10 @@ export class MySqlProvider {
             }
 
             beginAttempted = true;
-            await connection.beginTransaction();
+            await connection.query({
+                sql: 'START TRANSACTION',
+                timeout: this.connection.requestTimeout
+            });
 
             return new MySqlTransaction(connection, this.connection.requestTimeout);
         } catch (error) {
