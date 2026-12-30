@@ -235,8 +235,8 @@ export class SqliteMetadata implements IMetadataProvider {
         return this.run(
             `Lấy foreign key của ${tableName}`,
             () => {
-                const rows = this.connection
-                    .getDatabase()
+                const db = this.connection.getDatabase();
+                const rows = db
                     .prepare('SELECT * FROM pragma_foreign_key_list(?)')
                     .all(tableName) as PragmaForeignKey[];
 
@@ -261,16 +261,27 @@ export class SqliteMetadata implements IMetadataProvider {
                     }
 
                     group.columns.push(row.from);
-                    group.referencedColumns.push(row.to ?? 'rowid');
+                    group.referencedColumns.push(row.to ?? '');
                 }
 
-                return Array.from(groups.values()).map(group => ({
-                    name: group.name,
-                    columns: group.columns,
-                    referencedSchema: 'main',
-                    referencedTable: group.referencedTable,
-                    referencedColumns: group.referencedColumns
-                }));
+                return Array.from(groups.values()).map(group => {
+                    const primaryKeys = group.referencedColumns.includes('')
+                        ? (db.prepare(
+                            'SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk'
+                        ).all(group.referencedTable) as Array<{ name: string }>)
+                            .map(column => column.name)
+                        : [];
+
+                    return {
+                        name: group.name,
+                        columns: group.columns,
+                        referencedSchema: 'main',
+                        referencedTable: group.referencedTable,
+                        referencedColumns: group.referencedColumns.map(
+                            (column, index) => column || primaryKeys[index] || ''
+                        )
+                    };
+                });
             }
         );
     }
