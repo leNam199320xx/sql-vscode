@@ -19,9 +19,21 @@ suite('generateMockInsertSql', () => {
 
         assert.deepStrictEqual(result.columns, ['Name', 'IsActive']);
         assert.strictEqual(result.rowCount, 3);
+        assert.strictEqual(result.statements.length, 1);
         assert.match(result.sql, /INSERT INTO \[dbo\]\.\[Users\]/);
         assert.match(result.sql, /\('Mock Name 1', 1\)/);
         assert.match(result.sql, /\('Mock Name 3', 1\)/);
+    });
+
+    test('splits large generation into safe batches', () => {
+        const result = generateMockInsertSql(
+            { provider: 'mssql' },
+            'dbo.Users',
+            [{ columnName: 'Name', dataType: 'varchar', isNullable: false, isIdentity: false }],
+            { rowCount: 1200, includeNullableValues: false }
+        );
+        assert.strictEqual(result.statements.length, 3);
+        assert.strictEqual((result.sql.match(/INSERT INTO/g) ?? []).length, 3);
     });
 
     test('quotes identifiers according to provider', () => {
