@@ -6,12 +6,12 @@ Extension hỗ trợ kết nối, truy vấn và quản lý dữ liệu trên nh
 
 ### Kết nối và Sidebar
 
-- Quản lý nhiều kết nối SQL Server qua VS Code Settings.
+- Quản lý nhiều kết nối tới SQL Server, SQLite, MySQL và PostgreSQL qua VS Code Settings; mỗi kết nối chọn provider riêng.
 - Duyệt **Tables**, **Views** và **Stored Procedures** trực tiếp trên Sidebar.
 - Xem định nghĩa View và Stored Procedure trong SQL Editor.
 - Xem danh sách các bảng được một Stored Procedure tham chiếu.
 - Tìm nhanh đối tượng trong Sidebar; tự động làm mới giao diện khi cấu hình kết nối thay đổi.
-- Cache danh sách bảng và metadata cột để giảm số lần truy vấn SQL Server.
+- Cache danh sách đối tượng và metadata cột để giảm số lần truy vấn database.
 - Mở nhanh SQL Editor từ database đang chọn.
 
 ### Data Grid
@@ -32,8 +32,8 @@ Extension hỗ trợ kết nối, truy vấn và quản lý dữ liệu trên nh
 - Gợi ý bảng, cột và từ khóa dựa trên metadata của kết nối hiện tại.
 - Chạy toàn bộ câu SQL hoặc chỉ vùng đang chọn.
 - Hỗ trợ câu SQL chứa `GO`, được tách thành nhiều batch và chạy lần lượt.
-- Hiển thị nhiều Result Set riêng biệt.
-- Hủy truy vấn đang chạy.
+- Hiển thị nhiều Result Set riêng biệt khi provider hỗ trợ (hiện tại capability này được bật cho SQL Server).
+- Gửi yêu cầu hủy truy vấn đang chạy; khả năng dừng thực thi thực tế phụ thuộc provider/driver.
 - Chỉnh sửa, lưu và làm mới từng Result Set khi Result Set đó được xác định là có thể sửa.
 - Các `SELECT` đơn bảng có `WHERE` vẫn giữ khả năng chỉnh sửa nếu chứa đủ khóa chính; `JOIN` cấp ngoài cùng và truy vấn tổng hợp vẫn là chỉ đọc.
 - Format câu SQL bằng `sql-formatter`.
@@ -74,9 +74,9 @@ Extension hỗ trợ kết nối, truy vấn và quản lý dữ liệu trên nh
 ### Kiểm tra dữ liệu hôm nay
 
 - Cấu hình một hoặc nhiều nguồn kiểm tra cho mỗi bảng đích.
-- Chuột phải vào bảng ở Sidebar và chọn **SQL Server: Kiểm tra dữ liệu hôm nay**.
+- Với kết nối SQL Server, chuột phải vào bảng ở Sidebar và chọn **SQL Server: Kiểm tra dữ liệu hôm nay**.
 - Có thể chọn **SQL Server: Kiểm tra dữ liệu theo ngày...** và nhập ngày `DD/MM/YYYY` để kiểm tra dữ liệu lịch sử.
-- Mỗi câu SQL có thể dùng `@today` và `@tomorrow`; hai biến được tính từ `GETDATE()` của SQL Server để tránh lệch ngày/múi giờ với máy chạy VS Code. Cột đầu tiên của dòng đầu tiên phải trả về số.
+- Tính năng kiểm tra dữ liệu hiện dành cho SQL Server. Mỗi câu SQL có thể dùng `@today` và `@tomorrow`; hai biến được tính từ `GETDATE()` của SQL Server để tránh lệch ngày/múi giờ với máy chạy VS Code. Cột đầu tiên của dòng đầu tiên phải trả về số.
 - Giá trị lớn hơn `0` được xem là nguồn đã có dữ liệu thành công hôm nay.
 - Khi tất cả nguồn thành công, item bảng hiện icon tick xanh. Nếu còn nguồn chưa đủ dữ liệu, item hiện cảnh báo và tooltip chi tiết.
 - Cấu hình được lưu trong `sql-data-checks.json`.
@@ -108,7 +108,7 @@ Ví dụ:
 }
 ```
 
-Mỗi `check` bắt buộc có `database`; câu SQL được chạy sau `USE [database]` nên có thể kiểm tra log từ nhiều database khác nhau trên cùng server/connection. Chạy lệnh **SQL Server: Cấu hình kiểm tra dữ liệu hôm nay** để tạo/mở file. Khi kiểm tra theo ngày cụ thể, trạng thái trên Sidebar hiển thị ngày đã chọn để phân biệt với kết quả hôm nay.
+Mỗi `check` bắt buộc có `database`; câu SQL được chạy sau `USE [database]` nên có thể kiểm tra log từ nhiều database khác nhau trên cùng server/connection SQL Server. Chạy lệnh **SQL Server: Cấu hình kiểm tra dữ liệu hôm nay** để tạo/mở file. Khi kiểm tra theo ngày cụ thể, trạng thái trên Sidebar hiển thị ngày đã chọn để phân biệt với kết quả hôm nay.
 
 ### Nhãn hiển thị cho cột và giá trị
 
@@ -162,7 +162,7 @@ Trong mẫu trên, cột `Status` hiển thị là `Trạng thái (Status)`; gi�
 
 ## Cấu hình kết nối
 
-Mở **SQL Server: Cấu hình kết nối (Settings)** và thêm các kết nối vào `sql-table-reader.connections`.
+Mở **SQL Server: Cấu hình kết nối (Settings)** và thêm các kết nối vào `sql-table-reader.connections`. Tên lệnh và setting giữ namespace cũ để tương thích; danh sách kết nối có thể chứa nhiều provider.
 
 Ví dụ:
 
@@ -223,14 +223,83 @@ Tùy chọn chu kỳ theo dõi bảng:
 
 ## Cơ sở dữ liệu được hỗ trợ
 
-Extension hỗ trợ kết nối qua provider abstraction, cho phép chạy trên nhiều loại database khác nhau thông qua cùng một giao diện. Provider được chọn bằng trường `provider` trong cấu hình kết nối (`sql-table-reader.connections`). Nếu không chỉ định, mặc định là `mssql`.
+Extension sử dụng kiến trúc **provider abstraction**. Các chức năng chung gọi qua contract thống nhất; từng provider chịu trách nhiệm kết nối, SQL dialect, metadata, CRUD và transaction theo đặc điểm của database tương ứng. Provider được chọn bằng trường `provider` trong từng phần tử của `sql-table-reader.connections`. Nếu bỏ trống, extension mặc định dùng `mssql` để giữ tương thích với cấu hình cũ.
 
-| Provider | Giá trị `provider` | Driver | Kết nối mặc định | Đặc điểm nổi bật |
-|----------|-------------------|--------|------------------|------------------|
-| SQL Server | `mssql` | `mssql` | `1433` | Pooling, nhiều result set, stored procedure, hàm, transactions, CRUD |
-| SQLite | `sqlite` | `better-sqlite3` | file `.db` | Không cần server, transactions, CRUD với `RETURNING`, metadata qua pragma |
-| MySQL | `mysql` | `mysql2` | `3306` | Transactions, stored procedure, hàm, views, CRUD |
-| PostgreSQL | `postgres` | `pg` | `5432` | Transactions, `RETURNING`, views, stored procedure, hàm, CRUD |
+| Database | Giá trị `provider` | Node.js driver | Cổng/định danh mặc định | Ghi chú |
+|---|---|---|---|---|
+| SQL Server | `mssql` | `mssql` | `1433` | Provider mặc định; hỗ trợ nhiều Result Set và batch mode trong capability hiện tại. |
+| SQLite | `sqlite` | `better-sqlite3` | Đường dẫn file `.db` | Embedded database, không cần server; hỗ trợ `RETURNING`. |
+| MySQL | `mysql` | `mysql2` | `3306` | Hỗ trợ pooling và transaction. |
+| PostgreSQL | `postgres` | `pg` | `5432` | Hỗ trợ `RETURNING` và transaction. |
+
+### Provider capability matrix
+
+Bảng dưới đây phản ánh các cờ capability được khai báo trong implementation hiện tại của extension, không phải toàn bộ tính năng mà hệ quản trị database có thể hỗ trợ ở cấp engine.
+
+| Capability | SQL Server | SQLite | MySQL | PostgreSQL |
+|---|:---:|:---:|:---:|:---:|
+| Multiple Result Sets | ✓ | — | — | — |
+| Transactions | ✓ | ✓ | ✓ | ✓ |
+| Stored Procedures | ✓ | — | ✓ | ✓ |
+| Functions (metadata/provider support) | ✓ | — | ✓ | ✓ |
+| Schemas (provider capability) | ✓ | ✓ | ✓ | ✓ |
+| Views | ✓ | ✓ | ✓ | ✓ |
+| Materialized Views | — | — | — | — |
+| `RETURNING` clause | — | ✓ | — | ✓ |
+| Parameterized Queries | ✓ | ✓ | ✓ | ✓ |
+| Connection Pooling | ✓ | — | ✓ | — |
+| Provider-level Streaming | — | — | — | — |
+| Provider-level Cancellation | — | — | — | — |
+| Batch Mode | ✓ | — | — | — |
+
+**Lưu ý khi đọc matrix:**
+- `—` nghĩa là provider hiện không công bố capability đó qua contract; không nhất thiết có nghĩa database engine hoàn toàn không có tính năng tương tự.
+- Export lớn vẫn có streaming ở tầng export của extension; điều đó khác với capability streaming trực tiếp của provider.
+- Giao diện có thể gửi yêu cầu hủy truy vấn, nhưng các provider hiện chưa công bố khả năng cancellation ở cấp provider. Không nên hiểu nút Hủy là bảo đảm server đã dừng câu SQL.
+- SQLite dùng đường dẫn file ở trường `database`; không cần `server`, `port` hoặc dịch vụ database riêng.
+
+### Cấu trúc dự án
+
+```text
+sql-vscode/
+├── .github/
+│   └── workflows/              # CI workflow
+├── .vscode/                    # Cấu hình debug, task và workspace cho VS Code
+├── src/
+│   ├── commands/                # Command handlers và panel của extension
+│   │   └── queryEditor/         # Session, execution, message handling và Result Set CRUD
+│   ├── database/                # Facade/service và nghiệp vụ database dùng chung
+│   │   ├── providers/
+│   │   │   ├── contracts/       # Interface và type contracts giữa core và provider
+│   │   │   ├── common/          # Tiện ích dùng chung, mutex và xử lý lỗi
+│   │   │   ├── mssql/           # SQL Server provider, dialect, metadata, CRUD, transaction
+│   │   │   ├── sqlite/          # SQLite provider, dialect, metadata, CRUD, transaction
+│   │   │   ├── mysql/           # MySQL provider, dialect, metadata, CRUD, transaction
+│   │   │   └── postgres/        # PostgreSQL provider, dialect, metadata, CRUD, transaction
+│   │   └── query/               # Query execution, parameterized query và export query
+│   ├── export/                  # Full export và ghi dữ liệu dạng streaming
+│   ├── test/                    # Unit/integration test của extension và database layer
+│   ├── extension.ts             # Extension activation và đăng ký command/provider
+│   ├── dbTreeProvider.ts        # Database Explorer tree
+│   ├── fileTreeProvider.ts      # SQL Script tree
+│   ├── gridView.ts              # Webview Data Grid
+│   └── sqlService.ts            # Facade tương thích cho các service SQL
+├── wwwroot/
+│   ├── js/                      # JavaScript phía Webview
+│   │   ├── sqlEditor/           # Lexer, highlighter, autocomplete, editor actions/UI
+│   │   └── vendor/              # Thư viện vendor (sql-formatter)
+│   ├── index.html               # Webview markup
+│   └── grid.css                 # Webview styles
+├── package.json                 # Extension manifest, scripts và dependencies
+├── package-lock.json
+├── esbuild.js                   # Build configuration
+├── eslint.config.mjs            # ESLint configuration
+└── README.md
+```
+
+**Luồng kiến trúc database:** `commands / webview` → `database services` → `ProviderFactory / ProviderRegistry` → `IDatabaseProvider` contracts → provider cụ thể (`mssql`, `sqlite`, `mysql`, `postgres`). SQL dialect, metadata, CRUD và transaction được triển khai riêng theo provider; các service phía trên dùng contract chung khi có thể.
+
+Tên command hiện vẫn dùng tiền tố `SQL Server:` và setting vẫn là `sql-table-reader.*` để tránh phá vỡ trải nghiệm/cấu hình cũ. Tiền tố này là tên hiển thị/namespace lịch sử, không có nghĩa mọi provider đều là SQL Server.
 
 ### Cấu hình kết nối cho từng provider
 
