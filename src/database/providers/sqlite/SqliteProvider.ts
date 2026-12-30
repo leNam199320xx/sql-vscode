@@ -143,7 +143,11 @@ export class SqliteProvider implements IDatabaseProvider {
             }
 
             const db = this.connection.getDatabase();
-            db.exec('BEGIN');
+
+            // CRUD transaction luôn có ghi: lấy write reservation ngay từ đầu,
+            // tránh deferred transaction nâng cấp từ read sang write rồi SQLITE_BUSY.
+            db.exec('BEGIN IMMEDIATE');
+
             return new SqliteTransaction(
                 db,
                 () => this.connection.discardDatabase(db)
