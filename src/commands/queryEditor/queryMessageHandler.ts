@@ -26,6 +26,7 @@ export interface QueryMessageHandlerOptions {
     runner: QueryEditorRunner;
     saveHandler: ResultSetSaveHandler;
     exportHandler: QueryExportHandler;
+    saveSqlFile: (sql: string) => Promise<void>;
     createTableScript: (schema: string, table: string) => Promise<string>;
     getTableSchemas: (
         tableNames: string[]
@@ -79,6 +80,7 @@ export class QueryMessageHandler {
     private readonly runner: QueryEditorRunner;
     private readonly saveHandler: ResultSetSaveHandler;
     private readonly exportHandler: QueryExportHandler;
+    private readonly saveSqlFile: (sql: string) => Promise<void>;
     private readonly createTableScript: (schema: string, table: string) => Promise<string>;
     private readonly getTableSchemas: (
         tableNames: string[]
@@ -97,6 +99,7 @@ export class QueryMessageHandler {
         this.runner = options.runner;
         this.saveHandler = options.saveHandler;
         this.exportHandler = options.exportHandler;
+        this.saveSqlFile = options.saveSqlFile;
         this.createTableScript = options.createTableScript;
         this.getTableSchemas = options.getTableSchemas;
         this.openVirtualJoin = options.openVirtualJoin;
@@ -142,6 +145,24 @@ export class QueryMessageHandler {
                             message.noCache === true
                         );
 
+                        break;
+                    }
+
+                    case 'saveSqlFile': {
+                        if (typeof message.sql !== 'string' || !message.sql.trim()) {
+                            postWebviewToast(this.panel, 'warning', 'Không có nội dung SQL để lưu.');
+                            break;
+                        }
+                        try {
+                            await this.saveSqlFile(message.sql);
+                        } catch (error) {
+                            postWebviewToast(
+                                this.panel,
+                                'error',
+                                'Không thể lưu file SQL: ' +
+                                    (error instanceof Error ? error.message : String(error))
+                            );
+                        }
                         break;
                     }
 
