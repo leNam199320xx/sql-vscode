@@ -79,8 +79,8 @@ export class MySqlProvider {
         const values = (parameters ?? []).map(parameter => parameter.value);
         const pool = this.connection.getPool();
         const [result, fields] = values.length > 0
-            ? await pool.execute(query, values as any[])
-            : await pool.query(query);
+            ? await pool.execute({ sql: query, timeout: this.connection.requestTimeout }, values as any[])
+            : await pool.query({ sql: query, timeout: this.connection.requestTimeout });
 
         if (Array.isArray(result)) {
             const rows = result as Row[];
