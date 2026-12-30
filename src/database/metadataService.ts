@@ -528,6 +528,11 @@ SELECT
     c.is_nullable AS isNullable,
     c.is_identity AS isIdentity,
     c.is_computed AS isComputed,
+    CASE
+        WHEN c.max_length = -1 THEN NULL
+        WHEN t.name IN ('nchar', 'nvarchar') THEN c.max_length / 2
+        ELSE c.max_length
+    END AS maxLength,
 
     CAST(
         CASE
