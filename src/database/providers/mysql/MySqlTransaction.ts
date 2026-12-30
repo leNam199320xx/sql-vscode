@@ -1,6 +1,7 @@
 
 import type { PoolConnection } from 'mysql2/promise';
 
+import { DatabaseError } from '../contracts/providerTypes';
 import type { ITransaction } from '../contracts/ITransaction';
 import type { CrudStatementExecutor } from '../contracts/ICrudProvider';
 import { isDatabaseTimeout, toDatabaseError } from '../common/errors';
@@ -85,20 +86,36 @@ export class MySqlTransaction
                 );
             }
 
+            let rollbackError: unknown;
             try {
                 await this.connection.query({
                     sql: 'ROLLBACK',
                     timeout: this.requestTimeout
                 });
-            } catch (rollbackError) {
+            } catch (failure) {
+                rollbackError = failure;
                 console.error(
                     '[MySQL Transaction] Rollback after commit failure:',
-                    rollbackError
+                    failure
                 );
             } finally {
                 this.active = false;
                 // COMMIT outcome is uncertain; never return this connection to the pool.
                 this.connection.destroy();
+            }
+
+            if (rollbackError) {
+                throw new DatabaseError(
+                    `COMMIT failed: ${error instanceof Error ? error.message : String(error)}. ROLLBACK also failed: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}. Verify database state before retrying.`,
+                    'TRANSACTION_FAILED',
+                    {
+                        provider: 'mysql',
+                        cause: new AggregateError(
+                            [error, rollbackError],
+                            'MySQL COMMIT and rollback both failed.'
+                        )
+                    }
+                );
             }
 
             throw toDatabaseError(
