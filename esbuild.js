@@ -35,7 +35,7 @@ async function main() {
 		sourcesContent: false,
 		platform: 'node',
 		outfile: 'dist/extension.js',
-		external: ['vscode', 'mssql'], // <-- 1. Thêm 'mssql' vào đây
+		external: ['vscode', 'mssql', 'better-sqlite3'], // Native addon must load from node_modules at runtime
 		logLevel: 'info',              // <-- 2. Đổi 'silent' thành 'info' để hiện log nếu lỗi
 		plugins: [
 			/* add to the end of plugins array */
