@@ -1097,7 +1097,7 @@ export interface TableSaveResult {
     deleted: number;
 }
 
-export async function providerSaveTableChangesInternal(
+async function providerSaveTableChangesInternal(
     cfg: NamedSqlConfig,
     tableName: string,
     changes: TableChanges,
