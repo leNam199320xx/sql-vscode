@@ -14,11 +14,88 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 /**
  * Tạo cache key cho một bảng.
  */
+function normalizeTableCacheName(tableName: string): string {
+    const input = tableName?.trim();
+
+    if (!input) {
+        throw new Error('Tên bảng không được để trống.');
+    }
+
+    const parts: string[] = [];
+    let current = '';
+    let quote: '[' | '"' | '`' | null = null;
+
+    for (let i = 0; i < input.length; i++) {
+        const char = input[i];
+
+        if (quote !== null) {
+            const closing = quote === '[' ? ']' : quote;
+
+            if (char === closing) {
+                if (input[i + 1] === closing) {
+                    current += closing;
+                    i++;
+                } else {
+                    quote = null;
+                }
+            } else {
+                current += char;
+            }
+
+            continue;
+        }
+
+        if (
+            current.trim().length === 0 &&
+            (char === '[' || char === '"' || char === '`')
+        ) {
+            quote = char as '[' | '"' | '`';
+            continue;
+        }
+
+        if (char === '.') {
+            const part = current.trim();
+
+            if (!part) {
+                throw new Error('Tên bảng không hợp lệ.');
+            }
+
+            parts.push(part);
+            current = '';
+            continue;
+        }
+
+        if (char === ']' || char === '"' || char === '`') {
+            throw new Error('Tên bảng có dấu quote không hợp lệ.');
+        }
+
+        current += char;
+    }
+
+    if (quote !== null) {
+        throw new Error('Tên bảng chưa đóng dấu quote.');
+    }
+
+    const lastPart = current.trim();
+
+    if (!lastPart || parts.length >= 3) {
+        throw new Error('Tên bảng không hợp lệ.');
+    }
+
+    parts.push(lastPart);
+
+    return parts.map(part => part.toLowerCase()).join('.');
+}
+
+/**
+ * Tạo cache key theo tên object đã chuẩn hóa.
+ * Ví dụ dbo.Users và [dbo].[Users] dùng chung cache key.
+ */
 export function getTableCacheKey(
     cfg: NamedSqlConfig,
     tableName: string
 ): string {
-    return `${getConnectionKey(cfg)}::${tableName.toLowerCase()}`;
+    return `${getConnectionKey(cfg)}::${normalizeTableCacheName(tableName)}`;
 }
 
 /**
