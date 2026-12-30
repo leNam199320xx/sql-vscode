@@ -131,6 +131,8 @@ button:hover {
     position: fixed;
     z-index: 10000;
     min-width: 180px;
+    max-height: min(260px, calc(100vh - 16px));
+    overflow-y: auto;
     padding: 4px;
     background: var(--vscode-menu-background);
     border: 1px solid var(--vscode-menu-border);
@@ -141,6 +143,7 @@ button:hover {
     display: block;
 }
 
+.column-options-context-action,
 .value-label-context-action,
 .reload-join-context-action,
 .configure-join-context-action {
@@ -151,6 +154,7 @@ button:hover {
     color: var(--vscode-menu-foreground);
 }
 
+.column-options-context-action:hover,
 .value-label-context-action:hover,
 .reload-join-context-action:hover,
 .configure-join-context-action:hover {
