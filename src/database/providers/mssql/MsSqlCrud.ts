@@ -157,7 +157,8 @@ export class MsSqlCrud implements ICrudProvider {
 
     private async resolveWhere(
         where: Record<string, unknown>,
-        primaryKeyColumns: string[]
+        primaryKeyColumns: string[],
+        columns: DatabaseColumnInfo[]
     ): Promise<LegacyRow> {
         if (Object.keys(where).length === 0) {
             throw new DatabaseError(
@@ -167,13 +168,20 @@ export class MsSqlCrud implements ICrudProvider {
             );
         }
 
+        const allowed = new Set(columns.map(column => column.name.toLowerCase()));
+        const seen = new Set<string>();
+
         for (const [key, value] of Object.entries(where)) {
+            const normalized = key.toLowerCase();
+            if (seen.has(normalized)) {
+                throw new DatabaseError(`Duplicate WHERE column "${key}".`, 'INVALID_ARGUMENT', { provider: 'mssql' });
+            }
+            seen.add(normalized);
+            if (!allowed.has(normalized)) {
+                throw new DatabaseError(`UPDATE/DELETE: unknown column "${key}".`, 'INVALID_ARGUMENT', { provider: 'mssql' });
+            }
             if (value === undefined) {
-                throw new DatabaseError(
-                    `WHERE value for "${key}" must not be undefined.`,
-                    'INVALID_ARGUMENT',
-                    { provider: 'mssql' }
-                );
+                throw new DatabaseError(`WHERE value for "${key}" must not be undefined.`, 'INVALID_ARGUMENT', { provider: 'mssql' });
             }
         }
 
@@ -318,7 +326,8 @@ export class MsSqlCrud implements ICrudProvider {
 
             const originalRow = await this.resolveWhere(
                 where,
-                primaryKeyColumns
+                primaryKeyColumns,
+                columns
             );
             const qualified = this.qualify(table);
 
@@ -377,6 +386,7 @@ export class MsSqlCrud implements ICrudProvider {
         try {
             this.assertNoReturning(options);
 
+            const columns = await this.getColumns(table);
             const primaryKeyColumns = await this.getPrimaryKeys(table);
             const originalRow = await this.resolveWhere(
                 where,
