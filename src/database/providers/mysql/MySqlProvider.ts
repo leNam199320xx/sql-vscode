@@ -16,7 +16,7 @@ import type {
 } from '../contracts/providerTypes';
 import type { CrudOptions, CrudResult } from '../contracts/ICrudProvider';
 import type { ITransaction } from '../contracts/ITransaction';
-import { toDatabaseError } from '../common/errors';
+import { isDatabaseTimeout, toDatabaseError } from '../common/errors';
 
 import { MySqlConnection } from './MySqlConnection';
 import { MySqlMetadata } from './MySqlMetadata';
@@ -177,7 +177,7 @@ export class MySqlProvider {
             return new MySqlTransaction(connection, this.connection.requestTimeout);
         } catch (error) {
             if (connection) {
-                if (beginAttempted) {
+                if (beginAttempted || isDatabaseTimeout(error, 'mysql')) {
                     connection.destroy();
                 } else {
                     connection.release();
