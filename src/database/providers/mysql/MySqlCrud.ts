@@ -310,7 +310,10 @@ export class MySqlCrud implements ICrudProvider {
             const columns = await this.getColumns(table);
             const primaryKeyColumns = await this.getPrimaryKeys(table);
             const resolved = this.resolveData(data, columns);
-            const setValues = this.buildSet(resolved, columns, primaryKeyColumns);
+            const updateValues = Object.fromEntries(
+                Object.entries(resolved).filter(([, value]) => value !== undefined)
+            );
+            const setValues = this.buildSet(updateValues, columns, primaryKeyColumns);
             const { clause, params } = this.buildWhere(
                 where,
                 columns,
