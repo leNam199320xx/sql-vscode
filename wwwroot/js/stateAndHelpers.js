@@ -409,7 +409,10 @@ function setCellDisplayContent(element, columnName, value) {
     menu.setAttribute('aria-hidden', 'true');
     menu.innerHTML = `
         <button type="button" class="value-label-context-action">
-            🏷️ Gắn nhãn giá trị
+            🏷️ Gắn nhãn theo cột
+        </button>
+        <button type="button" class="global-value-label-context-action">
+            🌐 Gắn nhãn chung cho giá trị
         </button>
         <button type="button" class="reload-join-context-action">
             🔄 Reload nhãn join ảo
@@ -493,6 +496,23 @@ function setCellDisplayContent(element, columnName, value) {
             command: 'editValueLabel',
             table: selection.table,
             column: selection.column,
+            value: getRawCellText(selection.rawValue)
+        });
+    });
+
+    menu.querySelector('.global-value-label-context-action').addEventListener('mousedown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const selection = selectedValue;
+        selectedValue = null;
+        menu.classList.remove('visible');
+        menu.setAttribute('aria-hidden', 'true');
+        if (selection?.rawValue === null || selection?.rawValue === undefined) {
+            showToast('Chỉ có thể gắn nhãn chung cho giá trị không NULL.', 'info');
+            return;
+        }
+        vscode.postMessage({
+            command: 'editGlobalValueLabel',
             value: getRawCellText(selection.rawValue)
         });
     });
