@@ -111,7 +111,11 @@ export function registerMockDataCommand(context: vscode.ExtensionContext): void 
                         title: `Đang insert mock data vào ${tableName}`,
                         cancellable: false
                     },
-                    async () => executeCustomSql(config, generated.sql, 1, 100)
+                    async () => {
+                        for (const statement of generated.statements) {
+                            await executeCustomSql(config, statement, 1, 100);
+                        }
+                    }
                 );
                 vscode.window.showInformationMessage(
                     `Đã thực thi lệnh tạo ${generated.rowCount} dòng mock cho ${tableName}.`
