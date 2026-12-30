@@ -203,19 +203,8 @@ export class MsSqlCrud implements ICrudProvider {
             );
         }
 
-        const original: LegacyRow = {};
-
-        for (const primaryKey of primaryKeyColumns) {
-            const match = Object.keys(where).find(
-                key => key.toLowerCase() === primaryKey.toLowerCase()
-            );
-
-            if (match !== undefined) {
-                original[primaryKey] = where[match];
-            }
-        }
-
-        return original;
+        // Giữ cả các cột gốc đã được xác thực để phát hiện lost update.
+        return where as LegacyRow;
     }
 
     private assertNoReturning(options?: CrudOptions): void {
