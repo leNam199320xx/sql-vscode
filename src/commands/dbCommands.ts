@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+
+let dbCommandsRegistered = false;
 import { SqlTreeDataProvider } from '../dbTreeProvider';
 import {
     NamedSqlConfig,
@@ -15,8 +17,13 @@ import {
 } from '../database/dataChecks';
 
 export function registerDbCommands(context: vscode.ExtensionContext) {
+    if (dbCommandsRegistered) {
+        return;
+    }
+    dbCommandsRegistered = true;
+
     const treeProvider = new SqlTreeDataProvider(context);
-    vscode.window.registerTreeDataProvider('sqlConnectionsView', treeProvider);
+    const treeViewRegistration = vscode.window.registerTreeDataProvider('sqlConnectionsView', treeProvider);
 
     const openFromTreeCmd = vscode.commands.registerCommand(
         'sql-table-reader.openTableFromTree',
@@ -303,6 +310,7 @@ export function registerDbCommands(context: vscode.ExtensionContext) {
     });
 
     context.subscriptions.push(
+        treeViewRegistration,
         openFromTreeCmd,
         openQueryEditorCmd,
         refreshTreeCmd,
