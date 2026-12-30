@@ -103,13 +103,24 @@ export class SqliteCrud implements ICrudProvider {
         columns: string[],
         values: unknown[]
     ): { clause: string; params: unknown[] } {
-        const clause = columns
-            .map((column, index) =>
-                `${this.dialect.quoteIdentifier(column)} = ${this.dialect.parameterPlaceholder(index)}`
-            )
-            .join(' AND ');
+        const params: unknown[] = [];
+        const conditions = columns.map((column, index) => {
+            const value = values[index];
+            const identifier = this.dialect.quoteIdentifier(column);
 
-        return { clause, params: values };
+            if (value === null) {
+                return `${identifier} IS NULL`;
+            }
+
+            const placeholder = this.dialect.parameterPlaceholder(params.length);
+            params.push(value);
+            return `${identifier} = ${placeholder}`;
+        });
+
+        return {
+            clause: conditions.join(' AND '),
+            params
+        };
     }
 
     private hasRowid(table: QualifiedObjectName): boolean {
