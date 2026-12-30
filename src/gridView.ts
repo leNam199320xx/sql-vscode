@@ -668,5 +668,5 @@ function buildTableHtml(
         return `<tr data-row-index="${rowIndex}">${chkCell}${actionCell}${cells}</tr>`;
     }).join('');
 
-    return `<table id="dataTable"><thead><tr>${chkHeader}${actionHeader}${headerCells.join('')}</tr></thead><tbody id="tableBody">${rowsHtml}</tbody></table>`;
+    return `<table id="dataTable"><thead><tr>${chkHeader}${actionHeader}${headerCells.join('')}</tr></thead><tbody id="tableBody" data-grid-layout="table">${rowsHtml}</tbody></table>`;
 }
