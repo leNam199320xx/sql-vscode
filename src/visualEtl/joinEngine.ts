@@ -310,6 +310,19 @@ export async function executeVisualEtlJoin(
             await processPartition(partition);
         }
         await emit(true);
+        if (outputBlocks.length === 0) {
+            const emptyBlock = await blockManager.createBlock({
+                workflowId: workflow.id,
+                runId,
+                producerNodeId: node.id,
+                partitionId: 'empty-output',
+                schema: outputSchema,
+                rows: [],
+                consumerNodeIds: downstream
+            });
+            outputBlocks.push(emptyBlock);
+            blocksCreated++;
+        }
         await finishVisualEtlNode(workflow.id, runId, node, 'succeeded', {
             rowsRead, rowsWritten, durationMs: Date.now() - startedAt
         });
