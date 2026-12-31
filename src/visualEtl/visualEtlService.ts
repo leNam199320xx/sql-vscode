@@ -92,10 +92,21 @@ export async function validateVisualEtlWorkflow(workflow: VisualEtlWorkflow): Pr
     const issues: VisualEtlValidationIssue[] = [];
     const nodeIds = new Set<string>();
     const edgeIds = new Set<string>();
+    const groupIds = new Set<string>();
+    for (const group of workflow.groups ?? []) {
+        if (!group.id || groupIds.has(group.id)) {
+            issues.push({ code: 'duplicate-group-id', message: 'Group ID bị trống hoặc trùng lặp.' });
+        }
+        groupIds.add(group.id);
+        if (!group.name?.trim()) issues.push({ code: 'empty-group-name', message: 'Tên Node Group không được để trống.' });
+    }
     const nodesById = new Map(workflow.nodes.map(node => [node.id, node]));
     for (const node of workflow.nodes) {
         if (!node.id || nodeIds.has(node.id)) issues.push({ code: 'duplicate-node-id', message: 'Node ID bị trống hoặc trùng lặp.', nodeId: node.id });
         nodeIds.add(node.id);
+        if (node.groupId && !groupIds.has(node.groupId)) {
+            issues.push({ code: 'missing-node-group', message: 'Node tham chiếu đến Group không tồn tại.', nodeId: node.id });
+        }
         if (!node.name.trim()) issues.push({ code: 'empty-node-name', message: 'Node chưa có tên.', nodeId: node.id });
         if (node.type === 'transform') {
             if (node.config.operation === 'aggregate') {
@@ -266,6 +277,10 @@ export async function saveVisualEtlWorkflow(workflow: VisualEtlWorkflow): Promis
     const { filePath, workflow: current } = await getVisualEtlWorkflow(workflow.id);
     if (workflow.formatVersion !== 1 || !Array.isArray(workflow.nodes) || !Array.isArray(workflow.edges)) {
         throw new Error('Workflow không đúng định dạng.');
+    }
+    workflow.groups = (workflow.groups ?? []).filter(group => workflow.nodes.some(node => node.groupId === group.id));
+    for (const node of workflow.nodes) {
+        if (node.groupId && !workflow.groups.some(group => group.id === node.groupId)) delete node.groupId;
     }
     workflow.createdAt = current.createdAt;
     workflow.updatedAt = new Date().toISOString();
