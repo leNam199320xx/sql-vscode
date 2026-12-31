@@ -316,6 +316,7 @@ export async function enrichResultSets(
         string,
         Promise<{
             primaryKeys: string[];
+            editKeys: string[];
             schema: ColumnSchema[];
         }>
     >();
