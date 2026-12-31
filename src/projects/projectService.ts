@@ -188,6 +188,76 @@ export async function setProjectDefaultConnection(config: NamedSqlConfig): Promi
     await writeManifest(active.manifestPath, active.manifest);
 }
 
+/** Add an existing VS Code connection to this Project without copying credentials. */
+export async function addProjectConnection(config: NamedSqlConfig): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const { getConnectionKey } = await import('../database/connectionPool.js');
+    const connectionKey = getConnectionKey(config);
+    const existing = active.manifest.connections.find(item => item.connectionKey === connectionKey);
+    if (existing) {
+        existing.name = config.name || config.database || config.server || existing.name;
+    } else {
+        active.manifest.connections.push({
+            id: randomUUID(),
+            connectionKey,
+            name: config.name || config.database || config.server || 'Database'
+        });
+    }
+    await writeManifest(active.manifestPath, active.manifest);
+}
+
+/** Replace all Project references to one connection; never changes VS Code settings or credentials. */
+export async function replaceProjectConnection(oldKey: string, config: NamedSqlConfig): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const oldRef = active.manifest.connections.find(item => item.connectionKey === oldKey);
+    if (!oldRef) throw new Error('Connection không tồn tại trong Project.');
+    const { getConnectionKey } = await import('../database/connectionPool.js');
+    const newKey = getConnectionKey(config);
+    if (oldKey === newKey) {
+        oldRef.name = config.name || config.database || config.server || oldRef.name;
+        await writeManifest(active.manifestPath, active.manifest);
+        return;
+    }
+    const newName = config.name || config.database || config.server || 'Database';
+    for (const table of active.manifest.tables) {
+        if (table.connectionKey === oldKey) {
+            table.connectionKey = newKey;
+            table.connectionName = newName;
+            if (table.metadata) {
+                table.metadata.status = 'missing-object';
+                table.metadata.syncedAt = new Date().toISOString();
+                table.metadata.message = 'Connection đã được thay thế. Cần đồng bộ lại metadata.';
+            }
+        }
+    }
+    for (const script of active.manifest.sqlFiles) {
+        if (script.connectionKey === oldKey) script.connectionKey = newKey;
+    }
+    if (active.manifest.defaultConnectionKey === oldKey) active.manifest.defaultConnectionKey = newKey;
+    const replacement = active.manifest.connections.find(item => item.connectionKey === newKey);
+    if (replacement) replacement.name = newName;
+    else active.manifest.connections.push({ id: randomUUID(), connectionKey: newKey, name: newName });
+    active.manifest.connections = active.manifest.connections.filter(item => item.connectionKey !== oldKey);
+    await writeManifest(active.manifestPath, active.manifest);
+}
+
+/** Remove a connection only when no resource or default setting still references it. */
+export async function removeProjectConnection(connectionKey: string): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    if (active.manifest.defaultConnectionKey === connectionKey ||
+        active.manifest.tables.some(item => item.connectionKey === connectionKey) ||
+        active.manifest.sqlFiles.some(item => item.connectionKey === connectionKey)) {
+        throw new Error('Connection đang được Table, SQL Script hoặc cấu hình mặc định sử dụng. Hãy thay thế các tham chiếu trước.');
+    }
+    const before = active.manifest.connections.length;
+    active.manifest.connections = active.manifest.connections.filter(item => item.connectionKey !== connectionKey);
+    if (active.manifest.connections.length === before) throw new Error('Connection không tồn tại trong Project.');
+    await writeManifest(active.manifestPath, active.manifest);
+}
+
 export async function setProjectDefaultSchema(schema: string): Promise<void> {
     const active = await getActiveProject();
     if (!active) throw new Error('Hãy mở một Project trước.');
