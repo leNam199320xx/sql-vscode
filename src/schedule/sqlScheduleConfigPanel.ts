@@ -8,6 +8,7 @@ import {
     updateSqlSchedule,
     type SqlScheduleKind
 } from './sqlScheduler';
+import { validateScheduleSelect } from './scheduleSqlSafety';
 
 function escapeHtml(value: string): string {
     return value.replace(/[&<>"']/g, char => ({
@@ -16,7 +17,7 @@ function escapeHtml(value: string): string {
 }
 
 export async function openSqlScheduleConfig(context: vscode.ExtensionContext, scheduleId?: string): Promise<void> {
-    const configs = loadConfigsFromFile().filter(config => Boolean(config.database));
+    const configs = loadConfigsFromFile().filter(config => Boolean(config.database) && (!config.provider || config.provider === 'mssql'));
     if (!configs.length) {
         vscode.window.showWarningMessage('Chưa có connection. Hãy cấu hình sql-table-reader.connections trước.');
         return;
@@ -91,7 +92,8 @@ if(${JSON.stringify(scheduleId ?? '')}) load(${JSON.stringify(scheduleId ?? '')}
                 enabled: boolean; intervalMinutes?: number; time?: string; weekday?: number; runAt?: number;
             };
             const config = configs[data.connectionIndex];
-            if (!config || !data.name || !data.sql) throw new Error('Tên lịch, connection và SQL là bắt buộc.');\n            if (data.variables !== undefined && (!Array.isArray(data.variables) || data.variables.length > 100)) throw new Error('Variables phải là danh sách tối đa 100 biến.');\n            for (const variable of data.variables ?? []) {\n                if (!variable || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(variable.name) || !['static', 'query'].includes(variable.source)) throw new Error('Cấu hình Dynamic Variable không hợp lệ.');\n                if (variable.source === 'query' && !variable.query?.trim()) throw new Error('Dynamic Variable '+variable.name+' cần câu SELECT.');\n            }
+            if (!config || !data.name || !data.sql) throw new Error('Tên lịch, connection và SQL là bắt buộc.');
+            validateScheduleSelect(data.sql);\n            if (data.variables !== undefined && (!Array.isArray(data.variables) || data.variables.length > 100)) throw new Error('Variables phải là danh sách tối đa 100 biến.');\n            for (const variable of data.variables ?? []) {\n                if (!variable || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(variable.name) || !['static', 'query'].includes(variable.source)) throw new Error('Cấu hình Dynamic Variable không hợp lệ.');\n                if (variable.source === 'query') validateScheduleSelect(variable.query ?? '');\n            }
             if (data.kind === 'interval' && (!Number.isInteger(data.intervalMinutes) || (data.intervalMinutes ?? 0) < 1)) throw new Error('Khoảng lặp phải lớn hơn hoặc bằng 1 phút.');
             if ((data.kind === 'daily' || data.kind === 'weekly') && !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(data.time ?? '')) throw new Error('Giờ chạy không hợp lệ.');
             if (data.kind === 'once' && (!data.runAt || data.runAt <= Date.now())) throw new Error('Thời điểm chạy một lần phải nằm trong tương lai.');
