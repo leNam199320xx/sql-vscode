@@ -30,6 +30,8 @@ export class QueryMessageLabelActions {
                             typeof message.database === 'string'
                                 ? message.database.trim()
                                 : '';
+                        const targetConnection = typeof message.targetConnection === 'string'
+                            ? message.targetConnection.trim() : '';
                         const table =
                             typeof message.table === 'string'
                                 ? message.table.trim()
@@ -55,6 +57,7 @@ export class QueryMessageLabelActions {
 
                         await this.openVirtualJoin({
                             database,
+                            targetConnection,
                             table,
                             column,
                             value
