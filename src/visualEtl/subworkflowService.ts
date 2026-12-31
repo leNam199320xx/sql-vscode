@@ -27,6 +27,17 @@ function validatePorts(ports: VisualEtlSubworkflowPort[], label: string): void {
         if (!port.id || ids.has(port.id)) throw new Error(label + ': Port ID bị trống hoặc trùng.');
         if (!name || names.has(name)) throw new Error(label + ': Tên Port bị trống hoặc trùng.');
         if (!port.dataType.trim()) throw new Error(label + ': Port cần khai báo dataType.');
+        if (port.columns !== undefined) {
+            if (!Array.isArray(port.columns)) throw new Error(label + ': columns phải là một mảng.');
+            const columnNames = new Set<string>();
+            for (const column of port.columns) {
+                const columnName = typeof column.name === 'string' ? column.name.trim().toLocaleLowerCase() : '';
+                if (!columnName || columnNames.has(columnName)) throw new Error(label + ': Tên cột bị trống hoặc trùng.');
+                if (typeof column.dataType !== 'string' || !column.dataType.trim()) throw new Error(label + ': Mỗi cột cần dataType.');
+                if (column.nullable !== undefined && typeof column.nullable !== 'boolean') throw new Error(label + ': nullable phải là boolean.');
+                columnNames.add(columnName);
+            }
+        }
         ids.add(port.id);
         names.add(name);
     }
@@ -141,6 +152,26 @@ export async function validateVisualEtlSubworkflow(
             names.add(normalizedName);
             if (typeof port.dataType !== 'string' || !port.dataType.trim()) {
                 issues.push({ code: 'port-data-type', message: label + ': Port cần khai báo dataType.', portId: port.id });
+            }
+            if (port.columns !== undefined) {
+                if (!Array.isArray(port.columns)) {
+                    issues.push({ code: 'port-columns-invalid', message: label + ': columns phải là một mảng.', portId: port.id });
+                } else {
+                    const columnNames = new Set<string>();
+                    for (const column of port.columns) {
+                        const columnName = typeof column.name === 'string' ? column.name.trim().toLocaleLowerCase() : '';
+                        if (!columnName || columnNames.has(columnName)) {
+                            issues.push({ code: 'port-column-name', message: label + ': Tên cột bị trống hoặc trùng.', portId: port.id });
+                        }
+                        if (typeof column.dataType !== 'string' || !column.dataType.trim()) {
+                            issues.push({ code: 'port-column-type', message: label + ': Mỗi cột cần dataType.', portId: port.id });
+                        }
+                        if (column.nullable !== undefined && typeof column.nullable !== 'boolean') {
+                            issues.push({ code: 'port-column-nullable', message: label + ': nullable phải là boolean.', portId: port.id });
+                        }
+                        columnNames.add(columnName);
+                    }
+                }
             }
             if (port.required !== undefined && typeof port.required !== 'boolean') {
                 issues.push({ code: 'port-required', message: label + ': required phải là boolean.', portId: port.id });
