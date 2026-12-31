@@ -76,7 +76,8 @@ $('historyTable').innerHTML=rows.length?'<table><thead><tr><th>Schedule</th><th>
 }
 $('scheduleTable').addEventListener('click',event=>{const button=event.target.closest('button[data-action]');if(button)vscode.postMessage({type:'action',action:button.dataset.action,id:button.dataset.id})});
 $('historyTable').addEventListener('click',event=>{const button=event.target.closest('button[data-action="result"]');if(button)vscode.postMessage({type:'action',action:'result',id:button.dataset.id,file:button.dataset.file})});
-$('settings').onclick=()=>vscode.postMessage({type:'settings'});\n$('refresh').onclick=()=>vscode.postMessage({type:'refresh'});
+$('settings').onclick=()=>vscode.postMessage({type:'settings'});
+$('refresh').onclick=()=>vscode.postMessage({type:'refresh'});
 $('create').onclick=()=>vscode.postMessage({type:'create'});
 $('clearHistory').onclick=()=>{if(confirm('Xóa toàn bộ lịch sử thực thi Schedule?'))vscode.postMessage({type:'clearHistory'})};
 $('historyFilter').onchange=render;
@@ -102,7 +103,8 @@ export function openSqlScheduleDashboard(context: vscode.ExtensionContext): void
     panel.webview.html = renderHtml(nonce, getSqlSchedules(), getSqlScheduleHistory());
     panel.webview.onDidReceiveMessage(async message => {
         try {
-            if (message.type === 'refresh') { refresh(); return; }\n            if (message.type === 'settings') { await vscode.commands.executeCommand('sql-table-reader.openExtensionSettings'); return; }
+            if (message.type === 'refresh') { refresh(); return; }
+            if (message.type === 'settings') { await vscode.commands.executeCommand('sql-table-reader.openExtensionSettings'); return; }
             if (message.type === 'create') {
                 await vscode.commands.executeCommand('sql-table-reader.openSqlScheduleConfig');
                 return;
