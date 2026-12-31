@@ -261,7 +261,7 @@ export function getWebviewContent(
         '{{crudButtonsHtml}}': crudButtonsHtml,
         '{{fullExportButtonsHtml}}': fullExportButtonsHtml,
         '{{followButtonsHtml}}': followButtonsHtml,
-        '{{scheduleButtonHtml}}': `<button class="sql-action-btn sql-action-utility" onclick="addCurrentSqlToSchedule()" title="Tạo Schedule từ SQL hiện tại">🗓 <span>Add to Schedule</span></button>`,
+        '{{scheduleButtonHtml}}': fullExportMode === 'table' ? `<button class="sql-action-btn sql-action-utility" onclick="addCurrentSqlToSchedule()" title="Tạo Schedule từ SQL hiện tại">🗓 <span>Add to Schedule</span></button>` : '',
         '{{sqlGenBarHtml}}': sqlGenBarHtml,
         '{{hintHtml}}': hintHtml,
         '{{currentQuery}}': escapeTextarea(currentQuery),
