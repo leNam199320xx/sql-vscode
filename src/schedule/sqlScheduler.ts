@@ -5,7 +5,7 @@ import { validateScheduleSelect } from './scheduleSqlSafety';
 import { providerExecuteCustomSql } from '../database/providerService';
 import { getConnectionKey } from '../database/connectionPool';
 import type { NamedSqlConfig } from '../database/types';
-import { deleteScheduleResultFiles, saveScheduleResult } from './scheduleResultStore';
+import { deleteAllScheduleResults, deleteScheduleResultFiles, saveScheduleResult } from './scheduleResultStore';
 
 export type SqlScheduleKind = 'interval' | 'daily' | 'weekly' | 'once';
 
@@ -102,8 +102,7 @@ export function getSqlScheduleHistory(): SqlScheduleRun[] {
 }
 
 export async function clearSqlScheduleHistory(): Promise<void> {
-    const history = getSqlScheduleHistory();
-    await deleteScheduleResultFiles(history.map(item => item.resultFile).filter((file): file is string => Boolean(file)));
+    await deleteAllScheduleResults();
     await state?.update(HISTORY_KEY, []);
 }
 
