@@ -1,11 +1,12 @@
 import * as vscode from 'vscode';
 import type { NamedSqlConfig } from './types';
-import { withDatabase } from './connectionPool';
+import { getConnectionKey } from './connectionPool';
+import { resolveVirtualJoinTargetConfig } from './virtualJoinConnections';
 import { providerExecuteCustomSql } from './providerService';
 import type { ColumnDisplayLabel, DisplayLabelDocument } from './displayLabels';
 import { resolveDisplayLabels } from './displayLabels';
 
-const CACHE_KEY = 'sql-table-reader.virtualJoinCache.v2';
+const CACHE_KEY = 'sql-table-reader.virtualJoinCache.v3';
 const MAX_CACHE_ENTRIES = 5000;
 const LOOKUP_BATCH_SIZE = 400;
 type VirtualJoinCache = Record<string, string | null>;
@@ -108,16 +109,14 @@ function cloneDocument(document: DisplayLabelDocument): DisplayLabelDocument {
     };
 }
 
-function cacheIdentity(config: NamedSqlConfig, join: NonNullable<ColumnDisplayLabel['virtualJoin']>): string {
-    return [
-        getProvider(config), config.server ?? (config as unknown as { host?: string }).host ?? '', config.port ?? '',
-        config.database ?? '', config.user ?? '', join.database ?? config.database ?? '',
-        normalizeIdentifier(join.table), normalizeIdentifier(join.column ?? 'Id'),
-        normalizeIdentifier(join.displayColumn ?? join.column ?? 'Id')
-    ].join('|');
+function connectionIdentity(config: NamedSqlConfig): string {
+    return [getProvider(config), getConnectionKey(config), config.server ?? (config as unknown as { host?: string }).host ?? '', config.port ?? '', config.database ?? '', config.user ?? ''].join('|');
 }
-function cacheKey(config: NamedSqlConfig, join: NonNullable<ColumnDisplayLabel['virtualJoin']>, value: string): string {
-    return cacheIdentity(config, join) + '|' + value;
+function cacheIdentity(sourceConfig: NamedSqlConfig, join: NonNullable<ColumnDisplayLabel['virtualJoin']>, targetConfig: NamedSqlConfig): string {
+    return [connectionIdentity(sourceConfig), connectionIdentity(targetConfig), normalizeIdentifier(join.table), normalizeIdentifier(join.column ?? 'Id'), normalizeIdentifier(join.displayColumn ?? join.column ?? 'Id')].join('|');
+}
+function cacheKey(sourceConfig: NamedSqlConfig, join: NonNullable<ColumnDisplayLabel['virtualJoin']>, targetConfig: NamedSqlConfig, value: string): string {
+    return cacheIdentity(sourceConfig, join, targetConfig) + '|' + value;
 }
 function readCache(): VirtualJoinCache { return cacheState?.get<VirtualJoinCache>(CACHE_KEY, {}) ?? {}; }
 async function writeCache(cache: VirtualJoinCache): Promise<void> {
@@ -139,11 +138,13 @@ async function resolveJoinColumn(
     if (!values.length) return {};
 
     const valueByKey = new Map(values.map(value => [rawValueKey(value)!, value]));
+    const targetConfig = await resolveVirtualJoinTargetConfig(config, join.targetConnection, join.database ?? config.database);
+    const provider = getProvider(targetConfig);
     const cache = readCache();
     const resolved: Record<string, string> = {};
     const missing: unknown[] = [];
     for (const [key, value] of valueByKey) {
-        const entryKey = cacheKey(config, join, key);
+        const entryKey = cacheKey(config, join, targetConfig, key);
         if (forceReload) delete cache[entryKey];
         if (!forceReload && Object.prototype.hasOwnProperty.call(cache, entryKey)) {
             if (cache[entryKey] !== null) resolved[key] = cache[entryKey]!;
@@ -151,10 +152,6 @@ async function resolveJoinColumn(
     }
     if (!missing.length) return resolved;
 
-    const provider = getProvider(config);
-    const targetDatabase = String(join.database ?? config.database ?? '');
-    if (!targetDatabase) throw new Error('Không xác định được database đích của Virtual Join.');
-    const targetConfig = targetDatabase === config.database ? config : await withDatabase(config, targetDatabase);
     const table = quoteTargetTable(provider, join.table);
     const keyColumn = quoteIdentifier(provider, joinColumn);
     const labelColumn = quoteIdentifier(provider, displayColumn);
@@ -172,13 +169,13 @@ async function resolveJoinColumn(
             if (key === undefined) continue;
             const display = row.displayValue ?? row.displayvalue;
             resolved[key] = rawValueKey(display) ?? key;
-            cache[cacheKey(config, join, key)] = resolved[key];
+            cache[cacheKey(config, join, targetConfig, key)] = resolved[key];
         }
     }
     const found = new Set(Object.keys(resolved));
     for (const value of missing) {
         const key = rawValueKey(value);
-        if (key !== undefined && !found.has(key)) cache[cacheKey(config, join, key)] = null;
+        if (key !== undefined && !found.has(key)) cache[cacheKey(config, join, targetConfig, key)] = null;
     }
     await writeCache(cache);
     return resolved;
@@ -219,7 +216,8 @@ export async function clearVirtualJoinColumnCache(
 ): Promise<boolean> {
     const join = resolveDisplayLabels(document, sourceTable).columns[columnName.toLowerCase()]?.virtualJoin;
     if (!join) return false;
-    const prefix = cacheIdentity(config, join) + '|';
+    const targetConfig = await resolveVirtualJoinTargetConfig(config, join.targetConnection, join.database ?? config.database);
+    const prefix = cacheIdentity(config, join, targetConfig) + '|';
     const cache = readCache();
     let changed = false;
     for (const key of Object.keys(cache)) {
