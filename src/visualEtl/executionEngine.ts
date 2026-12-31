@@ -135,7 +135,7 @@ export async function executeVisualEtlWorkflow(
                     outputs.get(rightNodeId) ?? [],
                     blockManager,
                     run.runId,
-                    { outputBatchSize: options.outputBatchSize }
+                    { outputBatchSize: options.outputBatchSize, cancellationToken: options.cancellationToken }
                 );
             } else {
                 result = await executeVisualEtlNodeWithLogging(workflow.id, run.runId, node, async () => {
