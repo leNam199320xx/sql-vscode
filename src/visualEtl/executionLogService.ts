@@ -269,3 +269,22 @@ export async function executeVisualEtlNodeWithLogging<T extends { rowsRead?: num
         throw error;
     }
 }
+
+/** Mandatory append-only block lifecycle logging. Never include row values or credentials. */
+export async function logVisualEtlBlockEvent(
+    workflowId: string,
+    runId: string,
+    eventType: Extract<VisualEtlExecutionEvent['eventType'], `block.${string}`>,
+    message: string,
+    details: Record<string, string | number | boolean | null | undefined>
+): Promise<void> {
+    const folder = await getRunFolder(workflowId, runId);
+    const safeDetails: Record<string, string | number | boolean | null> = {};
+    for (const [key, value] of Object.entries(details)) {
+        if (value !== undefined) safeDetails[key] = value;
+    }
+    await appendEvent(folder, createEvent(runId, eventType, message, {
+        level: 'info',
+        details: safeDetails
+    }));
+}
