@@ -81,7 +81,7 @@ export class VisualEtlBlockManager {
             consumers
         };
         const entry: StoredBlock = { metadata, rows: input.rows };
-        if (input.storagePreference === 'disk' || (input.storagePreference !== 'memory' && this.memoryBytes + payload.byteLength > this.memoryThresholdBytes)) {
+        if (input.storagePreference === 'disk' || this.memoryBytes + payload.byteLength > this.memoryThresholdBytes) {
             await this.spill(entry, payload);
         } else {
             this.memoryBytes += payload.byteLength;
