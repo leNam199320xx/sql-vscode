@@ -57,7 +57,9 @@ function getConnectionConfig(connectionKey: string): NamedSqlConfig {
 }
 
 function resolveColumns(block: VisualEtlDataBlock, destinationColumns: DatabaseColumnInfo[], columnMappings: Array<{ sourceColumn: string; targetColumn: string }> = []) {
+    const sourceColumnNames = new Set(block.schema.map(column => column.name.toLowerCase()));
     const explicitMappings = new Map(columnMappings.map(mapping => [mapping.sourceColumn.toLowerCase(), mapping.targetColumn.toLowerCase()]));
+    if (columnMappings.some(mapping => !sourceColumnNames.has(mapping.sourceColumn.toLowerCase()))) throw new Error('Column mapping tham chiếu cột nguồn không tồn tại.');
     if (explicitMappings.size !== columnMappings.length) throw new Error('Destination columnMappings có sourceColumn trùng.');
     const mappedTargets = columnMappings.map(mapping => mapping.targetColumn.toLowerCase());
     if (new Set(mappedTargets).size !== mappedTargets.length) throw new Error('Destination columnMappings có targetColumn trùng.');
@@ -182,11 +184,15 @@ export async function executeVisualEtlDestination(
     await startVisualEtlNode(workflow.id, runId, node);
     try {
         await provider.connect();
-        const [columns, primaryKeys, indexes] = await Promise.all([
+        const [tables, columns, primaryKeys, indexes] = await Promise.all([
+            provider.getTables(undefined, table.schema),
             provider.getColumns(table.name, table.schema),
             provider.getPrimaryKeys(table.name, table.schema),
             provider.getIndexes(table.name, table.schema)
         ]);
+        if (!tables.some(item => item.type === 'table' && item.name.toLowerCase() === table.name.toLowerCase())) {
+            throw new Error('Destination phải là một physical table tồn tại; không hỗ trợ View hoặc object khác.');
+        }
         if (!columns.length) throw new Error('Không đọc được metadata cột của Destination table.');
         const firstSchema = inputBlocks[0].schema;
         if (!resolveColumns(inputBlocks[0], columns, node.config.columnMappings ?? []).length) throw new Error('Destination nhận schema rỗng.');
