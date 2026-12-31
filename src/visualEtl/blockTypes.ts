@@ -46,6 +46,7 @@ export interface CreateVisualEtlBlockInput {
     schema: VisualEtlDataColumn[];
     rows: unknown[][];
     consumerNodeIds: string[];
+    storagePreference?: 'auto' | 'memory' | 'disk';
 }
 
 export interface VisualEtlBlockEventDetails {
