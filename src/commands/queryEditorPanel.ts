@@ -70,7 +70,7 @@ import {
 import { openTableGrid } from './tableGridPanel';
 import { hydrateVirtualJoins } from '../database/virtualJoins';
 import { configureVirtualJoin } from '../database/virtualJoinWizard';
-import { withDatabase } from '../database/connectionPool';
+import { resolveVirtualJoinTargetConfig } from '../database/virtualJoinConnections';
 
 
 export async function openCustomQueryEditor(
@@ -262,12 +262,7 @@ SELECT TOP 100 * FROM INFORMATION_SCHEMA.TABLES`;
             );
         },
         openVirtualJoin: async target => {
-            const targetConfig = target.database
-                ? await withDatabase(
-                    selectedConfig,
-                    target.database
-                )
-                : selectedConfig;
+            const targetConfig = await resolveVirtualJoinTargetConfig(selectedConfig, target.targetConnection, target.database || undefined);
             await openTableGrid(
                 context,
                 targetConfig,
