@@ -53,6 +53,7 @@ interface DatabaseRelationship {
     sourceColumns: string[];
     targetTable: string;
     targetSchema?: string;
+    targetDatabase?: string;
     targetColumns: string[];
 }
 
@@ -80,6 +81,7 @@ async function loadAllDatabaseRelationships(
     const labels = await loadDisplayLabels(cfg);
     const virtualRelationships: DatabaseRelationship[] = [];
     for (const object of labels.objects) {
+        if (object.database && object.database.trim().toLowerCase() !== String(cfg.database ?? '').trim().toLowerCase()) continue;
         for (const [columnName, column] of Object.entries(object.columns)) {
             const join = column.virtualJoin;
             if (!join) continue;
@@ -97,6 +99,7 @@ async function loadAllDatabaseRelationships(
                 sourceColumns: [columnName],
                 targetTable,
                 targetSchema,
+                targetDatabase: join.database,
                 targetColumns: [join.column ?? 'Id']
             });
         }
@@ -168,7 +171,7 @@ function renderHtml(cfg: NamedSqlConfig, tableNames: string[]): string {
     'document.getElementById("selectVisible").addEventListener("click",()=>list.querySelectorAll("input[type=checkbox]").forEach(x=>x.checked=true));' +
     'document.getElementById("clear").addEventListener("click",()=>list.querySelectorAll("input[type=checkbox]").forEach(x=>x.checked=false));' +
     'document.getElementById("build").addEventListener("click",()=>{const tables=[...list.querySelectorAll("input:checked")].map(x=>x.value);if(!tables.length){statusEl.textContent="Hãy chọn ít nhất một bảng.";return;}statusEl.textContent="Đang tải columns, keys, foreign keys và indexes...";diagram.className="";diagram.innerHTML="";vscode.postMessage({command:"loadSchema",tables});});' +
-    'window.addEventListener("message",event=>{const m=event.data;if(m.command==="relationshipsLoaded"){if(m.error){statusEl.className="status error";statusEl.textContent=m.error;relationshipDiagram.innerHTML="<div class=\\"error\\">"+esc(m.error)+"</div>";return;}const items=m.relationships||[];statusEl.className="status";statusEl.textContent=items.filter(r=>r.kind==="real").length+" Foreign Key thật · "+items.filter(r=>r.kind==="virtual").length+" Virtual Foreign Key";relationshipDiagram.innerHTML=items.length?items.map(r=>{const source=(r.sourceSchema?r.sourceSchema+".":"")+r.sourceTable,target=(r.targetSchema?r.targetSchema+".":"")+r.targetTable,virtual=r.kind==="virtual";return "<div class=\\"relationship-edge\\"><div class=\\"relationship-node\\"><strong>"+esc(source)+"</strong><small>"+esc((r.sourceColumns||[]).join(", "))+"</small></div><div class=\\"relationship-link "+(virtual?"virtual":"real")+"\\"><small>"+esc(r.name)+"</small><div class=\\"line\\"></div><small>"+(virtual?"VIRTUAL FOREIGN KEY":"FOREIGN KEY")+"</small></div><div class=\\"relationship-node\\"><strong>"+esc(target)+"</strong><small>"+esc((r.targetColumns||[]).join(", "))+"</small></div></div>";}).join(""):"<div class=\\"muted\\">Chưa có Foreign Key thật hoặc Virtual Foreign Key được cấu hình.</div>";relations.innerHTML="";return;}if(m.command!=="schemaLoaded")return;if(m.error){statusEl.className="status error";statusEl.textContent=m.error;return;}const tables=m.tables||[];statusEl.className="status";statusEl.textContent=tables.length+" bảng · "+tables.reduce((n,t)=>n+t.columns.length,0)+" cột";diagram.className="diagram";' +
+    'window.addEventListener("message",event=>{const m=event.data;if(m.command==="relationshipsLoaded"){if(m.error){statusEl.className="status error";statusEl.textContent=m.error;relationshipDiagram.innerHTML="<div class=\\"error\\">"+esc(m.error)+"</div>";return;}const items=m.relationships||[];statusEl.className="status";statusEl.textContent=items.filter(r=>r.kind==="real").length+" Foreign Key thật · "+items.filter(r=>r.kind==="virtual").length+" Virtual Foreign Key";relationshipDiagram.innerHTML=items.length?items.map(r=>{const source=(r.sourceSchema?r.sourceSchema+".":"")+r.sourceTable,target=(r.targetSchema?r.targetSchema+".":"")+r.targetTable,virtual=r.kind==="virtual";return "<div class=\\"relationship-edge\\"><div class=\\"relationship-node\\"><strong>"+esc(source)+"</strong><small>"+esc((r.sourceColumns||[]).join(", "))+"</small></div><div class=\\"relationship-link "+(virtual?"virtual":"real")+"\\"><small>"+esc(r.name)+"</small><div class=\\"line\\"></div><small>"+(virtual?"VIRTUAL FOREIGN KEY":"FOREIGN KEY")+"</small></div><div class=\\"relationship-node\\"><strong>"+esc(target)+"</strong><small>"+esc((r.targetColumns||[]).join(", "))+(r.targetDatabase?" · "+esc(r.targetDatabase):"")+"</small></div></div>";}).join(""):"<div class=\\"muted\\">Chưa có Foreign Key thật hoặc Virtual Foreign Key được cấu hình.</div>";relations.innerHTML="";return;}if(m.command!=="schemaLoaded")return;if(m.error){statusEl.className="status error";statusEl.textContent=m.error;return;}const tables=m.tables||[];statusEl.className="status";statusEl.textContent=tables.length+" bảng · "+tables.reduce((n,t)=>n+t.columns.length,0)+" cột";diagram.className="diagram";' +
     'diagram.innerHTML=tables.map(t=>"<section class=\\"entity\\"><div class=\\"entity-head\\"><span>"+esc(t.name)+"</span><span class=\\"pill\\">"+t.columns.length+" cols</span></div>"+t.columns.map(c=>"<div class=\\"col\\"><span class=\\"key\\">"+(c.primaryKey?"PK":c.identity?"ID":"")+"</span><span>"+esc(c.name)+(c.nullable?"":" <b>*</b>")+"</span><span class=\\"type\\">"+esc(c.type)+"</span></div>").join("")+"<div class=\\"muted\\" style=\\"padding:8px 10px\\">"+t.indexes.length+" indexes · "+t.foreignKeys.length+" foreign keys</div></section>").join("");' +
     'const known=new Set(tables.map(t=>t.name.toLowerCase())),links=[];tables.forEach(t=>(t.foreignKeys||[]).forEach(f=>{const target=(f.referencedSchema?f.referencedSchema+".":"")+f.referencedTable;links.push({source:t.name,target,columns:f.columns,refs:f.referencedColumns,inside:known.has(target.toLowerCase())||known.has(f.referencedTable.toLowerCase())});}));' +
     'relations.innerHTML="<section class=\\"relations\\"><h2>Relationships</h2>"+(links.length?links.map(r=>"<div class=\\"relation\\">"+esc(r.source)+" ("+esc(r.columns.join(", "))+") → "+esc(r.target)+" ("+esc(r.refs.join(", "))+")"+(r.inside?"":" <span class=\\"pill\\">ngoài sơ đồ</span>")+"</div>").join(""):"<div class=\\"muted\\">Không tìm thấy foreign key được khai báo cho các bảng đã chọn.</div>")+"</section>";});' +
