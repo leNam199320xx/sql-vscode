@@ -96,9 +96,12 @@ export async function openTableGrid(
                 const panel = vscode.window.createWebviewPanel(
                     'sqlDataGrid',
                     `[${dbLabel}] ${tableName}`,
-                    vscode.ViewColumn.One,
+                    initialFilter ? vscode.ViewColumn.Beside : vscode.ViewColumn.One,
                     {
                         enableScripts: true,
+                        // Giữ nguyên DOM, selection và pending edits khi mở Virtual Join
+                        // hoặc chuyển sang tab khác rồi quay lại Grid hiện tại.
+                        retainContextWhenHidden: true,
                         localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'wwwroot')]
                     }
                 );
