@@ -94,6 +94,9 @@ async function partitionInputs(
     rightBlocks: VisualEtlDataBlock[],
     manager: VisualEtlBlockManager,
     nodeId: string,
+    workflowId: string,
+    runId: string,
+    node: VisualEtlJoinNode,
     folder: string,
     depth: number,
     leftIndexes: number[],
@@ -106,12 +109,18 @@ async function partitionInputs(
         const rows = await manager.readBlock(block.blockId, nodeId);
         await appendPartitionRows(rows, folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes), token);
         await manager.acknowledge(block.blockId, nodeId);
+        await logVisualEtlNodeProgress(workflowId, runId, node, 'Join Left input block partitioned.', {
+            rowsRead: block.rowCount, details: { side: 'left', inputBlockId: block.blockId, partitionDepth: depth }
+        });
     }
     for (const block of rightBlocks) {
         throwIfCancelled(token);
         const rows = await manager.readBlock(block.blockId, nodeId);
         await appendPartitionRows(rows, folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes), token);
         await manager.acknowledge(block.blockId, nodeId);
+        await logVisualEtlNodeProgress(workflowId, runId, node, 'Join Right input block partitioned.', {
+            rowsRead: block.rowCount, details: { side: 'right', inputBlockId: block.blockId, partitionDepth: depth }
+        });
     }
 
     const result: JoinPartition[] = [];
@@ -239,7 +248,7 @@ export async function executeVisualEtlJoin(
     try {
         rowsRead = leftBlocks.reduce((sum, block) => sum + block.rowCount, 0)
             + rightBlocks.reduce((sum, block) => sum + block.rowCount, 0);
-        const root = await partitionInputs(leftBlocks, rightBlocks, blockManager, node.id, folder, 0, leftIndexes, rightIndexes, options.cancellationToken);
+        const root = await partitionInputs(leftBlocks, rightBlocks, blockManager, node.id, workflow.id, runId, node, folder, 0, leftIndexes, rightIndexes, options.cancellationToken);
         const processPartition = async (partition: JoinPartition): Promise<void> => {
             const rightRows: unknown[][] = [];
             let overflow = false;
@@ -305,9 +314,14 @@ export async function executeVisualEtlJoin(
             await fs.rm(partition.rightPath, { force: true });
         };
 
+        let processedPartitions = 0;
         for (const partition of root) {
             throwIfCancelled(options.cancellationToken);
             await processPartition(partition);
+            processedPartitions++;
+            await logVisualEtlNodeProgress(workflow.id, runId, node, 'Join hash partition processed.', {
+                details: { processedPartitions, totalPartitions: root.length, partitionDepth: partition.depth }
+            });
         }
         await emit(true);
         if (outputBlocks.length === 0) {
