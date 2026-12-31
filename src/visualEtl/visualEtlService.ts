@@ -265,6 +265,16 @@ export async function validateVisualEtlWorkflow(workflow: VisualEtlWorkflow): Pr
             }
         }
         if (node.type === 'source' && incoming > 0) issues.push({ code: 'source-has-input', message: 'Physical Source không được có đầu vào.', nodeId: node.id });
+        if (node.type === 'subworkflowInput') {
+            if (!node.config.portId?.trim()) issues.push({ code: 'subworkflow-input-port', message: 'Input Node cần portId hợp lệ.', nodeId: node.id });
+            if (incoming > 0) issues.push({ code: 'subworkflow-input-has-input', message: 'Subworkflow Input không được có đầu vào.', nodeId: node.id });
+            if (outgoing < 1) issues.push({ code: 'subworkflow-input-no-consumer', message: 'Subworkflow Input cần ít nhất một nhánh đầu ra.', nodeId: node.id });
+        }
+        if (node.type === 'subworkflowOutput') {
+            if (!node.config.portId?.trim()) issues.push({ code: 'subworkflow-output-port', message: 'Output Node cần portId hợp lệ.', nodeId: node.id });
+            if (incoming !== 1) issues.push({ code: 'subworkflow-output-input', message: 'Subworkflow Output cần chính xác một nhánh đầu vào.', nodeId: node.id });
+            if (outgoing > 0) issues.push({ code: 'subworkflow-output-has-output', message: 'Subworkflow Output là node cuối.', nodeId: node.id });
+        }
         if (node.type === 'transform' && incoming !== 1) issues.push({ code: 'transform-input-count', message: 'Transform cần đúng một đầu vào; nhiều block từ cùng upstream vẫn được hỗ trợ.', nodeId: node.id });
         if (node.type === 'derivedSource' && incoming !== 1) issues.push({ code: 'derived-source-input-count', message: 'Derived Source cần đúng một đầu vào từ Transform, Join hoặc node tạo dữ liệu.', nodeId: node.id });
         if (node.type === 'destination' && outgoing > 0) issues.push({ code: 'destination-has-output', message: 'Destination không được có đầu ra.', nodeId: node.id });
