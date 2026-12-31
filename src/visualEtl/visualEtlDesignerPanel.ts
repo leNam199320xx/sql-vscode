@@ -80,8 +80,6 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
     openPanels.set(key, panel);
     context.subscriptions.push(panel);
     panel.onDidDispose(() => openPanels.delete(key));
-    panel.webview.html = await renderDesignerHtml(context, panel.webview);
-
     panel.webview.onDidReceiveMessage(async (message: { command?: string; workflow?: VisualEtlWorkflow }) => {
         try {
             if (message.command === 'ready') {
@@ -103,6 +101,7 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
             }
             if (message.command === 'save') {
                 await saveVisualEtlWorkflow(message.workflow);
+                await vscode.commands.executeCommand('sql-table-reader.refreshProjects');
                 await panel.webview.postMessage({ command: 'saved' });
                 return;
             }
@@ -132,6 +131,7 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
                     if (answer !== 'Xóa và nạp lại') return;
                 }
                 await saveVisualEtlWorkflow(message.workflow);
+                await vscode.commands.executeCommand('sql-table-reader.refreshProjects');
                 await panel.webview.postMessage({ command: 'saved' });
                 const result = await vscode.window.withProgress(
                     { location: vscode.ProgressLocation.Notification, title: 'Visual ETL: ' + message.workflow.name, cancellable: true },
@@ -146,4 +146,5 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
             vscode.window.showErrorMessage(text);
         }
     });
+    panel.webview.html = await renderDesignerHtml(context, panel.webview);
 }
