@@ -211,9 +211,23 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
         const folderItems = [...folders.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, rel]) =>
             new ProjectTreeItem(name, vscode.TreeItemCollapsibleState.Collapsed, 'sqlFolder', rel, manifestPath)
         );
-        const fileItems = files.sort((a, b) => a.displayName.localeCompare(b.displayName)).map(resource =>
-            new ProjectTreeItem(resource.displayName, vscode.TreeItemCollapsibleState.None, 'sqlFile', resource, manifestPath)
-        );
+        const fileItems = files.sort((a, b) => a.displayName.localeCompare(b.displayName)).map(resource => {
+            const item = new ProjectTreeItem(resource.displayName, vscode.TreeItemCollapsibleState.None, 'sqlFile', resource, manifestPath);
+            const connection = manifest.connections.find(entry =>
+                entry.connectionKey === (resource.connectionKey || manifest.defaultConnectionKey)
+            );
+            item.description = [
+                resource.mode === 'copy' ? 'Project copy' : 'Linked file',
+                connection?.name ?? 'No connection',
+                resource.schema || manifest.defaultSchema || 'dbo'
+            ].join(' • ');
+            item.tooltip = [
+                resource.path,
+                `Connection: ${connection?.name ?? 'Select when running'}`,
+                `Schema: ${resource.schema || manifest.defaultSchema || 'dbo'}`
+            ].join('\\n');
+            return item;
+        });
         return [...folderItems, ...fileItems];
     }
 
