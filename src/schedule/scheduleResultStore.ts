@@ -41,6 +41,7 @@ export async function saveScheduleResult(scheduleName: string, runId: string, pa
     const file = vscode.Uri.joinPath(folder, stamp + '_' + runId + '.enc');
     const serialized = JSON.stringify(payload, (_key, value) => typeof value === 'bigint' ? value.toString() : value, 2);
     await vscode.workspace.fs.writeFile(file, await encryptData(serialized));
+    if (getSqlExtensionSettings().scheduleAutoCleanup) await cleanupScheduleResults();
     return file.fsPath;
 }
 
@@ -138,4 +139,20 @@ export async function cleanupScheduleResults(): Promise<{ deletedFiles: number; 
     }
 
     return { deletedFiles, freedBytes, remainingBytes: totalBytes };
+}
+
+/** Delete only result files recorded by Schedule history; paths are restricted to this extension's result folder. */
+export async function deleteScheduleResultFiles(filePaths: string[]): Promise<number> {
+    if (!resultsRoot || !filePaths.length) return 0;
+    const root = resultsRoot.fsPath.replace(/[\\\\/]+$/, '') + require('path').sep;
+    let deleted = 0;
+    for (const filePath of new Set(filePaths)) {
+        const normalized = vscode.Uri.file(filePath).fsPath;
+        if (!normalized.startsWith(root) || !normalized.toLowerCase().endsWith('.enc')) continue;
+        try {
+            await vscode.workspace.fs.delete(vscode.Uri.file(normalized));
+            deleted++;
+        } catch { /* File may already have been removed by retention cleanup. */ }
+    }
+    return deleted;
 }
