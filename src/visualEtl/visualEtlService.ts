@@ -213,6 +213,9 @@ export async function validateVisualEtlWorkflow(workflow: VisualEtlWorkflow): Pr
             if (node.config.batchSize !== undefined && (!Number.isInteger(node.config.batchSize) || node.config.batchSize < 1 || node.config.batchSize > 10000)) {
                 issues.push({ code: 'destination-batch-size', message: 'Batch size phải nằm trong khoảng 1–10.000.', nodeId: node.id });
             }
+            if (workflow.edges.some(edge => edge.sourceNodeId === node.id)) {
+                issues.push({ code: 'destination-terminal', message: 'Destination là node cuối và không thể có nhánh đầu ra.', nodeId: node.id });
+            }
             if (node.config.writeMode === 'upsert' && !(node.config.keyColumns?.length)) {
                 issues.push({ code: 'destination-upsert-keys', message: 'Upsert cần khai báo Primary Key hoặc Unique Key.', nodeId: node.id });
             }
