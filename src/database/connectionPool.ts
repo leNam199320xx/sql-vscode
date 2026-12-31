@@ -59,15 +59,10 @@ export async function storePassword(
     await secretStorage.store(passwordSecretKey(cfg), password);
 }
 
-/**
- * Lấy mật khẩu: ưu tiên giá trị trong settings (tương thích cũ),
- * sau đó đến SecretStorage.
- */
+/** Always prefer OS-backed SecretStorage; legacy settings values are migration-only fallback. */
 async function resolvePassword(cfg: NamedSqlConfig): Promise<string | undefined> {
-    if (cfg.password) {
-        return cfg.password;
-    }
-    return secretStorage?.get(passwordSecretKey(cfg));
+    const stored = await secretStorage?.get(passwordSecretKey(cfg));
+    return stored ?? cfg.password;
 }
 
 export async function withDatabase(
