@@ -116,6 +116,16 @@ export async function validateVisualEtlWorkflow(workflow: VisualEtlWorkflow): Pr
                     }
                 }
             }
+            if (node.config.operation === 'derive') {
+                const derivedColumns = node.config.derivedColumns ?? [];
+                const names = derivedColumns.map(item => item.outputColumn);
+                if (!derivedColumns.length || names.some(name => !name.trim()) || new Set(names).size !== names.length) {
+                    issues.push({ code: 'derive-output-columns', message: 'Derive cần cột tính toán có tên hợp lệ và không trùng nhau.', nodeId: node.id });
+                }
+                for (const item of derivedColumns) {
+                    if (!item.expression.trim()) issues.push({ code: 'derive-empty-expression', message: `Biểu thức của cột "${item.outputColumn}" không được để trống.`, nodeId: node.id });
+                }
+            }
             if (node.config.operation === 'filter' && (node.config.filters ?? []).length === 0) {
                 issues.push({ code: 'transform-filter-empty', message: 'Filter Transform cần ít nhất một điều kiện.', nodeId: node.id });
             }
