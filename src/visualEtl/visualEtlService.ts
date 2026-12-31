@@ -97,6 +97,29 @@ export async function validateVisualEtlWorkflow(workflow: VisualEtlWorkflow): Pr
         if (!node.id || nodeIds.has(node.id)) issues.push({ code: 'duplicate-node-id', message: 'Node ID bị trống hoặc trùng lặp.', nodeId: node.id });
         nodeIds.add(node.id);
         if (!node.name.trim()) issues.push({ code: 'empty-node-name', message: 'Node chưa có tên.', nodeId: node.id });
+        if (node.type === 'transform') {
+            if (node.config.operation === 'aggregate') {
+                const aggregates = node.config.aggregates ?? [];
+                if (!aggregates.length) {
+                    issues.push({ code: 'aggregate-empty', message: 'Aggregate cần ít nhất một phép tính.', nodeId: node.id });
+                }
+                const outputNames = [...(node.config.groupBy ?? []), ...aggregates.map(item => item.outputColumn)];
+                if (outputNames.some(name => !name.trim()) || new Set(outputNames).size !== outputNames.length) {
+                    issues.push({ code: 'aggregate-output-columns', message: 'Tên cột đầu ra Aggregate không được trống hoặc trùng nhau.', nodeId: node.id });
+                }
+                for (const item of aggregates) {
+                    if (item.operation !== 'count' && item.column === '*') {
+                        issues.push({ code: 'aggregate-star-operation', message: 'Chỉ COUNT mới được sử dụng cột *.', nodeId: node.id });
+                    }
+                    if (!['sum', 'count', 'min', 'max', 'avg'].includes(item.operation)) {
+                        issues.push({ code: 'aggregate-operation', message: 'Phép tính Aggregate không được hỗ trợ.', nodeId: node.id });
+                    }
+                }
+            }
+            if (node.config.operation === 'filter' && (node.config.filters ?? []).length === 0) {
+                issues.push({ code: 'transform-filter-empty', message: 'Filter Transform cần ít nhất một điều kiện.', nodeId: node.id });
+            }
+        }
         if (node.type === 'source') {
             const resource = active.manifest.tables.find((item: ProjectTableResource) => item.id === node.config.resourceId);
             if (!resource || resource.objectType !== 'table') {
@@ -149,6 +172,7 @@ export async function validateVisualEtlWorkflow(workflow: VisualEtlWorkflow): Pr
         const incoming = workflow.edges.filter(edge => edge.targetNodeId === node.id).length;
         const outgoing = workflow.edges.filter(edge => edge.sourceNodeId === node.id).length;
         if (node.type === 'source' && incoming > 0) issues.push({ code: 'source-has-input', message: 'Physical Source không được có đầu vào.', nodeId: node.id });
+        if (node.type === 'transform' && incoming !== 1) issues.push({ code: 'transform-input-count', message: 'Transform cần đúng một đầu vào; nhiều block từ cùng upstream vẫn được hỗ trợ.', nodeId: node.id });
         if (node.type === 'derivedSource' && incoming !== 1) issues.push({ code: 'derived-source-input-count', message: 'Derived Source cần đúng một đầu vào từ Transform, Join hoặc node tạo dữ liệu.', nodeId: node.id });
         if (node.type === 'destination' && outgoing > 0) issues.push({ code: 'destination-has-output', message: 'Destination không được có đầu ra.', nodeId: node.id });
         if (node.type === 'join' && incoming < 2) issues.push({ code: 'join-input-count', message: 'Join cần ít nhất hai đầu vào.', nodeId: node.id });
