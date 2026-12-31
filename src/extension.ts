@@ -18,6 +18,7 @@ import { registerMockDataCommand } from './commands/mockDataCommands';
 import { initializeSqlScheduler } from './schedule/sqlScheduler';
 import { registerSqlScheduleCommands } from './schedule/sqlScheduleCommands';
 import { openSqlScheduleConfig } from './schedule/sqlScheduleConfigPanel';
+import { openSqlScheduleDashboard } from './schedule/sqlScheduleDashboard';
 
 export function activate(context: vscode.ExtensionContext) {
     if (activationStarted) {
@@ -34,7 +35,10 @@ export function activate(context: vscode.ExtensionContext) {
     initVirtualJoinCache(context.globalState);
     initializeSqlScheduler(context);
     registerSqlScheduleCommands(context);
-    context.subscriptions.push(vscode.commands.registerCommand('sql-table-reader.openSqlScheduleConfig', () => openSqlScheduleConfig(context)));
+    context.subscriptions.push(
+        vscode.commands.registerCommand('sql-table-reader.openSqlScheduleConfig', (scheduleId?: string) => openSqlScheduleConfig(context, scheduleId)),
+        vscode.commands.registerCommand('sql-table-reader.openSqlScheduleDashboard', () => openSqlScheduleDashboard(context))
+    );
 
     context.subscriptions.push(
         vscode.commands.registerCommand('sql-table-reader.showQueryHistory', async () => {
