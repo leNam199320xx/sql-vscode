@@ -343,7 +343,7 @@ export async function syncProjectTableResource(resourceId: string): Promise<Proj
                     syncedAt,
                     columns,
                     primaryKeys,
-                    foreignKeys: foreignKeys as ProjectTableResource['metadata'] extends infer M ? any[] : never,
+                    foreignKeys: foreignKeys as any,
                     indexes
                 };
             }
