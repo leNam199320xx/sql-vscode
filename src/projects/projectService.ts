@@ -3,7 +3,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { deflateRawSync, inflateRawSync } from 'zlib';
 import { randomUUID } from 'crypto';
-import { GroupMember, getGroups, createGroup, addMember, removeMember } from '../database/tableGroups.js';
+import { GroupMember, getGroups, createGroup, addMember, removeMember, renameGroup } from '../database/tableGroups.js';
 import type { NamedSqlConfig } from '../database/types.js';
 
 export interface ProjectConnectionRef {
@@ -606,6 +606,48 @@ export async function addProjectResourceToBusinessGroup(
 
 export function getLegacyGroupMembers(groupName: string): GroupMember[] {
     return getGroups()[groupName] ?? [];
+}
+
+/** Rename a shared Business Group and update Project links that reference its old name. */
+export async function renameProjectBusinessGroup(oldName: string, newName: string): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const name = newName.trim();
+    if (!name) throw new Error('Tên nhóm không được để trống.');
+    if (oldName === name) return;
+    if (!await renameGroup(oldName, name)) {
+        throw new Error('Không thể đổi tên nhóm. Tên mới có thể đã tồn tại.');
+    }
+    for (const project of getRecentProjects()) {
+        try {
+            const manifest = await readProjectManifest(project.manifestPath);
+            if (!manifest.legacyGroups.includes(oldName)) continue;
+            manifest.legacyGroups = manifest.legacyGroups.map(item => item === oldName ? name : item);
+            await writeManifest(project.manifestPath, manifest);
+        } catch {
+            // Ignore unavailable recent Projects; their stale links can be repaired when opened.
+        }
+    }
+}
+
+/** Move a member between shared groups without losing it if the target already contains it. */
+export async function moveProjectBusinessGroupMember(
+    sourceGroup: string,
+    targetGroup: string,
+    member: GroupMember
+): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const groups = getGroups();
+    if (!Object.hasOwn(groups, sourceGroup)) throw new Error('Nhóm nguồn không còn tồn tại.');
+    if (!Object.hasOwn(groups, targetGroup)) throw new Error('Nhóm đích không còn tồn tại.');
+    if (sourceGroup === targetGroup) return;
+    await addMember(targetGroup, member);
+    await removeMember(sourceGroup, member);
+    if (!active.manifest.legacyGroups.includes(targetGroup)) {
+        active.manifest.legacyGroups.push(targetGroup);
+        await writeManifest(active.manifestPath, active.manifest);
+    }
 }
 
 
