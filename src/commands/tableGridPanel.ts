@@ -29,6 +29,7 @@ import {
     extractEditableTableSource
 } from '../database/resultSetSource';
 import { hydrateVirtualJoins } from '../database/virtualJoins';
+import { resolveVirtualJoinTargetConfig } from '../database/virtualJoinConnections';
 import { configureVirtualJoin } from '../database/virtualJoinWizard';
 import { withDatabase } from '../database/connectionPool';
 import { invalidateTableCache } from '../database/queryCache';
@@ -321,6 +322,8 @@ export async function openTableGrid(
                                 typeof message.database === 'string'
                                     ? message.database.trim()
                                     : '';
+                            const targetConnection = typeof message.targetConnection === 'string'
+                                ? message.targetConnection.trim() : '';
                             const targetTable =
                                 typeof message.table === 'string'
                                     ? message.table.trim()
@@ -348,12 +351,7 @@ export async function openTableGrid(
                                 return;
                             }
 
-                            const targetConfig = targetDatabase
-                                ? await withDatabase(
-                                    selectedConfig,
-                                    targetDatabase
-                                )
-                                : selectedConfig;
+                            const targetConfig = await resolveVirtualJoinTargetConfig(selectedConfig, targetConnection, targetDatabase || undefined);
                             await openTableGrid(
                                 context,
                                 targetConfig,
