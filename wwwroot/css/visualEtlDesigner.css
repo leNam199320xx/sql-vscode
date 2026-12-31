@@ -160,3 +160,15 @@ h1 { font-size: 19px; margin: 3px 0 2px; font-weight: 650; }
 /* Multi-select, group movement and grid snapping */
 .selection-box{position:absolute;z-index:5;pointer-events:none;border:1px solid var(--vscode-focusBorder);background:rgba(80,140,220,.16)}
 #snapGridBtn.active{border-color:var(--vscode-focusBorder)}
+
+
+/* Alignment and distribution tools */
+.toolbar-select {
+    max-width: 150px; min-width: 112px; padding: 5px 7px;
+    color: var(--vscode-foreground); background: var(--vscode-dropdown-background);
+    border: 1px solid var(--vscode-dropdown-border); border-radius: 4px;
+}
+.alignment-guides { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+.alignment-guide { position: absolute; background: var(--vscode-charts-red); opacity: .9; pointer-events: none; }
+.alignment-guide.vertical { top: 0; bottom: 0; width: 1px; }
+.alignment-guide.horizontal { left: 0; right: 0; height: 1px; }
