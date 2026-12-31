@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { encryptData, decryptData } from '../security/securityService';
+import { getSqlExtensionSettings } from '../settings/sqlExtensionSettings';
 
 let resultsRoot: vscode.Uri | undefined;
 
@@ -51,4 +52,90 @@ export async function openScheduleResult(filePath: string): Promise<void> {
     // Open decrypted content in an untitled in-memory document; never write plaintext to disk.
     const document = await vscode.workspace.openTextDocument({ language: 'json', content: plainText });
     await vscode.window.showTextDocument(document, { preview: false });
+}
+
+interface StoredResultFile {
+    uri: vscode.Uri;
+    size: number;
+    mtime: number;
+    scheduleFolder: string;
+}
+
+async function listStoredResults(): Promise<StoredResultFile[]> {
+    if (!resultsRoot) return [];
+    const files: StoredResultFile[] = [];
+    const visit = async (folder: vscode.Uri, relativeParts: string[]): Promise<void> => {
+        let entries: [string, vscode.FileType][];
+        try { entries = await vscode.workspace.fs.readDirectory(folder); } catch { return; }
+        for (const [name, type] of entries) {
+            const uri = vscode.Uri.joinPath(folder, name);
+            if (type === vscode.FileType.Directory) {
+                await visit(uri, [...relativeParts, name]);
+            } else if (type === vscode.FileType.File && name.toLowerCase().endsWith('.enc')) {
+                try {
+                    const stat = await vscode.workspace.fs.stat(uri);
+                    files.push({
+                        uri,
+                        size: stat.size,
+                        mtime: stat.mtime,
+                        scheduleFolder: relativeParts[0] ?? ''
+                    });
+                } catch { /* Ignore files removed during enumeration. */ }
+            }
+        }
+    };
+    await visit(resultsRoot, []);
+    return files;
+}
+
+export async function getScheduleStorageStats(): Promise<{ fileCount: number; totalBytes: number; scheduleCount: number }> {
+    const files = await listStoredResults();
+    return {
+        fileCount: files.length,
+        totalBytes: files.reduce((sum, file) => sum + file.size, 0),
+        scheduleCount: new Set(files.map(file => file.scheduleFolder)).size
+    };
+}
+
+export async function cleanupScheduleResults(): Promise<{ deletedFiles: number; freedBytes: number; remainingBytes: number }> {
+    const settings = getSqlExtensionSettings();
+    const files = (await listStoredResults()).sort((a, b) => b.mtime - a.mtime);
+    const keep = new Set<StoredResultFile>();
+    const perSchedule = new Map<string, number>();
+    const maxAge = Date.now() - settings.scheduleRetentionDays * 24 * 60 * 60 * 1000;
+    const maxBytes = settings.scheduleMaxStorageMb * 1024 * 1024;
+    let totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+    let deletedFiles = 0;
+    let freedBytes = 0;
+
+    for (const file of files) {
+        const count = perSchedule.get(file.scheduleFolder) ?? 0;
+        const overRunLimit = count >= settings.scheduleMaxRunsPerSchedule;
+        const expired = file.mtime < maxAge;
+        if (expired || overRunLimit) {
+            try {
+                await vscode.workspace.fs.delete(file.uri);
+                totalBytes -= file.size;
+                freedBytes += file.size;
+                deletedFiles++;
+            } catch { /* Keep accounting conservative if deletion fails. */ }
+            continue;
+        }
+        perSchedule.set(file.scheduleFolder, count + 1);
+        keep.add(file);
+    }
+
+    if (totalBytes > maxBytes) {
+        for (const file of [...keep].sort((a, b) => a.mtime - b.mtime)) {
+            if (totalBytes <= maxBytes) break;
+            try {
+                await vscode.workspace.fs.delete(file.uri);
+                totalBytes -= file.size;
+                freedBytes += file.size;
+                deletedFiles++;
+            } catch { /* Keep accounting conservative if deletion fails. */ }
+        }
+    }
+
+    return { deletedFiles, freedBytes, remainingBytes: totalBytes };
 }
