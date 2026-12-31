@@ -196,6 +196,28 @@ export async function validateVisualEtlWorkflow(workflow: VisualEtlWorkflow): Pr
     for (const node of workflow.nodes) {
         const incoming = workflow.edges.filter(edge => edge.targetNodeId === node.id).length;
         const outgoing = workflow.edges.filter(edge => edge.sourceNodeId === node.id).length;
+        if (node.type === 'join') {
+            const joinKeys = node.config.keys ?? [];
+            const incomingNodeIds = [...new Set(workflow.edges.filter(edge => edge.targetNodeId === node.id).map(edge => edge.sourceNodeId))];
+            if (!['inner', 'left', 'right', 'full'].includes(node.config.joinType)) {
+                issues.push({ code: 'join-type-invalid', message: 'Join type không hợp lệ.', nodeId: node.id });
+            }
+            if (incomingNodeIds.length !== 2) {
+                issues.push({ code: 'join-input-branches', message: 'Join hiện yêu cầu chính xác hai nhánh đầu vào.', nodeId: node.id });
+            }
+            const leftId = node.config.leftInputNodeId ?? incomingNodeIds[0];
+            const rightId = node.config.rightInputNodeId ?? incomingNodeIds.find(id => id !== leftId);
+            if (!leftId || !rightId || leftId === rightId || !incomingNodeIds.includes(leftId) || !incomingNodeIds.includes(rightId)) {
+                issues.push({ code: 'join-input-mapping', message: 'Join Left/Right phải tham chiếu đúng hai upstream node được nối vào.', nodeId: node.id });
+            }
+            if (!joinKeys.length) {
+                issues.push({ code: 'join-keys-empty', message: 'Join cần ít nhất một cặp khóa Left/Right.', nodeId: node.id });
+            }
+            const pairs = joinKeys.map(key => key.leftColumn.trim() + '\u001f' + key.rightColumn.trim());
+            if (joinKeys.some(key => !key.leftColumn.trim() || !key.rightColumn.trim()) || new Set(pairs).size !== pairs.length) {
+                issues.push({ code: 'join-keys-invalid', message: 'Join keys không được trống hoặc khai báo trùng.', nodeId: node.id });
+            }
+        }
         if (node.type === 'source' && incoming > 0) issues.push({ code: 'source-has-input', message: 'Physical Source không được có đầu vào.', nodeId: node.id });
         if (node.type === 'transform' && incoming !== 1) issues.push({ code: 'transform-input-count', message: 'Transform cần đúng một đầu vào; nhiều block từ cùng upstream vẫn được hỗ trợ.', nodeId: node.id });
         if (node.type === 'derivedSource' && incoming !== 1) issues.push({ code: 'derived-source-input-count', message: 'Derived Source cần đúng một đầu vào từ Transform, Join hoặc node tạo dữ liệu.', nodeId: node.id });
