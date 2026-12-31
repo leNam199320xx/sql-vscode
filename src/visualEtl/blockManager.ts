@@ -7,7 +7,6 @@ import { getActiveProject } from '../projects/projectService.js';
 import { logVisualEtlBlockEvent } from './executionLogService.js';
 import type {
     CreateVisualEtlBlockInput,
-    VisualEtlBlockCompression,
     VisualEtlBlockManagerOptions,
     VisualEtlDataBlock
 } from './blockTypes.js';
@@ -60,7 +59,8 @@ export class VisualEtlBlockManager {
             throw new Error('Block phải thuộc đúng Workflow Run đang quản lý.');
         }
         const blockId = randomUUID();
-        const payload = Buffer.from(JSON.stringify(input.rows), 'utf8');
+        const serialized = JSON.stringify(input.rows, (_key, value: unknown) => typeof value === 'bigint' ? value.toString() : value);
+        const payload = Buffer.from(serialized, 'utf8');
         const now = new Date().toISOString();
         const consumers = [...new Set(input.consumerNodeIds)].map(nodeId => ({ nodeId, acknowledged: false }));
         const metadata: VisualEtlDataBlock = {
@@ -87,6 +87,7 @@ export class VisualEtlBlockManager {
         }
         this.blocks.set(blockId, entry);
         await this.log('block.created', 'Data block created.', metadata);
+        if (consumers.length === 0) await this.release(blockId);
         return this.snapshot(metadata);
     }
 
