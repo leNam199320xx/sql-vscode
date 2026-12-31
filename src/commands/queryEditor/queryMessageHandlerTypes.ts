@@ -19,6 +19,7 @@ export interface QueryMessageHandlerOptions {
     ) => Promise<Record<string, ColumnSchema[]>>;
     openVirtualJoin: (target: {
         database: string;
+        targetConnection?: string;
         table: string;
         column: string;
         value: string;
@@ -32,6 +33,7 @@ export interface QueryMessageHandlerOptions {
             virtualJoin: {
                 table: string;
                 database?: string;
+                targetConnection?: string;
                 column?: string;
                 displayColumn?: string;
             };
