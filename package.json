@@ -524,6 +524,26 @@
       {
         "command": "sql-table-reader.editProjectResourceDocumentation",
         "title": "Project: Edit Resource Documentation"
+      },
+      {
+        "command": "sql-table-reader.createVisualEtlWorkflow",
+        "title": "Visual ETL: Create Workflow"
+      },
+      {
+        "command": "sql-table-reader.openVisualEtlWorkflow",
+        "title": "Visual ETL: Open Workflow"
+      },
+      {
+        "command": "sql-table-reader.renameVisualEtlWorkflow",
+        "title": "Visual ETL: Rename Workflow"
+      },
+      {
+        "command": "sql-table-reader.deleteVisualEtlWorkflow",
+        "title": "Visual ETL: Delete Workflow"
+      },
+      {
+        "command": "sql-table-reader.validateVisualEtlWorkflow",
+        "title": "Visual ETL: Validate Workflow"
       }
     ],
     "menus": {
@@ -744,6 +764,16 @@
           "command": "sql-table-reader.editProjectDocumentation",
           "when": "view == sqlProjectsView",
           "group": "navigation@14"
+        },
+        {
+          "command": "sql-table-reader.createVisualEtlWorkflow",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@15"
+        },
+        {
+          "command": "sql-table-reader.openVisualEtlWorkflow",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@16"
         }
       ],
       "view/item/context": [
@@ -936,6 +966,26 @@
           "command": "sql-table-reader.editProjectDocumentation",
           "when": "view == sqlProjectsView && viewItem == sqlProjectDocumentationOverview",
           "group": "inline@0"
+        },
+        {
+          "command": "sql-table-reader.openVisualEtlWorkflow",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlWorkflow",
+          "group": "inline@0"
+        },
+        {
+          "command": "sql-table-reader.validateVisualEtlWorkflow",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlWorkflow",
+          "group": "inline@1"
+        },
+        {
+          "command": "sql-table-reader.renameVisualEtlWorkflow",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlWorkflow",
+          "group": "inline@2"
+        },
+        {
+          "command": "sql-table-reader.deleteVisualEtlWorkflow",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlWorkflow",
+          "group": "inline@3"
         }
       ]
     }
