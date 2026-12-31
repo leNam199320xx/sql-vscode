@@ -56,6 +56,14 @@ export class ProjectTreeItem extends vscode.TreeItem {
             this.iconPath = new vscode.ThemeIcon(
                 status === 'ok' ? 'table' : status ? 'warning' : 'table'
             );
+            const config = loadConfigsFromFile().find(candidate => getConnectionKey(candidate) === resource.connectionKey);
+            if (config) {
+                this.command = {
+                    command: 'sql-table-reader.openTableFromTree',
+                    title: 'Mở dữ liệu Table',
+                    arguments: [config, resource.table]
+                };
+            }
         } else if (kind === 'sqlFile') {
             this.iconPath = new vscode.ThemeIcon('file-code');
             this.contextValue = 'sqlProjectSqlFile';
@@ -119,13 +127,11 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
             const active = await getActiveProject();
             if (!active) return [];
             const m = active.manifest;
-            const tablesLabel = `Tables (${m.tables.length})`;
-            const sqlLabel = `SQL Scripts (${m.sqlFiles.length})`;
+            const resourceCount = m.tables.length + m.sqlFiles.length;
             const groupCount = m.legacyGroups.length;
             return [
                 new ProjectTreeItem(`Connections (${m.connections.length})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'connections', active.manifestPath),
-                new ProjectTreeItem(tablesLabel, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'tables', active.manifestPath),
-                new ProjectTreeItem(sqlLabel, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'sql', active.manifestPath),
+                new ProjectTreeItem(`Resource Catalog (${resourceCount})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'catalog', active.manifestPath),
                 new ProjectTreeItem(`Business Groups (${groupCount})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'groups', active.manifestPath),
                 new ProjectTreeItem('Visual ETL', vscode.TreeItemCollapsibleState.None, 'category'),
                 new ProjectTreeItem('Schedules', vscode.TreeItemCollapsibleState.None, 'category'),
@@ -144,12 +150,18 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
                     return item;
                 });
             }
-            if (element.payload === 'tables') {
+            if (element.payload === 'catalog') {
+                return [
+                    new ProjectTreeItem(`Database Objects (${active.manifest.tables.length})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'catalog-tables', active.manifestPath),
+                    new ProjectTreeItem(`SQL Scripts (${active.manifest.sqlFiles.length})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'catalog-sql', active.manifestPath)
+                ];
+            }
+            if (element.payload === 'catalog-tables') {
                 return active.manifest.tables.map(resource =>
                     new ProjectTreeItem(resource.table, vscode.TreeItemCollapsibleState.None, 'table', resource, active.manifestPath)
                 );
             }
-            if (element.payload === 'sql') {
+            if (element.payload === 'catalog-sql') {
                 return this.getSqlChildren(active.manifestPath, active.manifest, 'resources/sql');
             }
             if (element.payload === 'groups') {
