@@ -478,7 +478,7 @@ Schedule hỗ trợ biến hệ thống và biến do người dùng cấu hình
 - Biến tĩnh: khai báo `source: "static"` cùng `value`.
 - Dynamic Variable: khai báo `source: "query"` cùng một câu SELECT. Extension lấy giá trị ở dòng đầu tiên/cột đầu tiên; có thể dùng các biến đã resolve trước đó.
 - Nếu kết quả query là NULL/không có dòng, Schedule dùng `defaultValue` nếu được cấu hình; nếu không sẽ dừng lần chạy.
-- Biến được thay thế thành SQL literal đã escape; phiên bản hiện tại dành cho giá trị dữ liệu, không dùng để thay tên schema/table/identifier.
+- Biến được thay thế thành SQL literal đã escape; phiên bản hiện tại dành cho giá trị dữ liệu, không dùng để thay tên schema/table/identifier. Không đặt biến trong dấu nháy SQL vì extension tự tạo literal (ví dụ `WHERE BatchDate = ${BATCH_DATE}`).
 
 Ví dụ cấu hình Variables:
 
