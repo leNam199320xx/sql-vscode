@@ -1,0 +1,284 @@
+import type { VisualEtlBlockManager } from './blockManager.js';
+import type { VisualEtlDataBlock, VisualEtlDataColumn } from './blockTypes.js';
+import type { VisualEtlTransformNode, VisualEtlWorkflow, VisualEtlSourceFilter } from './types.js';
+import {
+    startVisualEtlNode,
+    finishVisualEtlNode,
+    logVisualEtlNodeProgress
+} from './executionLogService.js';
+
+interface AggregateState {
+    count: number;
+    sum: bigint;
+    scale: number;
+    value?: unknown;
+    hasValue: boolean;
+}
+
+interface GroupState {
+    values: unknown[];
+    aggregates: AggregateState[];
+}
+
+function decimalParts(value: unknown): { integer: bigint; scale: number } | undefined {
+    if (value === null || value === undefined || value === '') return undefined;
+    let text = typeof value === 'number' ? String(value) : String(value).trim();
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) return undefined;
+    const number = Number(text);
+    if (!Number.isFinite(number)) return undefined;
+    if (/e/i.test(text)) text = number.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
+    const match = text.match(/^([+-]?)(\d*)(?:\.(\d*))?$/);
+    if (!match) return undefined;
+    const fraction = match[3] ?? '';
+    const digits = (match[2] || '0') + fraction;
+    return { integer: BigInt((match[1] === '-' ? '-' : '') + digits), scale: fraction.length };
+}
+
+function addDecimal(state: AggregateState, value: unknown): void {
+    const parsed = decimalParts(value);
+    if (!parsed) return;
+    if (parsed.scale > state.scale) {
+        state.sum *= 10n ** BigInt(parsed.scale - state.scale);
+        state.scale = parsed.scale;
+    }
+    const aligned = parsed.scale < state.scale
+        ? parsed.integer * (10n ** BigInt(state.scale - parsed.scale))
+        : parsed.integer;
+    state.sum += aligned;
+    state.count++;
+}
+
+function decimalString(integer: bigint, scale: number): string {
+    const negative = integer < 0n;
+    let digits = (negative ? -integer : integer).toString().padStart(scale + 1, '0');
+    if (scale > 0) {
+        digits = digits.slice(0, -scale) + '.' + digits.slice(-scale);
+        digits = digits.replace(/0+$/, '').replace(/\.$/, '');
+    }
+    return (negative ? '-' : '') + (digits || '0');
+}
+
+function averageString(state: AggregateState): string | null {
+    if (!state.count) return null;
+    const precision = 10;
+    const numerator = state.sum * (10n ** BigInt(precision));
+    const denominator = BigInt(state.count);
+    const quotient = numerator / denominator;
+    const remainder = numerator % denominator;
+    const rounded = (remainder < 0n ? -remainder : remainder) * 2n >= denominator
+        ? quotient + (numerator < 0n ? -1n : 1n)
+        : quotient;
+    return decimalString(rounded, precision + state.scale);
+}
+
+function compareValues(left: unknown, right: unknown): number {
+    if (left === right) return 0;
+    if (left === null || left === undefined) return -1;
+    if (right === null || right === undefined) return 1;
+    const a = decimalParts(left);
+    const b = decimalParts(right);
+    if (a && b) {
+        const scale = Math.max(a.scale, b.scale);
+        const av = a.integer * 10n ** BigInt(scale - a.scale);
+        const bv = b.integer * 10n ** BigInt(scale - b.scale);
+        return av < bv ? -1 : av > bv ? 1 : 0;
+    }
+    const ad = left instanceof Date ? left.getTime() : Date.parse(String(left));
+    const bd = right instanceof Date ? right.getTime() : Date.parse(String(right));
+    if (Number.isFinite(ad) && Number.isFinite(bd)) return ad < bd ? -1 : ad > bd ? 1 : 0;
+    return String(left).localeCompare(String(right));
+}
+
+function matchesFilter(row: unknown[], columns: string[], filter: VisualEtlSourceFilter): boolean {
+    const index = columns.indexOf(filter.column);
+    if (index < 0) throw new Error(`Không tìm thấy cột filter "${filter.column}".`);
+    const value = row[index];
+    const target = filter.value;
+    switch (filter.operator) {
+        case 'isNull': return value === null || value === undefined;
+        case 'isNotNull': return value !== null && value !== undefined;
+        case 'eq': return compareValues(value, target) === 0;
+        case 'neq': return compareValues(value, target) !== 0;
+        case 'gt': return compareValues(value, target) > 0;
+        case 'gte': return compareValues(value, target) >= 0;
+        case 'lt': return compareValues(value, target) < 0;
+        case 'lte': return compareValues(value, target) <= 0;
+        case 'contains': return String(value ?? '').includes(String(target ?? ''));
+        case 'startsWith': return String(value ?? '').startsWith(String(target ?? ''));
+        case 'endsWith': return String(value ?? '').endsWith(String(target ?? ''));
+        case 'in': return (filter.values ?? []).some(item => compareValues(value, item) === 0);
+        case 'notIn': return !(filter.values ?? []).some(item => compareValues(value, item) === 0);
+        case 'between': return compareValues(value, target) >= 0 && compareValues(value, filter.secondValue) <= 0;
+        default: return false;
+    }
+}
+
+function getColumnIndexes(schema: VisualEtlDataColumn[], names: string[]): number[] {
+    return names.map(name => {
+        const index = schema.findIndex(column => column.name === name);
+        if (index < 0) throw new Error(`Không tìm thấy cột "${name}" trong input block.`);
+        return index;
+    });
+}
+
+function createAggregateState(): AggregateState {
+    return { count: 0, sum: 0n, scale: 0, hasValue: false };
+}
+
+/**
+ * Executes block-oriented Transform nodes. Inputs are acknowledged only after
+ * their rows have been processed and all output blocks have been persisted.
+ */
+export async function executeVisualEtlTransform(
+    workflow: VisualEtlWorkflow,
+    node: VisualEtlTransformNode,
+    inputBlocks: VisualEtlDataBlock[],
+    blockManager: VisualEtlBlockManager,
+    options: { outputBatchSize?: number } = {}
+): Promise<{ rowsRead: number; rowsWritten: number; blocksCreated: number }> {
+    const startedAt = Date.now();
+    const batchSize = Math.max(1, Math.min(100000, options.outputBatchSize ?? 10000));
+    const downstream = workflow.edges
+        .filter(edge => edge.sourceNodeId === node.id)
+        .map(edge => edge.targetNodeId);
+    let rowsRead = 0;
+    let rowsWritten = 0;
+    let blocksCreated = 0;
+    let outputSchema: VisualEtlDataColumn[] = [];
+    let outputRows: unknown[][] = [];
+    const outputBlocks: VisualEtlDataBlock[] = [];
+
+    const emit = async (force = false): Promise<void> => {
+        while (outputRows.length >= batchSize || (force && outputRows.length > 0)) {
+            const rows = outputRows.splice(0, batchSize);
+            const block = await blockManager.createBlock({
+                workflowId: workflow.id,
+                runId: inputBlocks[0]?.runId ?? '',
+                producerNodeId: node.id,
+                partitionId: `transform-${String(++blocksCreated).padStart(6, '0')}`,
+                schema: outputSchema,
+                rows,
+                consumerNodeIds: downstream
+            });
+            outputBlocks.push(block);
+            rowsWritten += rows.length;
+        }
+    };
+
+    await startVisualEtlNode(workflow.id, inputBlocks[0]?.runId ?? '', node);
+    try {
+        if (node.config.operation === 'aggregate') {
+            const firstSchema = inputBlocks[0]?.schema ?? [];
+            const groupBy = node.config.groupBy ?? [];
+            const aggregates = node.config.aggregates ?? [];
+            if (!aggregates.length) throw new Error('Aggregate cần ít nhất một phép tính.');
+            const groupIndexes = getColumnIndexes(firstSchema, groupBy);
+            const aggregateIndexes = aggregates.map(item => item.column === '*' ? -1 : getColumnIndexes(firstSchema, [item.column])[0]);
+            for (const item of aggregates) {
+                if (item.operation !== 'count' && item.column === '*') throw new Error(`${item.operation.toUpperCase()} không hỗ trợ cột *.`);
+                if (!item.outputColumn.trim()) throw new Error('Tên cột output của Aggregate không được để trống.');
+            }
+            const groups = new Map<string, GroupState>();
+            for (const block of inputBlocks) {
+                if (block.schema.map(c => c.name).join('\u001f') !== firstSchema.map(c => c.name).join('\u001f')) {
+                    throw new Error('Schema của các input block không đồng nhất.');
+                }
+                const rows = await blockManager.readBlock(block.blockId, node.id);
+                for (const row of rows) {
+                    rowsRead++;
+                    const keyValues = groupIndexes.map(index => row[index]);
+                    const key = JSON.stringify(keyValues);
+                    let group = groups.get(key);
+                    if (!group) {
+                        group = { values: keyValues, aggregates: aggregates.map(() => createAggregateState()) };
+                        groups.set(key, group);
+                    }
+                    aggregates.forEach((definition, index) => {
+                        const state = group!.aggregates[index];
+                        const value = aggregateIndexes[index] < 0 ? 1 : row[aggregateIndexes[index]];
+                        if (definition.operation === 'count') {
+                            if (aggregateIndexes[index] < 0 || (value !== null && value !== undefined)) state.count++;
+                            return;
+                        }
+                        if (value === null || value === undefined) return;
+                        if (definition.operation === 'sum' || definition.operation === 'avg') {
+                            addDecimal(state, value);
+                            return;
+                        }
+                        if (!state.hasValue || (definition.operation === 'min'
+                            ? compareValues(value, state.value) < 0
+                            : compareValues(value, state.value) > 0)) {
+                            state.value = value;
+                            state.hasValue = true;
+                        }
+                    });
+                }
+                await blockManager.acknowledge(block.blockId, node.id);
+                await logVisualEtlNodeProgress(workflow.id, block.runId, node, 'Aggregate input block processed.', {
+                    rowsRead, details: { inputBlockId: block.blockId, groupCount: groups.size }
+                });
+            }
+            outputSchema = [
+                ...groupBy.map(name => firstSchema.find(column => column.name === name) ?? { name }),
+                ...aggregates.map(item => ({
+                    name: item.outputColumn,
+                    dataType: item.operation === 'count' ? 'integer' : 'decimal',
+                    nullable: item.operation !== 'count'
+                }))
+            ];
+            for (const group of groups.values()) {
+                const values = group.aggregates.map((state, index) => {
+                    const operation = aggregates[index].operation;
+                    if (operation === 'count') return state.count;
+                    if (operation === 'sum') return state.count ? decimalString(state.sum, state.scale) : null;
+                    if (operation === 'avg') return averageString(state);
+                    return state.hasValue ? state.value : null;
+                });
+                outputRows.push([...group.values, ...values]);
+                await emit();
+            }
+            if (groups.size === 0 && groupBy.length === 0) {
+                outputRows.push(aggregates.map(item => item.operation === 'count' ? 0 : null));
+            }
+        } else if (node.config.operation === 'select' || node.config.operation === 'filter') {
+            const firstSchema = inputBlocks[0]?.schema ?? [];
+            const selected = node.config.operation === 'select' && node.config.columns?.length
+                ? node.config.columns : firstSchema.map(column => column.name);
+            const selectedIndexes = getColumnIndexes(firstSchema, selected);
+            outputSchema = selectedIndexes.map(index => firstSchema[index]);
+            for (const block of inputBlocks) {
+                if (block.schema.map(c => c.name).join('\u001f') !== firstSchema.map(c => c.name).join('\u001f')) {
+                    throw new Error('Schema của các input block không đồng nhất.');
+                }
+                const rows = await blockManager.readBlock(block.blockId, node.id);
+                for (const row of rows) {
+                    rowsRead++;
+                    const filters = node.config.filters ?? [];
+                    const matches = filters.length === 0 || (
+                        (node.config.filterLogic ?? 'and') === 'or'
+                            ? filters.some(filter => matchesFilter(row, firstSchema.map(c => c.name), filter))
+                            : filters.every(filter => matchesFilter(row, firstSchema.map(c => c.name), filter))
+                    );
+                    if (node.config.operation === 'filter' && !matches) continue;
+                    outputRows.push(selectedIndexes.map(index => row[index]));
+                    await emit();
+                }
+                await blockManager.acknowledge(block.blockId, node.id);
+            }
+        } else {
+            throw new Error(`Transform operation "${node.config.operation}" chưa được hỗ trợ trong phiên bản này.`);
+        }
+
+        await emit(true);
+        await finishVisualEtlNode(workflow.id, inputBlocks[0]?.runId ?? '', node, 'succeeded', {
+            rowsRead, rowsWritten, durationMs: Date.now() - startedAt
+        });
+        return { rowsRead, rowsWritten, blocksCreated };
+    } catch (error) {
+        await finishVisualEtlNode(workflow.id, inputBlocks[0]?.runId ?? '', node, 'failed', {
+            rowsRead, rowsWritten, durationMs: Date.now() - startedAt,
+            errorMessage: error instanceof Error ? error.message : String(error)
+        });
+        throw error;
+    }
+}
