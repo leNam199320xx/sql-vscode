@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { createVisualEtlWorkflow, deleteVisualEtlWorkflow, getVisualEtlWorkflow, listVisualEtlWorkflows, renameVisualEtlWorkflow, validateVisualEtlWorkflow } from './visualEtlService.js';
 import { getVisualEtlRunDetails, listVisualEtlRuns } from './executionLogService.js';
 import { executeVisualEtlWorkflow } from './executionEngine.js';
+import { openVisualEtlDesigner } from './visualEtlDesignerPanel.js';
 
 export function registerVisualEtlCommands(context: vscode.ExtensionContext, refresh: () => void): void {
     context.subscriptions.push(
@@ -18,8 +19,7 @@ export function registerVisualEtlCommands(context: vscode.ExtensionContext, refr
                 refresh();
                 const result = await vscode.window.showInformationMessage('Đã tạo Visual ETL Workflow.', 'Mở Workflow');
                 if (result === 'Mở Workflow') {
-                    const { filePath } = await getVisualEtlWorkflow(workflow.id);
-                    await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(filePath));
+                    await openVisualEtlDesigner(context, workflow.id);
                 }
             } catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
         }),
@@ -29,6 +29,18 @@ export function registerVisualEtlCommands(context: vscode.ExtensionContext, refr
                 if (!id) {
                     const workflows = await listVisualEtlWorkflows();
                     const picked = await vscode.window.showQuickPick(workflows.map(item => ({ label: item.name, description: item.id, value: item.id })), { placeHolder: 'Chọn Visual ETL Workflow' });
+                    id = picked?.value;
+                }
+                if (!id) return;
+                await openVisualEtlDesigner(context, id);
+            } catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.openVisualEtlWorkflowJson', async (workflowId?: string) => {
+            try {
+                let id = workflowId;
+                if (!id) {
+                    const workflows = await listVisualEtlWorkflows();
+                    const picked = await vscode.window.showQuickPick(workflows.map(item => ({ label: item.name, description: item.id, value: item.id })), { placeHolder: 'Chọn Visual ETL Workflow để mở JSON' });
                     id = picked?.value;
                 }
                 if (!id) return;
@@ -109,6 +121,19 @@ export function registerVisualEtlCommands(context: vscode.ExtensionContext, refr
                         { placeHolder: 'Chọn Workflow để chạy' }
                     ))?.value;
                 if (!workflow) return;
+                const replaceTargets = workflow.nodes
+                    .filter(node => node.type === 'destination' && node.config.writeMode === 'replace')
+                    .map(node => (node.config.schema ? node.config.schema + '.' : '') + (node.config.table || node.name));
+                if (replaceTargets.length) {
+                    const answer = await vscode.window.showWarningMessage(
+                        'Replace sẽ xóa toàn bộ dữ liệu hiện có trong bảng đích trước khi nạp lại:\n' +
+                        replaceTargets.map(target => '• ' + target).join('\n') +
+                        '\n\nBạn có chắc chắn muốn tiếp tục?',
+                        { modal: true },
+                        'Xóa và nạp lại'
+                    );
+                    if (answer !== 'Xóa và nạp lại') return;
+                }
                 const result = await vscode.window.withProgress(
                     { location: vscode.ProgressLocation.Notification, title: 'Visual ETL: ' + workflow.name, cancellable: true },
                     (_progress, token) => executeVisualEtlWorkflow(workflow, {
