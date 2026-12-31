@@ -162,6 +162,11 @@
           "id": "sqlFilesView",
           "name": "SQL Scripts & Files",
           "icon": "$(folder)"
+        },
+        {
+          "id": "sqlProjectsView",
+          "name": "Projects",
+          "icon": "$(project)"
         }
       ]
     },
@@ -352,6 +357,46 @@
       {
         "command": "sql-table-reader.clearSqlExecutionLogs",
         "title": "SQL: Clear Execution Logs"
+      },
+      {
+        "command": "sql-table-reader.createProject",
+        "title": "SQL: Create Project",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "sql-table-reader.openProject",
+        "title": "SQL: Open Project",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "sql-table-reader.openRecentProject",
+        "title": "SQL: Open Recent Project",
+        "icon": "$(history)"
+      },
+      {
+        "command": "sql-table-reader.closeProject",
+        "title": "SQL: Close Project",
+        "icon": "$(close)"
+      },
+      {
+        "command": "sql-table-reader.refreshProjects",
+        "title": "SQL: Refresh Projects",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sql-table-reader.addTableToProject",
+        "title": "SQL: Add Table to Project",
+        "icon": "$(add)"
+      },
+      {
+        "command": "sql-table-reader.addSqlFileToProject",
+        "title": "SQL: Add SQL Script to Project",
+        "icon": "$(add)"
+      },
+      {
+        "command": "sql-table-reader.addLegacyGroupToProject",
+        "title": "SQL: Link Existing Business Group",
+        "icon": "$(references)"
       }
     ],
     "menus": {
@@ -477,6 +522,31 @@
           "command": "sql-table-reader.openExtensionSettings",
           "when": "view == sqlConnectionsView",
           "group": "navigation@15"
+        },
+        {
+          "command": "sql-table-reader.createProject",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sql-table-reader.openProject",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "sql-table-reader.openRecentProject",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@3"
+        },
+        {
+          "command": "sql-table-reader.addLegacyGroupToProject",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@4"
+        },
+        {
+          "command": "sql-table-reader.refreshProjects",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@5"
         }
       ],
       "view/item/context": [
@@ -569,6 +639,16 @@
           "command": "sql-table-reader.generateMockData",
           "when": "view == sqlConnectionsView && viewItem =~ /tableItem|tableGroupMemberItem/",
           "group": "1_data@2"
+        },
+        {
+          "command": "sql-table-reader.addTableToProject",
+          "when": "view == sqlConnectionsView && viewItem =~ /tableItem|sqlViewItem|procedureItem/",
+          "group": "3_project"
+        },
+        {
+          "command": "sql-table-reader.addSqlFileToProject",
+          "when": "view == sqlFilesView && viewItem == fileItem",
+          "group": "inline@7"
         }
       ]
     }
