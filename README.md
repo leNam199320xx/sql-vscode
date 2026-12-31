@@ -23,7 +23,9 @@ Extension quản trị và khai thác dữ liệu nhiều hệ quản trị cơ 
   - [Query History và Execution Monitor](#10-query-history-và-execution-monitor)
   - [Table Watcher và Data Check](#11-table-watcher-và-data-check)
   - [Mock Data Generator](#12-mock-data-generator)
-  - [Bảo mật](#13-bảo-mật-và-lưu-trữ)
+  - [Project Management](#13-project-management)
+  - [Visual ETL](#14-visual-etl)
+  - [Bảo mật](#15-bảo-mật-và-lưu-trữ)
 - [Cài đặt và cấu hình](#cài-đặt-và-cấu-hình)
 - [Phím tắt](#phím-tắt)
 - [Các lệnh chính](#các-lệnh-chính)
@@ -345,7 +347,46 @@ WHERE CAST(TransactionDate AS date) = ${BATCH_DATE}
 
 > Mock Data Generator ghi dữ liệu vào database thật sau khi xác nhận. Hãy kiểm tra SQL preview và các ràng buộc nghiệp vụ/Foreign Key trước khi chạy.
 
-### 13. Bảo mật và lưu trữ
+### 13. Project Management
+
+- Tạo và mở Project độc lập trong một thư mục có thể quản lý bằng Git.
+- Project lưu tham chiếu Connection, Table Resource và SQL Script bằng ID ổn định.
+- Password không được lưu trong `project.json`; thông tin xác thực tiếp tục được quản lý bởi VS Code SecretStorage.
+- Đồng bộ metadata bảng, quản lý SQL file/folder và kiểm tra Resource bị thiếu.
+- Import/Export Project ZIP, kèm tài liệu, ETL workflow và các file nằm trong Project.
+- Quản lý mô tả, ghi chú và tags cho Resource.
+- Tích hợp Business Groups hiện có vào Project Explorer.
+
+### 14. Visual ETL
+
+Visual ETL là pipeline xử lý dữ liệu theo Workflow DAG, lưu cấu hình tại thư mục `etl/` của Project.
+
+**Node đã có Execution Engine:**
+
+- **Physical Source:** đọc một Table Resource, hỗ trợ lọc có tham số, chọn cột, sắp xếp và batch.
+- **Transform:** Select, Filter, Derive, Aggregate và Sort.
+- **Join:** INNER, LEFT, RIGHT và FULL; hỗ trợ nhiều cặp khóa, hai nhánh có thể đến từ các Connection khác nhau.
+- **Derived Source:** tạo ranh giới materialization để tái sử dụng dữ liệu từ node trước.
+- **Destination:** Append, Replace và Upsert vào physical table trên SQL Server, SQLite, MySQL hoặc PostgreSQL.
+
+**Destination write policy:**
+
+| Chế độ | Hành vi |
+|---|---|
+| Append | Thêm các dòng mới; transaction theo từng input block |
+| Replace | Xóa dữ liệu cũ và nạp dữ liệu mới trong một transaction của toàn bộ Destination run |
+| Upsert | Dùng Primary Key hoặc toàn bộ Unique Index không partial; không tự suy đoán khóa |
+
+- Có batch size cấu hình được (mặc định 500, tối đa 10.000).
+- Hỗ trợ ánh xạ tên cột nguồn sang tên cột đích, hữu ích sau Join.
+- Bỏ qua cột Identity, Computed và Rowversion do database tự sinh.
+- SQL được parameterize; log ghi SQL template nhưng không ghi giá trị tham số hoặc mật khẩu.
+- Ghi log run, node, tiến độ, block, lỗi và thời gian thực thi.
+- Dữ liệu trung gian dùng Hybrid memory/disk spill và block consumer ACK.
+
+**Giới hạn hiện tại:** Visual Workflow Designer kéo-thả chưa hoàn thành; workflow hiện được mở/chỉnh sửa dưới dạng JSON. Keyset/Range/Hash partition cho Source, checkpoint/recovery, schema auto-create và xử lý Join skew nâng cao chưa được triển khai. Replace dùng một transaction xuyên suốt toàn bộ dữ liệu nên có thể giữ lock và transaction log lâu với bảng lớn; hãy thử trên môi trường phù hợp trước khi chạy production.
+
+### 15. Bảo mật và lưu trữ
 
 - Mật khẩu kết nối được hỗ trợ lưu trong VS Code SecretStorage thay vì plaintext trong Settings.
 - Extension có migration mật khẩu cũ từ cấu hình sang SecretStorage.
