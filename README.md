@@ -131,12 +131,14 @@ Mỗi `check` bắt buộc có `database`; câu SQL được chạy sau `USE [da
 - Không thay đổi tên cột hoặc giá trị thực khi sửa, lưu, sinh SQL và export.
 - Có thể giới hạn cấu hình theo kết nối; bỏ trống `connection` để áp dụng cho mọi kết nối có cùng tên Table/View.
 - Nếu mở nhiều workspace, cấu hình được lấy từ workspace chứa file đang mở; nếu chưa mở workspace, file được lưu trong kho dữ liệu chung của extension.
-- `virtualJoin` cho phép liên kết ảo một cột tới cột khóa của bảng khác mà không cần Foreign Key.
+- `virtualJoin` cho phép liên kết ảo một cột tới cột khóa của bảng khác mà không cần Foreign Key; hỗ trợ SQL Server, SQLite, MySQL và PostgreSQL thông qua provider abstraction.
+- Truy vấn lookup, metadata bảng/cột và mở bảng đích đều đi qua provider đang chọn; cú pháp quote identifier và schema mặc định được xử lý theo từng dialect.
 - Giá trị join ảo hiển thị nhãn từ `displayColumn`; bấm vào liên kết để mở bảng đích với đúng giá trị khóa.
+- Cache lookup được tách theo provider, server/host, database, user và cấu hình bảng/cột đích để không trộn kết quả giữa các kết nối.
 - Chuột phải vào tiêu đề hoặc giá trị của cột và chọn **Cấu hình join ảo...** để chọn nhanh database, bảng, cột khóa và cột hiển thị; cấu hình được ghi tự động vào `sql-labels.json`.
 - Nhãn `displayColumn` được cache lâu dài. Chuột phải vào giá trị của cột join ảo và chọn **Reload nhãn join ảo** để tải lại chỉ cột đó.
 
-Chạy lệnh **SQL Server: Cấu hình nhãn cột và giá trị** để tạo/mở `sql-labels.json` trong workspace hoặc kho dữ liệu chung của extension.
+Chạy lệnh **SQL Server: Cấu hình nhãn cột và giá trị** để tạo/mở `sql-labels.json` trong workspace hoặc kho dữ liệu chung của extension. Tên lệnh được giữ để tương thích; Virtual Join dùng được với cả bốn provider.
 
 ```json
 {
