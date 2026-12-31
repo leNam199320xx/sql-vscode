@@ -49,6 +49,8 @@ export interface VisualEtlTransformNode extends VisualEtlNodeBase {
         /** Aggregate grouping and measures are structured so the engine can stream safely. */
         groupBy?: string[];
         aggregates?: Array<{ column: string; operation: 'sum' | 'count' | 'min' | 'max' | 'avg'; outputColumn: string }>;
+        filters?: VisualEtlSourceFilter[];
+        filterLogic?: 'and' | 'or';
     };
 }
 
