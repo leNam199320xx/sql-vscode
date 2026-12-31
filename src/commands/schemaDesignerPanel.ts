@@ -16,7 +16,7 @@ export async function openSchemaDesigner(): Promise<void> {
         enableScripts: true, retainContextWhenHidden: true
     });
     const tableNames = await fetchTableList(cfg);
-    panel.webview.html = renderHtml(panel.webview, cfg, tableNames);
+    panel.webview.html = renderHtml(cfg, tableNames);
     panel.webview.onDidReceiveMessage(async message => {
         if (message.command !== 'loadSchema') return;
         const names = Array.isArray(message.tables)
@@ -56,11 +56,12 @@ async function loadDesignerTable(cfg: NamedSqlConfig, name: string): Promise<Des
     };
 }
 
-function renderHtml(webview: vscode.Webview, cfg: NamedSqlConfig, tableNames: string[]): string {
+function renderHtml(cfg: NamedSqlConfig, tableNames: string[]): string {
     const nonce = getNonce();
     const provider = escapeHtml(cfg.provider ?? 'mssql');
     const connection = escapeHtml(cfg.name || cfg.server || cfg.database);
     const csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-" + nonce + "';";
+    const serializedTables = JSON.stringify(tableNames).replace(/</g, '\\u003c');
     return '<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8">' +
     '<meta http-equiv="Content-Security-Policy" content="' + csp + '">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Database Schema Designer</title>' +
@@ -82,7 +83,7 @@ function renderHtml(webview: vscode.Webview, cfg: NamedSqlConfig, tableNames: st
     '<div class="toolbar"><input id="search" type="search" placeholder="Tìm bảng..."><button id="selectVisible" class="secondary">Chọn kết quả</button><button id="clear" class="secondary">Bỏ chọn</button><button id="build">Dựng sơ đồ</button></div>' +
     '<div class="layout"><aside class="sidebar"><h2>Tables</h2><div id="tableList" class="table-list"></div></aside><main class="canvas"><h2>Schema diagram</h2><div id="status" class="status">Chọn bảng bên trái rồi nhấn Dựng sơ đồ.</div><div id="diagram" class="empty">Sơ đồ quan hệ sẽ hiển thị tại đây.</div><div id="relations"></div></main></div>' +
     '<script nonce="' + nonce + '">' +
-    'const vscode=acquireVsCodeApi();const tableNames=' + JSON.stringify(tableNames) + ';' +
+    'const vscode=acquireVsCodeApi();const tableNames=' + serializedTables + ';' +
     'const list=document.getElementById("tableList"),search=document.getElementById("search"),statusEl=document.getElementById("status"),diagram=document.getElementById("diagram"),relations=document.getElementById("relations");' +
     'function esc(v){return String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]));}' +
     'function renderList(){const q=search.value.trim().toLowerCase(),visible=tableNames.filter(n=>n.toLowerCase().includes(q));list.innerHTML=visible.map(name=>"<label class=\\"table-option\\"><input type=\\"checkbox\\" value=\\""+esc(name)+"\\"><span>"+esc(name)+"</span></label>").join("")||"<div class=\\"status\\">Không tìm thấy bảng.</div>";}' +
