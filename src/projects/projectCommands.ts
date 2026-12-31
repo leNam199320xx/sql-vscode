@@ -12,6 +12,8 @@ import {
     removeSqlFileResource,
     syncProjectTableResource,
     syncAllProjectTableResources,
+    createProjectSqlFile,
+    resolveSqlResourcePath,
     getRecentProjects
 } from './projectService.js';
 import { ProjectTreeProvider } from './projectTreeProvider.js';
@@ -168,6 +170,38 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
                 vscode.window.showInformationMessage('Đã thêm SQL Script vào Project.');
             } catch (error) {
                 vscode.window.showErrorMessage(`Không thể thêm SQL Script: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.createProjectSqlFile', async () => {
+            const name = await vscode.window.showInputBox({
+                prompt: 'Tên SQL Script mới trong Project',
+                placeHolder: 'report.sql',
+                validateInput: value => value.trim() ? undefined : 'Tên file không được để trống'
+            });
+            if (!name) return;
+            try {
+                const resource = await createProjectSqlFile(name);
+                refresh();
+                const active = await (await import('./projectService.js')).getActiveProject();
+                if (!active) return;
+                const document = await vscode.workspace.openTextDocument(
+                    vscode.Uri.file(resolveSqlResourcePath(active.manifestPath, resource))
+                );
+                await vscode.window.showTextDocument(document);
+            } catch (error) {
+                vscode.window.showErrorMessage(`Không thể tạo SQL Script: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.runProjectSqlFile', async (treeItem?: any) => {
+            const resource = treeItem?.payload;
+            if (treeItem?.kind !== 'sqlFile' || !resource?.id) return;
+            try {
+                const active = await (await import('./projectService.js')).getActiveProject();
+                if (!active) throw new Error('Không có Project đang mở.');
+                const filePath = resolveSqlResourcePath(active.manifestPath, resource);
+                await vscode.commands.executeCommand('sql-table-reader.runSqlFileNow', vscode.Uri.file(filePath));
+            } catch (error) {
+                vscode.window.showErrorMessage(`Không thể chạy SQL Script: ${error instanceof Error ? error.message : String(error)}`);
             }
         }),
         vscode.commands.registerCommand('sql-table-reader.addLegacyGroupToProject', async () => {
