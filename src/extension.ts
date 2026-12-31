@@ -20,6 +20,7 @@ import { registerSqlScheduleCommands } from './schedule/sqlScheduleCommands';
 import { openSqlScheduleConfig } from './schedule/sqlScheduleConfigPanel';
 import { openSqlScheduleDashboard } from './schedule/sqlScheduleDashboard';
 import { initializeSqlExtensionSettings } from './settings/sqlExtensionSettings';
+import { registerProjectManagement } from './projects/projectCommands';
 import { openSqlExtensionSettings } from './settings/sqlExtensionSettingsPanel';
 import { initializeScheduleResultStore, openScheduleResult } from './schedule/scheduleResultStore';
 import { initializeSecurity, migrateConnectionPasswords } from './security/securityService';
@@ -58,6 +59,7 @@ export function activate(context: vscode.ExtensionContext) {
     initQueryHistory(context.globalState);
     initTableGroups(context.globalState);
     registerTableGroupCommands(context);
+    registerProjectManagement(context);
     registerDisplayLabelCommands(context);
     registerDataCheckCommands(context);
     initVirtualJoinCache(context.globalState);
