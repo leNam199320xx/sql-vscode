@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { createVisualEtlWorkflow, deleteVisualEtlWorkflow, getVisualEtlWorkflow, listVisualEtlWorkflows, renameVisualEtlWorkflow, validateVisualEtlWorkflow } from './visualEtlService.js';
+import { getVisualEtlRunDetails, listVisualEtlRuns } from './executionLogService.js';
 
 export function registerVisualEtlCommands(context: vscode.ExtensionContext, refresh: () => void): void {
     context.subscriptions.push(
@@ -49,6 +50,54 @@ export function registerVisualEtlCommands(context: vscode.ExtensionContext, refr
             if (answer !== 'Xóa') return;
             try { await deleteVisualEtlWorkflow(workflow.id); refresh(); }
             catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.showVisualEtlRunHistory', async (treeItem?: any) => {
+            try {
+                let workflowId = treeItem?.payload?.id as string | undefined;
+                if (!workflowId) {
+                    const workflows = await listVisualEtlWorkflows();
+                    const pickedWorkflow = await vscode.window.showQuickPick(
+                        workflows.map(item => ({ label: item.name, description: item.id, value: item.id })),
+                        { placeHolder: 'Chọn Workflow để xem lịch sử chạy' }
+                    );
+                    workflowId = pickedWorkflow?.value;
+                }
+                if (!workflowId) return;
+                const runs = await listVisualEtlRuns(workflowId);
+                if (!runs.length) { vscode.window.showInformationMessage('Workflow chưa có lịch sử chạy.'); return; }
+                const pickedRun = await vscode.window.showQuickPick(runs.map(run => ({
+                    label: `$(history) ${run.status.toUpperCase()} • ${new Date(run.startedAt).toLocaleString()}`,
+                    description: `${run.durationMs ?? 0} ms • ${run.succeededNodeCount ?? 0} succeeded • ${run.failedNodeCount ?? 0} failed`,
+                    detail: run.runId,
+                    value: run.runId
+                })), { placeHolder: 'Chọn Execution Run' });
+                if (!pickedRun) return;
+                const details = await getVisualEtlRunDetails(workflowId, pickedRun.value);
+                const output = vscode.window.createOutputChannel('Visual ETL Execution Log');
+                output.clear();
+                output.appendLine(`Workflow: ${details.run.workflowName}`);
+                output.appendLine(`Run ID: ${details.run.runId}`);
+                output.appendLine(`Status: ${details.run.status}`);
+                output.appendLine(`Started: ${details.run.startedAt}`);
+                output.appendLine(`Finished: ${details.run.finishedAt ?? '—'}`);
+                output.appendLine(`Duration: ${details.run.durationMs ?? '—'} ms`);
+                output.appendLine('');
+                output.appendLine('NODE SUMMARY');
+                for (const node of details.nodes) {
+                    output.appendLine(`[${node.status.toUpperCase()}] ${node.nodeName} (${node.nodeType}) • ${node.durationMs ?? '—'} ms • rows read: ${node.rowsRead ?? '—'} • rows written: ${node.rowsWritten ?? '—'}`);
+                    if (node.errorMessage) output.appendLine(`  Error: ${node.errorMessage}`);
+                }
+                output.appendLine('');
+                output.appendLine('EVENT TIMELINE');
+                for (const event of details.events) {
+                    const nodeLabel = event.nodeName ? ` • ${event.nodeName}` : '';
+                    const metrics = event.rowsRead !== undefined || event.rowsWritten !== undefined
+                        ? ` • read=${event.rowsRead ?? '-'} written=${event.rowsWritten ?? '-'}` : '';
+                    output.appendLine(`[${event.timestamp}] [${event.level.toUpperCase()}] ${event.eventType}${nodeLabel}: ${event.message}${metrics}`);
+                    if (event.details) output.appendLine(`  Details: ${JSON.stringify(event.details)}`);
+                }
+                output.show(true);
+            } catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
         }),
         vscode.commands.registerCommand('sql-table-reader.validateVisualEtlWorkflow', async (treeItem?: any) => {
             try {
