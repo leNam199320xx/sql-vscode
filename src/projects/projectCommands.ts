@@ -29,6 +29,7 @@ import {
     setProjectSqlExecutionOptions,
     resolveSqlResourcePath,
     getRecentProjects,
+    getActiveProject,
     exportActiveProjectZip,
     importProjectZip,
     validateActiveProjectPortability
@@ -120,6 +121,51 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
             refresh();
         }),
         vscode.commands.registerCommand('sql-table-reader.refreshProjects', refresh),
+        vscode.commands.registerCommand('sql-table-reader.browseProjectResourceCatalog', async () => {
+            const active = await getActiveProject();
+            if (!active) {
+                vscode.window.showWarningMessage('Hãy mở một Project trước.');
+                return;
+            }
+            const items = [
+                ...active.manifest.tables.map(resource => ({
+                    label: `$(database) ${resource.table}`,
+                    description: `${resource.objectType} • ${resource.connectionName}`,
+                    detail: `ID: ${resource.id} • ${resource.metadata?.status ?? 'Not synced'}`,
+                    resourceType: 'table' as const,
+                    resource
+                })),
+                ...active.manifest.sqlFiles.map(resource => ({
+                    label: `$(file-code) ${resource.displayName}`,
+                    description: `${resource.mode === 'copy' ? 'Project copy' : 'Linked file'} • ${resource.path}`,
+                    detail: `ID: ${resource.id}`,
+                    resourceType: 'sqlFile' as const,
+                    resource
+                }))
+            ];
+            if (!items.length) {
+                vscode.window.showInformationMessage('Resource Catalog đang trống. Hãy thêm Table hoặc SQL Script vào Project.');
+                return;
+            }
+            const picked = await vscode.window.showQuickPick(items, {
+                title: `Resource Catalog • ${active.manifest.name}`,
+                placeHolder: 'Tìm Table, View, Procedure hoặc SQL Script...',
+                matchOnDescription: true,
+                matchOnDetail: true
+            });
+            if (!picked) return;
+            if (picked.resourceType === 'table') {
+                const config = loadConfigsFromFile().find(candidate => getConnectionKey(candidate) === picked.resource.connectionKey);
+                if (!config) {
+                    vscode.window.showWarningMessage(`Không tìm thấy Connection: ${picked.resource.connectionName}`);
+                    return;
+                }
+                await vscode.commands.executeCommand('sql-table-reader.openTableFromTree', config, picked.resource.table);
+            } else {
+                const target = resolveSqlResourcePath(active.manifestPath, picked.resource);
+                await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(target));
+            }
+        }),
         vscode.commands.registerCommand('sql-table-reader.syncProjectTableMetadata', async (treeItem?: any) => {
             const resource = treeItem?.payload;
             if (treeItem?.kind !== 'table' || !resource?.id) return;
