@@ -224,7 +224,7 @@ export async function readPhysicalSourceToBlocks(
             }
         }
         const manager = ensurePartitionManager();
-        await manager.flush();
+        await manager.flush(manager.getBlockCount() === 0);
         const rowsRead = manager.getRowsRead();
         await logVisualEtlNodeProgress(workflow.id, runId, node, 'Physical Source extraction completed.', {
             rowsRead, rowsWritten: rowsRead,
