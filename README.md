@@ -67,6 +67,17 @@ Extension hỗ trợ kết nối, truy vấn và quản lý dữ liệu trên nh
 
 **Lưu ý:** dữ liệu được insert trực tiếp vào database thật sau khi xác nhận. Generator không tự xóa dữ liệu và không tự xử lý các ràng buộc nghiệp vụ/foreign key đặc thù; hãy xem lại SQL preview trước khi chạy.
 
+### Data Import Wizard
+
+- Import dữ liệu từ file `CSV`, `JSON`, `XLSX` và `XLS` vào Table.
+- Preview tối đa 8 dòng đầu tiên trước khi ghi dữ liệu.
+- Mapping cột nguồn sang cột đích theo metadata thực tế của bảng.
+- Tự loại các cột `IDENTITY`, computed và rowversion khỏi danh sách mapping.
+- Chọn batch size 100, 250 hoặc 500 dòng; hiển thị tiến độ import.
+- Hỗ trợ SQL Server, SQLite, MySQL và PostgreSQL qua provider CRUD hiện có.
+
+**Lưu ý:** mỗi batch được commit riêng. Nếu batch sau lỗi, các batch đã hoàn tất vẫn giữ nguyên trong database; hãy kiểm tra kết quả trước khi chạy lại để tránh import trùng dữ liệu. Các ràng buộc `NOT NULL`, unique và foreign key vẫn do database kiểm tra.
+
 ### Export dữ liệu
 
 - Export **Grid snapshot** đang hiển thị ra `CSV` hoặc `JSON`, bao gồm các thay đổi đang chờ lưu nhưng chưa bao gồm dòng đã xóa.
