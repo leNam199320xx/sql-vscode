@@ -68,12 +68,13 @@ const success=history.filter(x=>x.status==='success').length;
 const errors=history.filter(x=>x.status==='error').length;
 $('metrics').innerHTML=[['Tổng Schedule',schedules.length],['Đang kích hoạt',enabled],['Lần chạy thành công',success],['Lần chạy lỗi',errors]].map(x=>'<div class="metric"><strong>'+x[1]+'</strong><span>'+x[0]+'</span></div>').join('');
 $('scheduleCount').textContent=schedules.length+' lịch';
-$('scheduleTable').innerHTML=schedules.length?'<table><thead><tr><th>Tên lịch</th><th>Lịch chạy</th><th>Trạng thái</th><th>Lần chạy gần nhất</th><th>Lần tiếp theo</th><th>Thao tác</th></tr></thead><tbody>'+schedules.map(item=>'<tr><td><div class="name">'+esc(item.name)+'</div><div class="small">'+esc(item.connectionKey)+'</div></td><td>'+esc(scheduleText(item))+'</td><td><span class="status '+(item.enabled?'on':'off')+'"><i class="dot"></i>'+(item.enabled?'Đang bật':'Đã tắt')+'</span><div class="small '+(item.lastStatus||'')+'">'+(item.lastStatus==='success'?'Thành công':item.lastStatus==='error'?'Thất bại':'Chưa chạy')+'</div></td><td>'+fmt(item.lastRunAt)+(item.lastError?'<div class="small error">'+esc(item.lastError)+'</div>':'')+'</td><td>'+fmt(item.nextRunAt)+'</td><td><div class="actions"><button data-action="run" data-id="'+esc(item.id)+'">▶ Chạy</button><button data-action="toggle" data-id="'+esc(item.id)+'">'+(item.enabled?'Tắt':'Bật')+'</button>'+(item.resultFile?'<button data-action="result" data-id="'+esc(item.id)+'">Kết quả</button>':'')+'<button data-action="edit" data-id="'+esc(item.id)+'">Sửa</button><button class="danger" data-action="delete" data-id="'+esc(item.id)+'">Xóa</button></div></td></tr>').join('')+'</tbody></table>':'<div class="empty">Chưa có Schedule nào. Hãy tạo lịch chạy SQL đầu tiên.</div>';
+$('scheduleTable').innerHTML=schedules.length?'<table><thead><tr><th>Tên lịch</th><th>Lịch chạy</th><th>Trạng thái</th><th>Lần chạy gần nhất</th><th>Lần tiếp theo</th><th>Thao tác</th></tr></thead><tbody>'+schedules.map(item=>'<tr><td><div class="name">'+esc(item.name)+'</div><div class="small">'+esc(item.connectionKey)+'</div></td><td>'+esc(scheduleText(item))+'</td><td><span class="status '+(item.enabled?'on':'off')+'"><i class="dot"></i>'+(item.enabled?'Đang bật':'Đã tắt')+'</span><div class="small '+(item.lastStatus||'')+'">'+(item.lastStatus==='success'?'Thành công':item.lastStatus==='error'?'Thất bại':'Chưa chạy')+'</div></td><td>'+fmt(item.lastRunAt)+(item.lastError?'<div class="small error">'+esc(item.lastError)+'</div>':'')+'</td><td>'+fmt(item.nextRunAt)+'</td><td><div class="actions"><button data-action="run" data-id="'+esc(item.id)+'">▶ Chạy</button><button data-action="toggle" data-id="'+esc(item.id)+'">'+(item.enabled?'Tắt':'Bật')+'</button>''<button data-action="edit" data-id="'+esc(item.id)+'">Sửa</button><button class="danger" data-action="delete" data-id="'+esc(item.id)+'">Xóa</button></div></td></tr>').join('')+'</tbody></table>':'<div class="empty">Chưa có Schedule nào. Hãy tạo lịch chạy SQL đầu tiên.</div>';
 const filter=$('historyFilter').value;
 const rows=history.filter(x=>filter==='all'||x.status===filter);
 $('historyTable').innerHTML=rows.length?'<table><thead><tr><th>Schedule</th><th>Kích hoạt</th><th>Bắt đầu</th><th>Thời lượng</th><th>Kết quả</th><th>Chi tiết lỗi</th></tr></thead><tbody>'+rows.map(item=>'<tr><td class="name">'+esc(item.scheduleName)+'</td><td>'+ (item.trigger==='manual'?'Thủ công':'Tự động')+'</td><td>'+fmt(item.startedAt)+'</td><td>'+duration(item.durationMs)+'</td><td class="'+item.status+'">'+(item.status==='success'?'Thành công':'Thất bại')+'</td><td class="error">'+esc(item.error||'—')+'</td></tr>').join('')+'</tbody></table>':'<div class="empty">Chưa có lịch sử thực thi phù hợp.</div>';
 }
 $('scheduleTable').addEventListener('click',event=>{const button=event.target.closest('button[data-action]');if(button)vscode.postMessage({type:'action',action:button.dataset.action,id:button.dataset.id})});
+$('historyTable').addEventListener('click',event=>{const button=event.target.closest('button[data-action="result"]');if(button)vscode.postMessage({type:'action',action:'result',id:button.dataset.id,file:button.dataset.file})});
 $('refresh').onclick=()=>vscode.postMessage({type:'refresh'});
 $('create').onclick=()=>vscode.postMessage({type:'create'});
 $('clearHistory').onclick=()=>{if(confirm('Xóa toàn bộ lịch sử thực thi Schedule?'))vscode.postMessage({type:'clearHistory'})};
@@ -114,7 +115,9 @@ export function openSqlScheduleDashboard(context: vscode.ExtensionContext): void
             if (message.type !== 'action' || typeof message.id !== 'string') return;
             const item = getSqlSchedules().find(x => x.id === message.id);
             if (!item) { refresh(); return; }
-            if (message.action === 'run') {
+            if (message.action === 'result') {
+                if (typeof message.file === 'string' && message.file) await openScheduleResult(message.file);
+            } else if (message.action === 'run') {
                 await runSqlScheduleNow(item.id);
                 vscode.window.showInformationMessage(`Đã chạy Schedule "${item.name}" thành công.`);
             } else if (message.action === 'toggle') {
@@ -123,8 +126,6 @@ export function openSqlScheduleDashboard(context: vscode.ExtensionContext): void
                     enabled,
                     nextRunAt: enabled ? (item.kind === 'once' ? item.runAt ?? 0 : Date.now() + 1000) : 0
                 });
-            } else if (message.action === 'result') {
-                if (item.resultFile) await openScheduleResult(item.resultFile);
             } else if (message.action === 'edit') {
                 await vscode.commands.executeCommand('sql-table-reader.openSqlScheduleConfig', item.id);
             } else if (message.action === 'delete') {
