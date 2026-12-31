@@ -32,8 +32,25 @@ export class ProjectTreeItem extends vscode.TreeItem {
             this.contextValue = 'sqlProjectTable';
             const resource = payload as ProjectTableResource;
             this.id = `sqlProjectTable:${resource.id}`;
-            this.description = resource.connectionName;
-            this.tooltip = `${resource.connectionName} • ${resource.table}`;
+            const status = resource.metadata?.status;
+            const statusLabel = status === 'ok' ? '✓ Synced'
+                : status === 'missing-connection' ? '⚠ Missing connection'
+                    : status === 'missing-object' ? '⚠ Missing object'
+                        : status === 'error' ? '⚠ Sync error' : 'Not synced';
+            this.description = `${resource.connectionName} • ${statusLabel}`;
+            this.tooltip = new vscode.MarkdownString([
+                `**${resource.table}**`,
+                `Connection: ${resource.connectionName}`,
+                `Type: ${resource.objectType}`,
+                `Status: ${statusLabel}`,
+                resource.metadata?.syncedAt ? `Last sync: ${resource.metadata.syncedAt}` : '',
+                resource.metadata?.message ?? '',
+                resource.metadata?.columns ? `Columns: ${resource.metadata.columns.length}` : '',
+                resource.metadata?.primaryKeys?.length ? `Primary key: ${resource.metadata.primaryKeys.join(', ')}` : ''
+            ].filter(Boolean).join('\\n\\n'));
+            this.iconPath = new vscode.ThemeIcon(
+                status === 'ok' ? 'table' : status ? 'warning' : 'table'
+            );
         } else if (kind === 'sqlFile') {
             this.iconPath = new vscode.ThemeIcon('file-code');
             this.contextValue = 'sqlProjectSqlFile';
