@@ -318,6 +318,43 @@ export async function openTableGrid(
                                     postWebviewToast(panel, 'error', `Lỗi SQL: ${err.message}`);
                                 }
                             }
+                        } else if (message.command === 'saveSqlFile') {
+                            const sql = typeof message.sql === 'string'
+                                ? message.sql
+                                : '';
+                            if (!sql.trim()) {
+                                postWebviewToast(panel, 'warning', 'SQL đang trống, không có nội dung để lưu.');
+                                return;
+                            }
+
+                            try {
+                                const target = await vscode.window.showSaveDialog({
+                                    defaultUri: vscode.Uri.file('query.sql'),
+                                    filters: { 'SQL Files': ['sql'] },
+                                    saveLabel: 'Lưu SQL'
+                                });
+                                if (!target) {
+                                    return;
+                                }
+
+                                const fileUri = target.fsPath.toLowerCase().endsWith('.sql')
+                                    ? target
+                                    : vscode.Uri.file(target.fsPath + '.sql');
+                                await vscode.workspace.fs.writeFile(
+                                    fileUri,
+                                    Buffer.from(sql, 'utf8')
+                                );
+                                await vscode.commands.executeCommand('sql-table-reader.refreshFiles');
+                                vscode.window.showInformationMessage(
+                                    `Đã lưu file SQL: ${fileUri.fsPath}`
+                                );
+                            } catch (error: any) {
+                                postWebviewToast(
+                                    panel,
+                                    'error',
+                                    `Không thể lưu file SQL: ${error?.message ?? String(error)}`
+                                );
+                            }
                         } else if (message.command === 'cancelQuery') {
                             if (activeGridRequest) {
                                 activeGridRequest.cancel();
