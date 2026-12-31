@@ -20,6 +20,11 @@ export interface VisualEtlExecutionOptions {
     cancellationToken?: vscode.CancellationToken;
     memoryThresholdBytes?: number;
     outputBatchSize?: number;
+    /** Supplied by a parent Subworkflow invocation; values are block streams keyed by input port ID. */
+    inputPorts?: Record<string, VisualEtlDataBlock[]>;
+    /** Shared by nested executions so blocks are not copied or prematurely cleaned up. */
+    blockManager?: VisualEtlBlockManager;
+    ownsBlockManager?: boolean;
 }
 
 export interface VisualEtlExecutionResult {
@@ -30,6 +35,7 @@ export interface VisualEtlExecutionResult {
     rowsRead: number;
     rowsWritten: number;
     blocksCreated: number;
+    outputPorts: Record<string, VisualEtlDataBlock[]>;
 }
 
 function getTopologicalOrder(workflow: VisualEtlWorkflow): VisualEtlNode[] {
@@ -82,9 +88,11 @@ export async function executeVisualEtlWorkflow(
 
     const order = getTopologicalOrder(workflow);
     const run = await startVisualEtlRun(workflow, options.triggeredBy ?? 'manual');
-    const blockManager = new VisualEtlBlockManager(workflow.id, run.runId, {
+    const ownsBlockManager = !options.blockManager || options.ownsBlockManager === true;
+    const blockManager = options.blockManager ?? new VisualEtlBlockManager(workflow.id, run.runId, {
         memoryThresholdBytes: options.memoryThresholdBytes
     });
+    const outputPorts: Record<string, VisualEtlDataBlock[]> = {};
     const outputs = new Map<string, VisualEtlDataBlock[]>();
     let status: VisualEtlExecutionResult['status'] = 'succeeded';
     let rowsRead = 0;
@@ -108,7 +116,20 @@ export async function executeVisualEtlWorkflow(
             const inputBlocks = incomingEdges.flatMap(edge => outputs.get(edge.sourceNodeId) ?? []);
             let result: { rowsRead?: number; rowsWritten?: number; blocksCreated?: number; blocks?: VisualEtlDataBlock[] } = {};
 
-            if (node.type === 'source') {
+            if (node.type === 'subworkflowInput') {
+                result = await executeVisualEtlNodeWithLogging(workflow.id, run.runId, node, async () => {
+                    const blocks = options.inputPorts?.[node.config.portId];
+                    if (!blocks) throw new Error('Không có input block stream cho port: ' + node.config.portId);
+                    return { blocks };
+                });
+            } else if (node.type === 'subworkflowOutput') {
+                result = await executeVisualEtlNodeWithLogging(workflow.id, run.runId, node, async () => {
+                    if (!inputBlocks.length) throw new Error('Output Node không nhận được block stream từ upstream.');
+                    if (outputPorts[node.config.portId]) throw new Error('Output port bị khai báo nhiều lần: ' + node.config.portId);
+                    outputPorts[node.config.portId] = inputBlocks;
+                    return { blocks: [] };
+                });
+            } else if (node.type === 'source') {
                 result = await executeVisualEtlNodeWithLogging(workflow.id, run.runId, node, () =>
                     readPhysicalSourceToBlocks(workflow, node, run.runId, {
                         cancellationToken: options.cancellationToken,
@@ -166,7 +187,8 @@ export async function executeVisualEtlWorkflow(
             succeededNodeCount,
             rowsRead,
             rowsWritten,
-            blocksCreated
+            blocksCreated,
+            outputPorts
         };
     } catch (error) {
         status = options.cancellationToken?.isCancellationRequested ? 'cancelled' : 'failed';
@@ -177,10 +199,10 @@ export async function executeVisualEtlWorkflow(
             } catch { /* Preserve the original execution error. */ }
         }
         if (status === 'cancelled') {
-            return { runId: run.runId, status, nodeCount: workflow.nodes.length, succeededNodeCount, rowsRead, rowsWritten, blocksCreated };
+            return { runId: run.runId, status, nodeCount: workflow.nodes.length, succeededNodeCount, rowsRead, rowsWritten, blocksCreated, outputPorts };
         }
         throw error;
     } finally {
-        await blockManager.cleanup();
+        if (ownsBlockManager) await blockManager.cleanup();
     }
 }
