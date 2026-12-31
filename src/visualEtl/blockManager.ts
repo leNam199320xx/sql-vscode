@@ -106,6 +106,23 @@ export class VisualEtlBlockManager {
         await this.log('block.spilled', 'Data block spilled to disk.', entry.metadata);
     }
 
+    /** Adds nested-workflow consumers before any existing consumer can release a shared block. */
+    async registerConsumers(blockId: string, consumerNodeIds: string[]): Promise<void> {
+        const entry = this.requireBlock(blockId);
+        if (entry.metadata.status === 'released') throw new Error('Không thể đăng ký consumer cho block đã giải phóng.');
+        const added: string[] = [];
+        for (const nodeId of [...new Set(consumerNodeIds)]) {
+            if (!nodeId.trim()) continue;
+            if (!entry.metadata.consumers.some(item => item.nodeId === nodeId)) {
+                entry.metadata.consumers.push({ nodeId, acknowledged: false });
+                added.push(nodeId);
+            }
+        }
+        for (const nodeId of added) {
+            await this.log('block.consumer.registered', 'Nested workflow consumer registered.', entry.metadata, nodeId);
+        }
+    }
+
     async readBlock(blockId: string, consumerNodeId: string): Promise<unknown[][]> {
         const entry = this.requireBlock(blockId);
         const consumer = entry.metadata.consumers.find(item => item.nodeId === consumerNodeId);
