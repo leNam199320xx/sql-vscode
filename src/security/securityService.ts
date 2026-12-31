@@ -47,16 +47,25 @@ export async function decryptData(payload: Buffer): Promise<string> {
 export async function migrateConnectionPasswords(): Promise<void> {
     if (!secrets) throw new Error('SecretStorage chưa được khởi tạo.');
     const config = vscode.workspace.getConfiguration('sql-table-reader');
-    const connections = config.get<Record<string, any>[]>('connections', []);
-    if (!Array.isArray(connections) || !connections.some(item => typeof item.password === 'string' && item.password.length)) return;
+    const inspected = config.inspect<Record<string, any>[]>('connections');
+    if (!inspected) return;
 
     const { getConnectionKey } = await import('../database/connectionPool');
-    const updated = connections.map(item => ({ ...item }));
-    for (const item of updated) {
-        if (typeof item.password !== 'string' || !item.password.length) continue;
-        const key = 'sql-table-reader.password:' + getConnectionKey(item as any);
-        await secrets.store(key, item.password);
-        delete item.password;
+    const targets: Array<{ value: Record<string, any>[] | undefined; target: vscode.ConfigurationTarget }> = [
+        { value: inspected.globalValue, target: vscode.ConfigurationTarget.Global },
+        { value: inspected.workspaceValue, target: vscode.ConfigurationTarget.Workspace },
+        { value: inspected.workspaceFolderValue, target: vscode.ConfigurationTarget.WorkspaceFolder }
+    ];
+
+    for (const entry of targets) {
+        if (!Array.isArray(entry.value) || !entry.value.some(item => typeof item.password === 'string' && item.password.length)) continue;
+        const updated = entry.value.map(item => ({ ...item }));
+        for (const item of updated) {
+            if (typeof item.password !== 'string' || !item.password.length) continue;
+            const key = 'sql-table-reader.password:' + getConnectionKey(item as any);
+            await secrets.store(key, item.password);
+            delete item.password;
+        }
+        await config.update('connections', updated, entry.target);
     }
-    await config.update('connections', updated, vscode.ConfigurationTarget.Global);
 }
