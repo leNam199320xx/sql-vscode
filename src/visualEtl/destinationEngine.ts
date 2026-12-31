@@ -56,15 +56,20 @@ function getConnectionConfig(connectionKey: string): NamedSqlConfig {
     return config;
 }
 
-function resolveColumns(block: VisualEtlDataBlock, destinationColumns: DatabaseColumnInfo[]) {
+function resolveColumns(block: VisualEtlDataBlock, destinationColumns: DatabaseColumnInfo[], columnMappings: Array<{ sourceColumn: string; targetColumn: string }> = []) {
+    const explicitMappings = new Map(columnMappings.map(mapping => [mapping.sourceColumn.toLowerCase(), mapping.targetColumn.toLowerCase()]));
+    if (explicitMappings.size !== columnMappings.length) throw new Error('Destination columnMappings có sourceColumn trùng.');
+    const mappedTargets = columnMappings.map(mapping => mapping.targetColumn.toLowerCase());
+    if (new Set(mappedTargets).size !== mappedTargets.length) throw new Error('Destination columnMappings có targetColumn trùng.');
     const targetByName = new Map(destinationColumns.map(column => [column.name.toLowerCase(), column]));
     const seen = new Set<string>();
     return block.schema.map((column, sourceIndex) => {
         const key = column.name.toLowerCase();
         if (!key || seen.has(key)) throw new Error('Schema đầu vào có tên cột trống hoặc trùng.');
         seen.add(key);
-        const target = targetByName.get(key);
-        if (!target) throw new Error('Cột đầu vào không tồn tại ở Destination: ' + column.name);
+        const targetName = explicitMappings.get(key) ?? key;
+        const target = targetByName.get(targetName);
+        if (!target) throw new Error('Không tìm thấy cột đích cho cột nguồn: ' + column.name);
         return { sourceIndex, target };
     });
 }
@@ -181,12 +186,16 @@ export async function executeVisualEtlDestination(
         ]);
         if (!columns.length) throw new Error('Không đọc được metadata cột của Destination table.');
         const firstSchema = inputBlocks[0].schema;
-        if (!resolveColumns(inputBlocks[0], columns).length) throw new Error('Destination nhận schema rỗng.');
+        if (!resolveColumns(inputBlocks[0], columns, node.config.columnMappings ?? []).length) throw new Error('Destination nhận schema rỗng.');
+        const canonicalKeyColumns = (node.config.keyColumns ?? []).map(key =>
+            columns.find(column => column.name.toLowerCase() === key.toLowerCase())?.name ?? key
+        );
         if (node.config.writeMode === 'upsert') {
-            validateUpsertKeys(node.config.keyColumns ?? [], primaryKeys, indexes, columns);
-            const sourceNames = new Set(firstSchema.map(column => column.name.toLowerCase()));
-            for (const key of node.config.keyColumns ?? []) if (!sourceNames.has(key.toLowerCase())) {
-                throw new Error('Upsert key không có trong dữ liệu đầu vào: ' + key);
+            validateUpsertKeys(canonicalKeyColumns, primaryKeys, indexes, columns);
+            const firstMapping = resolveColumns(inputBlocks[0], columns, node.config.columnMappings ?? []);
+            const mappedTargetNames = new Set(firstMapping.map(item => item.target.name.toLowerCase()));
+            for (const key of node.config.keyColumns ?? []) if (!mappedTargetNames.has(key.toLowerCase())) {
+                throw new Error('Upsert key không được ánh xạ từ dữ liệu đầu vào: ' + key);
             }
         }
         if (replaceMode) {
@@ -197,7 +206,7 @@ export async function executeVisualEtlDestination(
         for (const block of inputBlocks) {
             throwIfCancelled(options.cancellationToken);
             if (block.workflowId !== workflow.id || block.runId !== runId) throw new Error('Destination chỉ nhận block thuộc Workflow Run hiện tại.');
-            const mapping = resolveColumns(block, columns);
+            const mapping = resolveColumns(block, columns, node.config.columnMappings ?? []);
             if (block.schema.map(column => column.name.toLowerCase()).join('\u001f') !== firstSchema.map(column => column.name.toLowerCase()).join('\u001f')) {
                 throw new Error('Các block Destination phải có schema và thứ tự cột đồng nhất.');
             }
@@ -214,7 +223,7 @@ export async function executeVisualEtlDestination(
                         const targetColumns = mapping.map(item => item.target);
                         const values = mapping.map(item => row[item.sourceIndex]);
                         const statement = node.config.writeMode === 'upsert'
-                            ? buildUpsertStatement(providerType, tableSql, targetColumns, values, node.config.keyColumns ?? [])
+                            ? buildUpsertStatement(providerType, tableSql, targetColumns, values, canonicalKeyColumns)
                             : buildInsertStatement(providerType, tableSql, targetColumns, values);
                         await executor.execute(statement.sql, statement.parameters);
                         pendingWritten++;
