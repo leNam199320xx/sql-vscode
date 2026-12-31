@@ -54,7 +54,7 @@ function nextWeekly(time: string, weekday: number, from: number): number {
     return date.getTime();
 }
 
-export function calculateNextRun(item: SqlSchedule, from = Date.now()): number {
+export function calculateNextRun(item: Pick<SqlSchedule, 'kind' | 'intervalMinutes' | 'time' | 'weekday'>, from = Date.now()): number {
     switch (item.kind) {
         case 'interval': return from + Math.max(1, item.intervalMinutes ?? 5) * 60_000;
         case 'daily': return nextDaily(item.time ?? '09:00', from);
