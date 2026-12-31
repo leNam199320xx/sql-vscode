@@ -193,7 +193,7 @@ export async function executeVisualEtlExternalSort(
             outputBlocks.push(block);
             rowsWritten += rows.length;
             await logVisualEtlNodeProgress(workflow.id, runId, node, 'External Sort output block persisted.', {
-                rowsRead, rowsWritten,
+                rowsWritten: rows.length,
                 details: { outputBlockId: block.blockId, blockRows: rows.length, storageType: block.storageType }
             });
         }
@@ -225,7 +225,7 @@ export async function executeVisualEtlExternalSort(
             rowsRead += rows.length;
             await blockManager.acknowledge(block.blockId, node.id);
             await logVisualEtlNodeProgress(workflow.id, runId, node, 'Sorted input block persisted as an external run.', {
-                rowsRead,
+                rowsRead: rows.length,
                 details: { inputBlockId: block.blockId, runNumber, runRows: rows.length }
             });
         }
@@ -245,7 +245,6 @@ export async function executeVisualEtlExternalSort(
             }
             mergePaths = nextPaths;
             await logVisualEtlNodeProgress(workflow.id, runId, node, 'External Sort merge pass completed.', {
-                rowsRead, rowsWritten,
                 details: { mergePass, inputRunCount: mergePaths.length, mergeFanIn }
             });
             mergePass++;
