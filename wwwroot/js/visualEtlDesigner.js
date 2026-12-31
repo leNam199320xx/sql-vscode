@@ -203,6 +203,7 @@
             option.textContent = title;
             el.append(option);
         });
+        if (!choices.length) choices.push(['', 'Không có lựa chọn']);
         el.value = value || choices[0][0];
         el.addEventListener('change', () => onChange(el.value));
         return el;
@@ -221,8 +222,24 @@
         renderNodes();
     }
 
-    function nodeColumns(nodeId) {
-        return (state.metadataByNode[nodeId]?.columns || []).map(column => column.name);
+    function nodeColumns(nodeId, visited = new Set()) {
+        if (visited.has(nodeId)) return [];
+        visited.add(nodeId);
+        const node=state.workflow.nodes.find(item=>item.id===nodeId);
+        if(!node)return [];
+        const live=(state.metadataByNode[nodeId]?.columns||[]).map(column=>column.name);
+        if(live.length)return live;
+        const parents=upstreamNodes(node);
+        const parentColumns=parents.map(parent=>nodeColumns(parent.id,new Set(visited)));
+        if(node.type==='derivedSource')return parentColumns[0]||[];
+        if(node.type==='transform'){
+            if(node.config.operation==='select')return node.config.columns||[];
+            if(node.config.operation==='derive')return [...(parentColumns[0]||[]),...(node.config.derivedColumns||[]).map(item=>item.outputColumn)];
+            if(node.config.operation==='aggregate')return [...(node.config.groupBy||[]),...(node.config.aggregates||[]).map(item=>item.outputColumn)];
+            return parentColumns[0]||[];
+        }
+        if(node.type==='join')return [...(parentColumns[0]||[]).map(name=>'left.'+name),...(parentColumns[1]||[]).map(name=>'right.'+name)];
+        return [];
     }
     function requestNodeMetadata(node) {
         if (!node || !['source','destination'].includes(node.type)) return;
