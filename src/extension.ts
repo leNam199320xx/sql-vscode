@@ -17,6 +17,7 @@ import { initVirtualJoinCache } from './database/virtualJoins';
 import { registerMockDataCommand } from './commands/mockDataCommands';
 import { initializeSqlScheduler } from './schedule/sqlScheduler';
 import { registerSqlScheduleCommands } from './schedule/sqlScheduleCommands';
+import { openSqlScheduleConfig } from './schedule/sqlScheduleConfigPanel';
 
 export function activate(context: vscode.ExtensionContext) {
     if (activationStarted) {
@@ -33,6 +34,7 @@ export function activate(context: vscode.ExtensionContext) {
     initVirtualJoinCache(context.globalState);
     initializeSqlScheduler(context);
     registerSqlScheduleCommands(context);
+    context.subscriptions.push(vscode.commands.registerCommand('sql-table-reader.openSqlScheduleConfig', () => openSqlScheduleConfig(context)));
 
     context.subscriptions.push(
         vscode.commands.registerCommand('sql-table-reader.showQueryHistory', async () => {
