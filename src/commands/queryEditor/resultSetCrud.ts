@@ -179,7 +179,9 @@ export class ResultSetCrud {
                     deletes
                 },
                 resultSet.schema as ColumnSchema[],
-                resultSet.primaryKeys
+                resultSet.editKeys?.length
+                    ? resultSet.editKeys
+                    : resultSet.primaryKeys
             );
         } catch (error) {
             return {
