@@ -1,0 +1,120 @@
+import * as vscode from 'vscode';
+import * as fs from 'fs';
+import {
+    initializeProjects,
+    createProject,
+    openProject,
+    activateRecentProject,
+    closeActiveProject,
+    addTableResource,
+    addSqlFileResource,
+    addLegacyGroupToProject,
+    getRecentProjects
+} from './projectService';
+import { ProjectTreeProvider } from './projectTreeProvider';
+import { getGroups } from '../database/tableGroups';
+
+export function registerProjectManagement(context: vscode.ExtensionContext): void {
+    initializeProjects(context);
+    const provider = new ProjectTreeProvider();
+    context.subscriptions.push(
+        vscode.window.registerTreeDataProvider('sqlProjectsView', provider)
+    );
+
+    const refresh = () => provider.refresh();
+    context.subscriptions.push(
+        vscode.commands.registerCommand('sql-table-reader.createProject', async () => {
+            const parents = await vscode.window.showOpenDialog({
+                canSelectFiles: false, canSelectFolders: true, canSelectMany: false,
+                openLabel: 'Chọn thư mục chứa Project'
+            });
+            if (!parents?.[0]) return;
+            const name = await vscode.window.showInputBox({
+                prompt: 'Tên Project',
+                placeHolder: 'Sales Data Integration',
+                ignoreFocusOut: true,
+                validateInput: value => value.trim() ? undefined : 'Tên Project không được để trống'
+            });
+            if (!name) return;
+            try {
+                await createProject(parents[0].fsPath, name);
+                refresh();
+                vscode.window.showInformationMessage(`Đã tạo Project "${name.trim()}".`);
+            } catch (error) {
+                vscode.window.showErrorMessage(`Không thể tạo Project: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.openProject', async () => {
+            const folders = await vscode.window.showOpenDialog({
+                canSelectFiles: false, canSelectFolders: true, canSelectMany: false,
+                openLabel: 'Mở Project'
+            });
+            if (!folders?.[0]) return;
+            try {
+                await openProject(folders[0].fsPath);
+                refresh();
+                vscode.window.showInformationMessage('Đã mở Project.');
+            } catch (error) {
+                vscode.window.showErrorMessage(`Không thể mở Project: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.openRecentProject', async (manifestPath?: string) => {
+            if (!manifestPath) {
+                const picked = await vscode.window.showQuickPick(
+                    getRecentProjects().map(item => ({ label: item.name, description: item.manifestPath, path: item.manifestPath })),
+                    { placeHolder: 'Chọn Project gần đây' }
+                );
+                manifestPath = picked?.path;
+            }
+            if (!manifestPath) return;
+            try { await activateRecentProject(manifestPath); refresh(); }
+            catch (error) { vscode.window.showErrorMessage(`Không thể mở Project: ${error instanceof Error ? error.message : String(error)}`); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.closeProject', async () => {
+            await closeActiveProject();
+            refresh();
+        }),
+        vscode.commands.registerCommand('sql-table-reader.refreshProjects', refresh),
+        vscode.commands.registerCommand('sql-table-reader.addTableToProject', async (treeItem?: any) => {
+            try {
+                await addTableResource(treeItem);
+                refresh();
+                vscode.window.showInformationMessage('Đã thêm Table vào Project.');
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.addSqlFileToProject', async (treeItem?: any) => {
+            const filePath = treeItem?.fullPath;
+            if (!filePath || treeItem?.isDirectory || !/\.sql$/i.test(filePath)) return;
+            const choice = await vscode.window.showQuickPick([
+                { label: 'Copy vào Project', description: 'Project tự chứa file SQL, thuận tiện chia sẻ Git', copy: true },
+                { label: 'Link file hiện tại', description: 'Không sao chép; Project tham chiếu đường dẫn hiện tại', copy: false }
+            ], { placeHolder: 'Chọn cách thêm SQL Script' });
+            if (!choice) return;
+            try {
+                await addSqlFileResource(filePath, choice.copy);
+                refresh();
+                vscode.window.showInformationMessage('Đã thêm SQL Script vào Project.');
+            } catch (error) {
+                vscode.window.showErrorMessage(`Không thể thêm SQL Script: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.addLegacyGroupToProject', async () => {
+            const groups = Object.keys(getGroups());
+            if (!groups.length) {
+                vscode.window.showInformationMessage('Chưa có Business Group cũ để thêm vào Project.');
+                return;
+            }
+            const picked = await vscode.window.showQuickPick(groups, { placeHolder: 'Chọn nhóm nghiệp vụ hiện có' });
+            if (!picked) return;
+            try {
+                await addLegacyGroupToProject(picked);
+                refresh();
+                vscode.window.showInformationMessage(`Đã liên kết nhóm "${picked}" với Project.`);
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            }
+        })
+    );
+}
