@@ -417,3 +417,14 @@ function executeSelectedSql(noCache = false) {
         noCache
     });
 }
+
+
+/** Create a schedule from the current SQL editor content. */
+function addCurrentSqlToSchedule() {
+    const editor = getSqlActionsEditor();
+    const query = editor ? editor.value.trim() : '';
+    if (!query) return;
+    if (typeof vscode !== 'undefined' && vscode && typeof vscode.postMessage === 'function') {
+        vscode.postMessage({ command: 'addSqlSchedule', query });
+    }
+}
