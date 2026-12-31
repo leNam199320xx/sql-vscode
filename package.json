@@ -484,6 +484,18 @@
       {
         "command": "sql-table-reader.removeProjectConnection",
         "title": "Remove Connection from Project"
+      },
+      {
+        "command": "sql-table-reader.exportProjectZip",
+        "title": "SQL Project: Export Project ZIP"
+      },
+      {
+        "command": "sql-table-reader.importProjectZip",
+        "title": "SQL Project: Import Project ZIP"
+      },
+      {
+        "command": "sql-table-reader.validateProjectPortability",
+        "title": "SQL Project: Validate Resources"
       }
     ],
     "menus": {
@@ -674,6 +686,21 @@
           "command": "sql-table-reader.removeProjectConnection",
           "when": "view == sqlProjectsView",
           "group": "navigation@11"
+        },
+        {
+          "command": "sql-table-reader.importProjectZip",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@0"
+        },
+        {
+          "command": "sql-table-reader.exportProjectZip",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@12"
+        },
+        {
+          "command": "sql-table-reader.validateProjectPortability",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@13"
         }
       ],
       "view/item/context": [
