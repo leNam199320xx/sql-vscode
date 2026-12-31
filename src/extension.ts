@@ -20,6 +20,7 @@ import { registerSqlScheduleCommands } from './schedule/sqlScheduleCommands';
 import { openSqlScheduleConfig } from './schedule/sqlScheduleConfigPanel';
 import { openSqlScheduleDashboard } from './schedule/sqlScheduleDashboard';
 import { initializeScheduleResultStore, openScheduleResult } from './schedule/scheduleResultStore';
+import { initializeSecurity, migrateConnectionPasswords } from './security/securityService';
 import { openQueryHistoryDashboard } from './commands/queryHistoryDashboard';
 import { openSchemaDesigner } from './commands/schemaDesignerPanel';
 import { openDataImportWizard } from './commands/dataImportWizard';
@@ -45,7 +46,12 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.commands.registerCommand('sql-table-reader.showSqlExecutionOutput', () => showSqlExecutionOutput())
     );
 
+    initializeSecurity(context);
     initSecretStorage(context.secrets);
+    void migrateConnectionPasswords().catch(error => {
+        const message = error instanceof Error ? error.message : String(error);
+        vscode.window.showWarningMessage(`Không thể chuyển password cũ sang SecretStorage: ${message}. Password cũ được giữ nguyên trong Settings để tránh mất kết nối.`);
+    });
     initQueryHistory(context.globalState);
     initTableGroups(context.globalState);
     registerTableGroupCommands(context);
