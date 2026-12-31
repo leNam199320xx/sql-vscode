@@ -93,7 +93,7 @@ async function registerProject(manifestPath: string, manifest: ProjectManifest):
     const registry = getRegistry().filter(item => item.id !== manifest.id);
     registry.unshift({ id: manifest.id, name: manifest.name, manifestPath });
     await requireContext().globalState.update(REGISTRY_KEY, registry.slice(0, 30));
-    await requireContext().globalState.update(ACTIVE_KEY, manifestPath);
+    await requireContext().workspaceState.update(ACTIVE_KEY, manifestPath);
 }
 
 export function getRecentProjects(): RegisteredProject[] {
@@ -101,7 +101,7 @@ export function getRecentProjects(): RegisteredProject[] {
 }
 
 export async function getActiveProjectPath(): Promise<string | undefined> {
-    return requireContext().globalState.get<string>(ACTIVE_KEY);
+    return requireContext().workspaceState.get<string>(ACTIVE_KEY);
 }
 
 export async function getActiveProject(): Promise<{ manifestPath: string; manifest: ProjectManifest } | undefined> {
@@ -159,7 +159,7 @@ export async function activateRecentProject(manifestPath: string): Promise<void>
 }
 
 export async function closeActiveProject(): Promise<void> {
-    await requireContext().globalState.update(ACTIVE_KEY, undefined);
+    await requireContext().workspaceState.update(ACTIVE_KEY, undefined);
 }
 
 export async function addTableResource(
