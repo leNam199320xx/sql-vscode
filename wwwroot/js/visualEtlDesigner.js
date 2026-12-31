@@ -813,14 +813,15 @@
         if (selected.length < 2) return;
         const entries = selected.map(node => {
             const size = nodeSize(node);
-            return { node, x: node.position?.x || 0, y: node.position?.y || 0, width: size.width, height: size.height };
+            node.position = node.position || { x: 0, y: 0 };
+            return { node, x: node.position.x || 0, y: node.position.y || 0, width: size.width, height: size.height };
         });
         const minX = Math.min(...entries.map(item => item.x));
         const maxX = Math.max(...entries.map(item => item.x + item.width));
         const minY = Math.min(...entries.map(item => item.y));
         const maxY = Math.max(...entries.map(item => item.y + item.height));
-        const centerX = entries.reduce((sum, item) => sum + item.x + item.width / 2, 0) / entries.length;
-        const centerY = entries.reduce((sum, item) => sum + item.y + item.height / 2, 0) / entries.length;
+        const centerX = (minX + maxX) / 2;
+        const centerY = (minY + maxY) / 2;
         if (action === 'left') entries.forEach(item => item.node.position.x = minX);
         else if (action === 'right') entries.forEach(item => item.node.position.x = maxX - item.width);
         else if (action === 'top') entries.forEach(item => item.node.position.y = minY);
