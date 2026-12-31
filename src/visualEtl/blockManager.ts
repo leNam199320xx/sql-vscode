@@ -101,7 +101,6 @@ export class VisualEtlBlockManager {
         entry.metadata.storageType = 'disk';
         entry.metadata.compression = compressed ? 'gzip' : 'none';
         entry.metadata.storedBytes = stored.byteLength;
-        this.memoryBytes = Math.max(0, this.memoryBytes - payload.byteLength);
         await this.log('block.spilled', 'Data block spilled to disk.', entry.metadata);
     }
 
