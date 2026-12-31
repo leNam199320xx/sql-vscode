@@ -913,6 +913,47 @@
             label.style.top = Math.max(8, (smart.y || 8) + 6) + 'px';
             layer.append(label);
         }
+        const bounds = moving.map(node => {
+            const size = nodeSize(node), x = node.position?.x || 0, y = node.position?.y || 0;
+            return { left:x, right:x+size.width, top:y, bottom:y+size.height };
+        });
+        const group = {
+            left:Math.min(...bounds.map(b=>b.left)), right:Math.max(...bounds.map(b=>b.right)),
+            top:Math.min(...bounds.map(b=>b.top)), bottom:Math.max(...bounds.map(b=>b.bottom))
+        };
+        let horizontalGap = null, verticalGap = null;
+        stationary.forEach(node => {
+            const size=nodeSize(node), x=node.position?.x||0, y=node.position?.y||0;
+            const other={left:x,right:x+size.width,top:y,bottom:y+size.height};
+            const overlapY=Math.min(group.bottom,other.bottom)-Math.max(group.top,other.top)>0;
+            const overlapX=Math.min(group.right,other.right)-Math.max(group.left,other.left)>0;
+            if(overlapY) {
+                const gap=other.left>=group.right?{value:other.left-group.right,start:group.right,end:other.left,axis:'x'}:
+                    group.left>=other.right?{value:group.left-other.right,start:other.right,end:group.left,axis:'x'}:null;
+                if(gap&&gap.value>0&&(!horizontalGap||gap.value<horizontalGap.value))horizontalGap=gap;
+            }
+            if(overlapX) {
+                const gap=other.top>=group.bottom?{value:other.top-group.bottom,start:group.bottom,end:other.top,axis:'y'}:
+                    group.top>=other.bottom?{value:group.top-other.bottom,start:other.bottom,end:group.top,axis:'y'}:null;
+                if(gap&&gap.value>0&&(!verticalGap||gap.value<verticalGap.value))verticalGap=gap;
+            }
+        });
+        if(horizontalGap) {
+            const line=document.createElement('div');line.className='spacing-guide horizontal';
+            line.style.left=horizontalGap.start+'px';line.style.top=(group.top+group.bottom)/2+'px';
+            line.style.width=horizontalGap.value+'px';layer.append(line);
+            const label=document.createElement('div');label.className='spacing-guide-label';
+            label.textContent=Math.round(horizontalGap.value)+' px';
+            label.style.left=((horizontalGap.start+horizontalGap.end)/2)+'px';label.style.top=((group.top+group.bottom)/2+5)+'px';layer.append(label);
+        }
+        if(verticalGap) {
+            const line=document.createElement('div');line.className='spacing-guide vertical';
+            line.style.left=(group.left+group.right)/2+'px';line.style.top=verticalGap.start+'px';
+            line.style.height=verticalGap.value+'px';layer.append(line);
+            const label=document.createElement('div');label.className='spacing-guide-label';
+            label.textContent=Math.round(verticalGap.value)+' px';
+            label.style.left=((group.left+group.right)/2+5)+'px';label.style.top=((verticalGap.start+verticalGap.end)/2)+'px';layer.append(label);
+        }
     }
     function save() {
         if (!applySelectedConfig()) return;
