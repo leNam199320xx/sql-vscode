@@ -2,6 +2,9 @@ import * as vscode from 'vscode';
 import { loadConfigsFromFile } from '../database/configService';
 import { getConnectionKey } from '../database/connectionPool';
 import type { SqlSchedule, SqlScheduleKind } from './sqlScheduler';
+import type { NamedSqlConfig } from '../database/types';
+
+interface ConnectionPick extends vscode.QuickPickItem { config: NamedSqlConfig; }
 import { addSqlSchedule, deleteSqlSchedule, getSqlSchedules, runSqlScheduleNow, updateSqlSchedule } from './sqlScheduler';
 
 const weekdays = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
@@ -21,8 +24,8 @@ async function createSchedule(): Promise<void> {
         vscode.window.showErrorMessage('Chưa có connection. Hãy cấu hình sql-table-reader.connections trong Settings.');
         return;
     }
-    const selected = configs.length === 1 ? configs[0] : (await vscode.window.showQuickPick(configs.map(c => ({
-        label: c.name || c.database,
+    const selected: NamedSqlConfig | undefined = configs.length === 1 ? configs[0] : (await vscode.window.showQuickPick<ConnectionPick>(configs.map(c => ({
+        label: c.name || c.database || 'Connection',
         description: `${c.provider ?? 'mssql'} · ${c.server ?? c.database} · ${c.database}`,
         config: c
     })), { placeHolder: 'Chọn connection để chạy SQL' }))?.config;
