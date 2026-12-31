@@ -19,6 +19,7 @@ import { initializeSqlScheduler } from './schedule/sqlScheduler';
 import { registerSqlScheduleCommands } from './schedule/sqlScheduleCommands';
 import { openSqlScheduleConfig } from './schedule/sqlScheduleConfigPanel';
 import { openSqlScheduleDashboard } from './schedule/sqlScheduleDashboard';
+import { initializeScheduleResultStore, openScheduleResult } from './schedule/scheduleResultStore';
 import { openQueryHistoryDashboard } from './commands/queryHistoryDashboard';
 import { openSchemaDesigner } from './commands/schemaDesignerPanel';
 import { openDataImportWizard } from './commands/dataImportWizard';
@@ -51,11 +52,13 @@ export function activate(context: vscode.ExtensionContext) {
     registerDisplayLabelCommands(context);
     registerDataCheckCommands(context);
     initVirtualJoinCache(context.globalState);
+    initializeScheduleResultStore(context);
     initializeSqlScheduler(context);
     registerSqlScheduleCommands(context);
     context.subscriptions.push(
         vscode.commands.registerCommand('sql-table-reader.openSqlScheduleConfig', (scheduleId?: string) => openSqlScheduleConfig(context, scheduleId)),
-        vscode.commands.registerCommand('sql-table-reader.openSqlScheduleDashboard', () => openSqlScheduleDashboard(context))
+        vscode.commands.registerCommand('sql-table-reader.openSqlScheduleDashboard', () => openSqlScheduleDashboard(context)),
+        vscode.commands.registerCommand('sql-table-reader.openScheduleResult', (filePath: string) => openScheduleResult(filePath))
     );
 
     context.subscriptions.push(
