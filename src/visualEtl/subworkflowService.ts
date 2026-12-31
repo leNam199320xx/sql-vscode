@@ -96,6 +96,82 @@ export async function saveVisualEtlSubworkflow(subworkflow: VisualEtlSubworkflow
     await fs.writeFile(filePath, JSON.stringify(subworkflow, null, 2) + '\n', 'utf8');
 }
 
+
+export interface VisualEtlSubworkflowValidationIssue {
+    code: string;
+    message: string;
+    portId?: string;
+    nodeId?: string;
+}
+
+/** Validates both the public contract and the embedded workflow snapshot. */
+export async function validateVisualEtlSubworkflow(
+    subworkflow: VisualEtlSubworkflow
+): Promise<VisualEtlSubworkflowValidationIssue[]> {
+    const issues: VisualEtlSubworkflowValidationIssue[] = [];
+    if (!subworkflow || subworkflow.formatVersion !== 1 || !subworkflow.workflow ||
+        !Array.isArray(subworkflow.workflow.nodes) || !Array.isArray(subworkflow.workflow.edges)) {
+        return [{ code: 'invalid-subworkflow', message: 'Subworkflow thiếu workflow graph hoặc sai formatVersion.' }];
+    }
+    if (!subworkflow.id?.trim() || !subworkflow.name?.trim()) {
+        issues.push({ code: 'subworkflow-identity', message: 'Subworkflow cần ID và tên hợp lệ.' });
+    }
+    if (!Number.isInteger(subworkflow.version) || subworkflow.version < 1) {
+        issues.push({ code: 'subworkflow-version', message: 'Version phải là số nguyên lớn hơn hoặc bằng 1.' });
+    }
+
+    const nodeIds = new Set(subworkflow.workflow.nodes.map(node => node.id));
+    const allPortIds = new Set<string>();
+    for (const [label, ports] of [['Input', subworkflow.inputs], ['Output', subworkflow.outputs]] as const) {
+        if (!Array.isArray(ports)) {
+            issues.push({ code: 'invalid-port-list', message: label + ' ports phải là một mảng.' });
+            continue;
+        }
+        const names = new Set<string>();
+        for (const port of ports) {
+            const normalizedName = typeof port.name === 'string' ? port.name.trim().toLocaleLowerCase() : '';
+            if (typeof port.id !== 'string' || !port.id.trim() || allPortIds.has(port.id)) {
+                issues.push({ code: 'duplicate-port-id', message: label + ': Port ID bị trống hoặc trùng.', portId: port.id });
+            } else {
+                allPortIds.add(port.id);
+            }
+            if (!normalizedName || names.has(normalizedName)) {
+                issues.push({ code: 'duplicate-port-name', message: label + ': Tên Port bị trống hoặc trùng.', portId: port.id });
+            }
+            names.add(normalizedName);
+            if (typeof port.dataType !== 'string' || !port.dataType.trim()) {
+                issues.push({ code: 'port-data-type', message: label + ': Port cần khai báo dataType.', portId: port.id });
+            }
+            if (port.required !== undefined && typeof port.required !== 'boolean') {
+                issues.push({ code: 'port-required', message: label + ': required phải là boolean.', portId: port.id });
+            }
+            if (port.nodeId && !nodeIds.has(port.nodeId)) {
+                issues.push({ code: 'port-node-missing', message: label + ': Port tham chiếu node không tồn tại.', portId: port.id, nodeId: port.nodeId });
+            }
+            if (port.column !== undefined && (!port.nodeId || !port.column.trim())) {
+                issues.push({ code: 'port-column-binding', message: label + ': Khai báo column cần nodeId và tên cột hợp lệ.', portId: port.id, nodeId: port.nodeId });
+            }
+        }
+    }
+
+    try {
+        const workflowIssues = await validateVisualEtlWorkflow(subworkflow.workflow);
+        for (const issue of workflowIssues) {
+            issues.push({
+                code: 'workflow-' + issue.code,
+                message: 'Workflow bên trong: ' + issue.message,
+                nodeId: issue.nodeId
+            });
+        }
+    } catch (error) {
+        issues.push({
+            code: 'workflow-validation-error',
+            message: 'Không thể kiểm tra Workflow bên trong: ' + (error instanceof Error ? error.message : String(error))
+        });
+    }
+    return issues;
+}
+
 export async function renameVisualEtlSubworkflow(subworkflowId: string, name: string): Promise<void> {
     const { subworkflow, filePath } = await getVisualEtlSubworkflow(subworkflowId);
     const safeName = safeFileName(name);
