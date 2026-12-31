@@ -159,6 +159,8 @@ async function repartition(
     depth: number,
     leftIndexes: number[],
     rightIndexes: number[],
+    leftSchema: VisualEtlDataColumn[],
+    rightSchema: VisualEtlDataColumn[],
     token?: JoinCancellationToken
 ): Promise<JoinPartition[]> {
     const prefix = 'spill-' + depth + '-' + randomUUID();
@@ -171,7 +173,7 @@ async function repartition(
             await appendPartitionRows(leftBuffer.splice(0), folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes, leftSchema), token);
         }
     }
-    if (leftBuffer.length) await appendPartitionRows(leftBuffer, folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes), token);
+    if (leftBuffer.length) await appendPartitionRows(leftBuffer, folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes, leftSchema), token);
     for await (const row of readRows(partition.rightPath)) {
         throwIfCancelled(token);
         rightBuffer.push(row);
@@ -179,7 +181,7 @@ async function repartition(
             await appendPartitionRows(rightBuffer.splice(0), folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes, rightSchema), token);
         }
     }
-    if (rightBuffer.length) await appendPartitionRows(rightBuffer, folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes), token);
+    if (rightBuffer.length) await appendPartitionRows(rightBuffer, folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes, rightSchema), token);
 
     const children: JoinPartition[] = [];
     for (let index = 0; index < 16; index++) {
@@ -280,7 +282,7 @@ export async function executeVisualEtlJoin(
                 if (partition.depth >= 8) {
                     throw new Error('Join bị skew: một key/partition quá lớn sau 8 lần chia. Cần xử lý skew key hoặc tăng giới hạn RAM có kiểm soát.');
                 }
-                const children = await repartition(partition, folder, partition.depth + 1, leftIndexes, rightIndexes, options.cancellationToken);
+                const children = await repartition(partition, folder, partition.depth + 1, leftIndexes, rightIndexes, leftSchema, rightSchema, options.cancellationToken);
                 for (const child of children) await processPartition(child);
                 return;
             }
@@ -288,7 +290,7 @@ export async function executeVisualEtlJoin(
             const hash = new Map<string, Array<{ row: unknown[]; matched: boolean }>>();
             const nullKeyRightRows: unknown[][] = [];
             for (const row of rightRows) {
-                const key = encodeKey(row, rightIndexes);
+                const key = encodeKey(row, rightIndexes, rightSchema);
                 if (key === undefined) {
                     nullKeyRightRows.push(row);
                     continue;
