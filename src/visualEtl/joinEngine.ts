@@ -18,6 +18,12 @@ interface JoinKeyIndexes {
     right: number;
 }
 
+interface JoinCancellationToken { isCancellationRequested: boolean; }
+
+function throwIfCancelled(token?: JoinCancellationToken): void {
+    if (token?.isCancellationRequested) throw new Error('VISUAL_ETL_CANCELLED');
+}
+
 interface JoinPartition {
     leftPath: string;
     rightPath: string;
@@ -61,11 +67,13 @@ async function appendPartitionRows(
     folder: string,
     prefix: string,
     depth: number,
-    keyForRow: (row: unknown[]) => string | undefined
+    keyForRow: (row: unknown[]) => string | undefined,
+    token?: JoinCancellationToken
 ): Promise<void> {
     const buckets = 16;
     const buffers: string[][] = Array.from({ length: buckets }, () => []);
     for (const row of rows) {
+        throwIfCancelled(token);
         const key = keyForRow(row);
         const bucket = key === undefined ? 0 : hashKey(key, depth) % buckets;
         buffers[bucket].push(JSON.stringify(row));
@@ -89,17 +97,20 @@ async function partitionInputs(
     folder: string,
     depth: number,
     leftIndexes: number[],
-    rightIndexes: number[]
+    rightIndexes: number[],
+    token?: JoinCancellationToken
 ): Promise<JoinPartition[]> {
     const prefix = 'd' + depth + '-' + randomUUID();
     for (const block of leftBlocks) {
+        throwIfCancelled(token);
         const rows = await manager.readBlock(block.blockId, nodeId);
-        await appendPartitionRows(rows, folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes));
+        await appendPartitionRows(rows, folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes), token);
         await manager.acknowledge(block.blockId, nodeId);
     }
     for (const block of rightBlocks) {
+        throwIfCancelled(token);
         const rows = await manager.readBlock(block.blockId, nodeId);
-        await appendPartitionRows(rows, folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes));
+        await appendPartitionRows(rows, folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes), token);
         await manager.acknowledge(block.blockId, nodeId);
     }
 
@@ -116,38 +127,34 @@ async function partitionInputs(
     return result;
 }
 
-async function countLines(filePath: string): Promise<number> {
-    let count = 0;
-    try {
-        for await (const _row of readRows(filePath)) count++;
-    } catch { /* Missing/empty partition. */ }
-    return count;
-}
 
 async function repartition(
     partition: JoinPartition,
     folder: string,
     depth: number,
     leftIndexes: number[],
-    rightIndexes: number[]
+    rightIndexes: number[],
+    token?: JoinCancellationToken
 ): Promise<JoinPartition[]> {
     const prefix = 'spill-' + depth + '-' + randomUUID();
     const leftBuffer: unknown[][] = [];
     const rightBuffer: unknown[][] = [];
     for await (const row of readRows(partition.leftPath)) {
+        throwIfCancelled(token);
         leftBuffer.push(row);
         if (leftBuffer.length >= 512) {
-            await appendPartitionRows(leftBuffer.splice(0), folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes));
+            await appendPartitionRows(leftBuffer.splice(0), folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes), token);
         }
     }
-    if (leftBuffer.length) await appendPartitionRows(leftBuffer, folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes));
+    if (leftBuffer.length) await appendPartitionRows(leftBuffer, folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes), token);
     for await (const row of readRows(partition.rightPath)) {
+        throwIfCancelled(token);
         rightBuffer.push(row);
         if (rightBuffer.length >= 512) {
-            await appendPartitionRows(rightBuffer.splice(0), folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes));
+            await appendPartitionRows(rightBuffer.splice(0), folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes), token);
         }
     }
-    if (rightBuffer.length) await appendPartitionRows(rightBuffer, folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes));
+    if (rightBuffer.length) await appendPartitionRows(rightBuffer, folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes), token);
 
     const children: JoinPartition[] = [];
     for (let index = 0; index < 16; index++) {
@@ -170,7 +177,7 @@ export async function executeVisualEtlJoin(
     rightBlocks: VisualEtlDataBlock[],
     blockManager: VisualEtlBlockManager,
     runId: string,
-    options: { outputBatchSize?: number; maxGroupsInMemory?: number } = {}
+    options: { outputBatchSize?: number; maxGroupsInMemory?: number; cancellationToken?: JoinCancellationToken } = {}
 ): Promise<{ rowsRead: number; rowsWritten: number; blocksCreated: number; blocks: VisualEtlDataBlock[] }> {
     if (!leftBlocks.length || !rightBlocks.length) throw new Error('Join cần dữ liệu ở cả hai nhánh đầu vào.');
     const keys = node.config.keys ?? [];
@@ -232,11 +239,12 @@ export async function executeVisualEtlJoin(
     try {
         rowsRead = leftBlocks.reduce((sum, block) => sum + block.rowCount, 0)
             + rightBlocks.reduce((sum, block) => sum + block.rowCount, 0);
-        const root = await partitionInputs(leftBlocks, rightBlocks, blockManager, node.id, folder, 0, leftIndexes, rightIndexes);
+        const root = await partitionInputs(leftBlocks, rightBlocks, blockManager, node.id, folder, 0, leftIndexes, rightIndexes, options.cancellationToken);
         const processPartition = async (partition: JoinPartition): Promise<void> => {
             const rightRows: unknown[][] = [];
             let overflow = false;
             for await (const row of readRows(partition.rightPath)) {
+                throwIfCancelled(options.cancellationToken);
                 if (rightRows.length >= maxRows) {
                     overflow = true;
                     break;
@@ -247,7 +255,7 @@ export async function executeVisualEtlJoin(
                 if (partition.depth >= 8) {
                     throw new Error('Join bị skew: một key/partition quá lớn sau 8 lần chia. Cần xử lý skew key hoặc tăng giới hạn RAM có kiểm soát.');
                 }
-                const children = await repartition(partition, folder, partition.depth + 1, leftIndexes, rightIndexes);
+                const children = await repartition(partition, folder, partition.depth + 1, leftIndexes, rightIndexes, options.cancellationToken);
                 for (const child of children) await processPartition(child);
                 return;
             }
@@ -265,6 +273,7 @@ export async function executeVisualEtlJoin(
                 hash.set(key, list);
             }
             for await (const leftRow of readRows(partition.leftPath)) {
+                throwIfCancelled(options.cancellationToken);
                 const key = encodeKey(leftRow, leftIndexes);
                 const matches = key === undefined ? undefined : hash.get(key);
                 if (matches?.length) {
@@ -296,7 +305,10 @@ export async function executeVisualEtlJoin(
             await fs.rm(partition.rightPath, { force: true });
         };
 
-        for (const partition of root) await processPartition(partition);
+        for (const partition of root) {
+            throwIfCancelled(options.cancellationToken);
+            await processPartition(partition);
+        }
         await emit(true);
         await finishVisualEtlNode(workflow.id, runId, node, 'succeeded', {
             rowsRead, rowsWritten, durationMs: Date.now() - startedAt
