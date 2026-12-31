@@ -516,6 +516,14 @@
       {
         "command": "sql-table-reader.moveProjectBusinessGroupMember",
         "title": "Project: Move Group Member"
+      },
+      {
+        "command": "sql-table-reader.editProjectDocumentation",
+        "title": "Project: Edit Documentation"
+      },
+      {
+        "command": "sql-table-reader.editProjectResourceDocumentation",
+        "title": "Project: Edit Resource Documentation"
       }
     ],
     "menus": {
@@ -731,6 +739,11 @@
           "command": "sql-table-reader.browseProjectResourceCatalog",
           "when": "view == sqlProjectsView",
           "group": "navigation@4"
+        },
+        {
+          "command": "sql-table-reader.editProjectDocumentation",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@14"
         }
       ],
       "view/item/context": [
@@ -913,6 +926,16 @@
           "command": "sql-table-reader.moveProjectBusinessGroupMember",
           "when": "view == sqlProjectsView && viewItem == sqlProjectLegacyMember",
           "group": "inline@2"
+        },
+        {
+          "command": "sql-table-reader.editProjectResourceDocumentation",
+          "when": "view == sqlProjectsView && (viewItem == sqlProjectTable || viewItem == sqlProjectSqlFile || viewItem == sqlProjectDocumentationResource)",
+          "group": "inline@7"
+        },
+        {
+          "command": "sql-table-reader.editProjectDocumentation",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectDocumentationOverview",
+          "group": "inline@0"
         }
       ]
     }
