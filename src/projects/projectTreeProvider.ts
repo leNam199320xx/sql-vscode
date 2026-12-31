@@ -1,7 +1,9 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs/promises';
-import { onDidChangeTableGroups } from '../database/tableGroups.js';
+import { onDidChangeTableGroups, GroupMember } from '../database/tableGroups.js';
+import { loadConfigsFromFile } from '../database/configService.js';
+import { getConnectionKey } from '../database/connectionPool.js';
 import {
     getActiveProject,
     getRecentProjects,
@@ -179,6 +181,20 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
                 // Legacy group members are references owned by the old grouping feature,
                 // not direct resources in this Project manifest.
                 item.contextValue = 'sqlProjectLegacyMember';
+                (item as any).groupName = String(element.payload);
+                (item as any).groupMember = member;
+                if (member.objectType !== 'sqlFile') {
+                    const config = loadConfigsFromFile().find(candidate => getConnectionKey(candidate) === member.connectionKey);
+                    if (config) {
+                        item.command = {
+                            command: 'sql-table-reader.openTableFromTree',
+                            title: 'Mở dữ liệu Table',
+                            arguments: [config, member.table]
+                        };
+                    } else {
+                        item.tooltip = `Connection không tồn tại: ${member.connectionName}\nObject: ${member.table}`;
+                    }
+                }
                 return item;
             });
         }
