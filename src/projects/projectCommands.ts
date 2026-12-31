@@ -8,6 +8,8 @@ import {
     addTableResource,
     addSqlFileResource,
     addLegacyGroupToProject,
+    createProjectBusinessGroup,
+    addProjectResourceToBusinessGroup,
     removeTableResource,
     removeSqlFileResource,
     syncProjectTableResource,
@@ -388,6 +390,56 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
             } catch (error) {
                 vscode.window.showErrorMessage(`Không thể chạy SQL Script: ${error instanceof Error ? error.message : String(error)}`);
             }
+        }),
+
+        vscode.commands.registerCommand('sql-table-reader.createProjectBusinessGroup', async () => {
+            const name = await vscode.window.showInputBox({
+                prompt: 'Tên nhóm nghiệp vụ mới',
+                placeHolder: 'Sales Reporting',
+                validateInput: value => value.trim() ? undefined : 'Tên nhóm không được để trống'
+            });
+            if (!name) return;
+            try {
+                await createProjectBusinessGroup(name);
+                refresh();
+                vscode.window.showInformationMessage(`Đã tạo/liên kết nhóm nghiệp vụ "${name.trim()}". Nhóm dùng chung với Database Explorer.`);
+            } catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.addProjectResourceToBusinessGroup', async (treeItem?: any) => {
+            const resource = treeItem?.payload;
+            const resourceType = treeItem?.kind === 'table' ? 'table' : treeItem?.kind === 'sqlFile' ? 'sqlFile' : undefined;
+            if (!resourceType || !resource?.id) return;
+            const groups = Object.keys(getGroups());
+            if (!groups.length) {
+                const create = await vscode.window.showInformationMessage('Chưa có Business Group. Tạo nhóm mới?', 'Tạo nhóm');
+                if (create !== 'Tạo nhóm') return;
+                const name = await vscode.window.showInputBox({ prompt: 'Tên nhóm nghiệp vụ mới', validateInput: value => value.trim() ? undefined : 'Tên nhóm không được để trống' });
+                if (!name) return;
+                try {
+                    await createProjectBusinessGroup(name);
+                    const added = await addProjectResourceToBusinessGroup(name.trim(), resourceType, resource.id);
+                    refresh();
+                    vscode.window.showInformationMessage(added ? 'Đã tạo nhóm và thêm tài nguyên.' : 'Tài nguyên đã có trong nhóm.');
+                } catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+                return;
+            }
+            const picked = await vscode.window.showQuickPick(
+                [...groups.map(label => ({ label, value: label })), { label: '$(add) Tạo nhóm mới...', value: '__create__' }],
+                { placeHolder: 'Chọn Business Group để thêm tài nguyên' }
+            );
+            if (!picked) return;
+            let groupName = picked.value;
+            if (groupName === '__create__') {
+                const name = await vscode.window.showInputBox({ prompt: 'Tên nhóm nghiệp vụ mới', validateInput: value => value.trim() ? undefined : 'Tên nhóm không được để trống' });
+                if (!name) return;
+                groupName = name.trim();
+                await createProjectBusinessGroup(groupName);
+            }
+            try {
+                const added = await addProjectResourceToBusinessGroup(groupName, resourceType, resource.id);
+                refresh();
+                vscode.window.showInformationMessage(added ? `Đã thêm vào nhóm "${groupName}".` : 'Tài nguyên đã có trong nhóm.');
+            } catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
         }),
         vscode.commands.registerCommand('sql-table-reader.addLegacyGroupToProject', async () => {
             const groups = Object.keys(getGroups());
