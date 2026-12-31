@@ -328,6 +328,11 @@
         "command": "sql-table-reader.openSqlScheduleDashboard",
         "title": "SQL: Schedule Dashboard",
         "icon": "$(dashboard)"
+      },
+      {
+        "command": "sql-table-reader.openSchemaDesigner",
+        "title": "SQL: Database Schema Designer",
+        "icon": "$(type-hierarchy)"
       }
     ],
     "menus": {
@@ -433,6 +438,11 @@
           "command": "sql-table-reader.openQueryHistoryDashboard",
           "when": "view == sqlConnectionsView",
           "group": "navigation@11"
+        },
+        {
+          "command": "sql-table-reader.openSchemaDesigner",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@12"
         }
       ],
       "view/item/context": [
