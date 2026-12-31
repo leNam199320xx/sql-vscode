@@ -156,7 +156,7 @@ function renderHtml(cfg: NamedSqlConfig, tableNames: string[]): string {
     '@media(max-width:760px){.layout{grid-template-columns:1fr}.table-list{max-height:30vh}.entity{width:100%;flex-basis:100%}}' +
     '</style></head><body>' +
     '<header class="top"><div><h1>Database Schema Designer</h1><div class="muted">' + connection + ' · ' + provider + ' · Chế độ xem metadata (read-only)</div><div class="muted">Database Relationships đọc Foreign Key thật từ database. Virtual Join là cấu hình riêng, không được trộn với constraint.</div></div><div class="muted">Tối đa 40 bảng mỗi lần dựng sơ đồ</div></header>' +
-    '<div class="toolbar"><input id="search" type="search" placeholder="Tìm bảng..."><button id="selectVisible" class="secondary">Chọn kết quả</button><button id="clear" class="secondary">Bỏ chọn</button><button id="build">Dựng sơ đồ</button><button id="loadRelationships" class="secondary">Tải toàn bộ Foreign Keys</button></div>' +
+    '<div class="toolbar"><input id="search" type="search" placeholder="Tìm bảng..."><button id="selectVisible" class="secondary">Chọn kết quả</button><button id="clear" class="secondary">Bỏ chọn</button><button id="build">Dựng sơ đồ</button><button id="loadRelationships" class="secondary">Tải Relationship Diagram</button></div>' +
     '<div class="layout"><aside class="sidebar"><h2>Tables</h2><div id="tableList" class="table-list"></div></aside><main class="canvas"><h2>Schema diagram</h2><div id="status" class="status">Chọn bảng bên trái rồi nhấn Dựng sơ đồ.</div><div id="diagram" class="empty">Sơ đồ quan hệ sẽ hiển thị tại đây.</div><div id="relations"></div></main></div>' +
     '<script nonce="' + nonce + '">' +
     'const vscode=acquireVsCodeApi();const tableNames=' + serializedTables + ';' +
