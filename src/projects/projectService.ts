@@ -38,6 +38,18 @@ export interface ProjectSqlResource {
     schema?: string;
 }
 
+export interface ProjectResourceDocumentation {
+    description?: string;
+    notes?: string;
+    tags?: string[];
+    updatedAt: string;
+}
+
+export interface ProjectDocumentation {
+    overview?: string;
+    resources: Record<string, ProjectResourceDocumentation>;
+}
+
 export interface ProjectManifest {
     version: 1;
     id: string;
@@ -50,6 +62,7 @@ export interface ProjectManifest {
     tables: ProjectTableResource[];
     sqlFiles: ProjectSqlResource[];
     legacyGroups: string[];
+    documentation?: ProjectDocumentation;
 }
 
 export interface RegisteredProject {
@@ -89,6 +102,8 @@ export async function readProjectManifest(folderOrManifest: string): Promise<Pro
         !Array.isArray(parsed.sqlFiles) || !Array.isArray(parsed.legacyGroups)) {
         throw new Error('project.json không đúng định dạng hoặc không được hỗ trợ.');
     }
+    parsed.documentation ??= { resources: {} };
+    parsed.documentation.resources ??= {};
     return parsed;
 }
 
@@ -602,6 +617,48 @@ export async function addProjectResourceToBusinessGroup(
         await writeManifest(active.manifestPath, active.manifest);
     }
     return added;
+}
+
+/** Update the Project-level business overview. */
+export async function setProjectDocumentationOverview(overview: string): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    active.manifest.documentation ??= { resources: {} };
+    active.manifest.documentation.overview = overview.trim() || undefined;
+    await writeManifest(active.manifestPath, active.manifest);
+}
+
+/** Store business documentation against a stable Project resource ID. */
+export async function setProjectResourceDocumentation(
+    resourceId: string,
+    documentation: { description?: string; notes?: string; tags?: string[] }
+): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const exists = active.manifest.tables.some(item => item.id === resourceId)
+        || active.manifest.sqlFiles.some(item => item.id === resourceId);
+    if (!exists) throw new Error('Không tìm thấy Resource trong Project.');
+    active.manifest.documentation ??= { resources: {} };
+    const description = documentation.description?.trim();
+    const notes = documentation.notes?.trim();
+    const tags = [...new Set((documentation.tags ?? []).map(tag => tag.trim()).filter(Boolean))];
+    if (!description && !notes && !tags.length) {
+        delete active.manifest.documentation.resources[resourceId];
+    } else {
+        active.manifest.documentation.resources[resourceId] = {
+            description: description || undefined,
+            notes: notes || undefined,
+            tags,
+            updatedAt: new Date().toISOString()
+        };
+    }
+    await writeManifest(active.manifestPath, active.manifest);
+}
+
+/** Read documentation by stable resource ID. */
+export async function getProjectResourceDocumentation(resourceId: string): Promise<ProjectResourceDocumentation | undefined> {
+    const active = await getActiveProject();
+    return active?.manifest.documentation?.resources?.[resourceId];
 }
 
 export function getLegacyGroupMembers(groupName: string): GroupMember[] {
