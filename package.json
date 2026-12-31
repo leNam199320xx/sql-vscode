@@ -427,6 +427,36 @@
         "command": "sql-table-reader.runProjectSqlFile",
         "title": "SQL Project: Run Script",
         "icon": "$(play)"
+      },
+      {
+        "command": "sql-table-reader.createProjectSqlFolder",
+        "title": "SQL Project: New SQL Folder",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "sql-table-reader.renameProjectSqlResource",
+        "title": "SQL Project: Rename SQL Script",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "sql-table-reader.renameProjectSqlFolder",
+        "title": "SQL Project: Rename Folder",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "sql-table-reader.moveProjectSqlResource",
+        "title": "SQL Project: Move SQL Script",
+        "icon": "$(move)"
+      },
+      {
+        "command": "sql-table-reader.moveProjectSqlFolder",
+        "title": "SQL Project: Move Folder",
+        "icon": "$(move)"
+      },
+      {
+        "command": "sql-table-reader.removeProjectSqlFolder",
+        "title": "SQL Project: Delete Folder",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -587,6 +617,11 @@
           "command": "sql-table-reader.createProjectSqlFile",
           "when": "view == sqlProjectsView",
           "group": "navigation@2"
+        },
+        {
+          "command": "sql-table-reader.createProjectSqlFolder",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@3"
         }
       ],
       "view/item/context": [
@@ -709,6 +744,36 @@
           "command": "sql-table-reader.runProjectSqlFile",
           "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFile",
           "group": "inline@0"
+        },
+        {
+          "command": "sql-table-reader.createProjectSqlFolder",
+          "when": "view == sqlProjectsView && (viewItem == sqlProjectCategory || viewItem == sqlProjectSqlFolder)",
+          "group": "inline@3"
+        },
+        {
+          "command": "sql-table-reader.renameProjectSqlResource",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFile",
+          "group": "inline@2"
+        },
+        {
+          "command": "sql-table-reader.renameProjectSqlFolder",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFolder",
+          "group": "inline@1"
+        },
+        {
+          "command": "sql-table-reader.moveProjectSqlResource",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFile",
+          "group": "inline@3"
+        },
+        {
+          "command": "sql-table-reader.moveProjectSqlFolder",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFolder",
+          "group": "inline@3"
+        },
+        {
+          "command": "sql-table-reader.removeProjectSqlFolder",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFolder",
+          "group": "inline@4"
         }
       ]
     }
