@@ -373,7 +373,7 @@ export async function syncProjectTableResource(resourceId: string): Promise<Proj
 }
 
 function normalizeProjectObjectName(value: string): string {
-    return value.replace(/[\\[\\]`"]/g, '').replace(/\\s*\\.\\s*/g, '.').trim().toLowerCase();
+    return value.replace(/[\[\]`\"]/g, '').replace(/\s*\.\s*/g, '.').trim().toLowerCase();
 }
 
 export async function syncAllProjectTableResources(): Promise<{ total: number; ok: number; missing: number; errors: number }> {
