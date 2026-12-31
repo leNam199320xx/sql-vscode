@@ -43,6 +43,7 @@ import { getGroups } from '../database/tableGroups.js';
 import { loadConfigsFromFile } from '../database/configService.js';
 import { getConnectionKey } from '../database/connectionPool.js';
 import { openCustomQueryEditor } from '../commands/queryEditorPanel.js';
+import { registerVisualEtlCommands } from '../visualEtl/visualEtlCommands.js';
 
 export function registerProjectManagement(context: vscode.ExtensionContext): void {
     initializeProjects(context);
@@ -52,6 +53,7 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
     );
 
     const refresh = () => provider.refresh();
+    registerVisualEtlCommands(context, refresh);
     context.subscriptions.push(
 
         vscode.commands.registerCommand('sql-table-reader.exportProjectZip', async () => {
