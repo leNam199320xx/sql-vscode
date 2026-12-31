@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { createVisualEtlWorkflow, deleteVisualEtlWorkflow, getVisualEtlWorkflow, listVisualEtlWorkflows, renameVisualEtlWorkflow, validateVisualEtlWorkflow } from './visualEtlService.js';
 import { getVisualEtlRunDetails, listVisualEtlRuns } from './executionLogService.js';
+import { executeVisualEtlWorkflow } from './executionEngine.js';
 
 export function registerVisualEtlCommands(context: vscode.ExtensionContext, refresh: () => void): void {
     context.subscriptions.push(
@@ -98,6 +99,33 @@ export function registerVisualEtlCommands(context: vscode.ExtensionContext, refr
                 }
                 output.show(true);
             } catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.runVisualEtlWorkflow', async (treeItem?: any) => {
+            try {
+                const workflow = treeItem?.payload?.id
+                    ? (await getVisualEtlWorkflow(treeItem.payload.id)).workflow
+                    : (await vscode.window.showQuickPick(
+                        (await listVisualEtlWorkflows()).map(item => ({ label: item.name, description: item.id, value: item })),
+                        { placeHolder: 'Chọn Workflow để chạy' }
+                    ))?.value;
+                if (!workflow) return;
+                const result = await vscode.window.withProgress(
+                    { location: vscode.ProgressLocation.Notification, title: 'Visual ETL: ' + workflow.name, cancellable: true },
+                    (_progress, token) => executeVisualEtlWorkflow(workflow, {
+                        triggeredBy: 'manual',
+                        cancellationToken: token
+                    })
+                );
+                if (result.status === 'succeeded') {
+                    vscode.window.showInformationMessage(
+                        'Visual ETL hoàn tất: ' + result.rowsRead + ' rows đọc, ' + result.rowsWritten + ' rows ghi.'
+                    );
+                } else if (result.status === 'cancelled') {
+                    vscode.window.showWarningMessage('Visual ETL đã được hủy.');
+                }
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            }
         }),
         vscode.commands.registerCommand('sql-table-reader.validateVisualEtlWorkflow', async (treeItem?: any) => {
             try {
