@@ -12,6 +12,8 @@ import {
     addProjectResourceToBusinessGroup,
     renameProjectBusinessGroup,
     moveProjectBusinessGroupMember,
+    setProjectDocumentationOverview,
+    setProjectResourceDocumentation,
     removeTableResource,
     removeSqlFileResource,
     syncProjectTableResource,
@@ -123,6 +125,66 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
             refresh();
         }),
         vscode.commands.registerCommand('sql-table-reader.refreshProjects', refresh),
+        vscode.commands.registerCommand('sql-table-reader.editProjectDocumentation', async () => {
+            const active = await getActiveProject();
+            if (!active) {
+                vscode.window.showWarningMessage('Hãy mở một Project trước.');
+                return;
+            }
+            const current = active.manifest.documentation?.overview ?? '';
+            const overview = await vscode.window.showInputBox({
+                title: `Project Documentation • ${active.manifest.name}`,
+                prompt: 'Mô tả mục tiêu, phạm vi và quy tắc nghiệp vụ của Project',
+                value: current,
+                placeHolder: 'Ví dụ: Đồng bộ dữ liệu bán hàng từ hệ thống nguồn...'
+            });
+            if (overview === undefined) return;
+            try {
+                await setProjectDocumentationOverview(overview);
+                refresh();
+                vscode.window.showInformationMessage('Đã cập nhật Project Documentation.');
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.editProjectResourceDocumentation', async (treeItem?: any) => {
+            const resource = treeItem?.payload;
+            if (treeItem?.kind !== 'table' && treeItem?.kind !== 'sqlFile' && treeItem?.kind !== 'documentation') return;
+            if (!resource?.id) return;
+            const active = await getActiveProject();
+            if (!active) return;
+            const current = active.manifest.documentation?.resources?.[resource.id];
+            const description = await vscode.window.showInputBox({
+                title: `Resource Documentation • ${resource.table ?? resource.displayName}`,
+                prompt: 'Mô tả nghiệp vụ ngắn gọn',
+                value: current?.description ?? '',
+                placeHolder: 'Dữ liệu khách hàng đang hoạt động...'
+            });
+            if (description === undefined) return;
+            const notes = await vscode.window.showInputBox({
+                title: 'Ghi chú kỹ thuật / nghiệp vụ',
+                prompt: 'Ghi chú thêm (có thể để trống)',
+                value: current?.notes ?? ''
+            });
+            if (notes === undefined) return;
+            const tagsText = await vscode.window.showInputBox({
+                title: 'Tags',
+                prompt: 'Nhập tags, phân tách bằng dấu phẩy',
+                value: current?.tags?.join(', ') ?? ''
+            });
+            if (tagsText === undefined) return;
+            try {
+                await setProjectResourceDocumentation(resource.id, {
+                    description,
+                    notes,
+                    tags: tagsText.split(',')
+                });
+                refresh();
+                vscode.window.showInformationMessage('Đã cập nhật tài liệu cho Resource.');
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            }
+        }),
         vscode.commands.registerCommand('sql-table-reader.renameProjectBusinessGroup', async (treeItem?: any) => {
             const oldName = String(treeItem?.payload ?? '');
             if (treeItem?.kind !== 'legacyGroup' || !oldName) return;
