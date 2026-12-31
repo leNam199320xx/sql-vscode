@@ -240,7 +240,7 @@ export async function executeVisualEtlDestination(
                 }
                 if (!replaceMode) {
                     throwIfCancelled(options.cancellationToken);
-                    await transaction.commit();
+                    await transaction!.commit();
                     transaction = undefined;
                     rowsWritten += pendingWritten;
                     pendingWritten = 0;
