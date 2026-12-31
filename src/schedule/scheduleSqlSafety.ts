@@ -112,6 +112,10 @@ export function validateScheduleSelect(sql: string): string {
     const blocked = upper.find(token => forbidden.has(token));
     if (blocked) throw new Error(`SQL Schedule không cho phép từ khóa ${blocked}.`);
 
+    if (/\bNEXT\s+VALUE\s+FOR\b/i.test(withoutTrailingSemicolon)) {
+        throw new Error('SQL Schedule không cho phép NEXT VALUE FOR vì thao tác này làm thay đổi sequence.');
+    }
+
     if (/\bFOR\s+UPDATE\b/i.test(withoutTrailingSemicolon) ||
         /\bLOCK\s+IN\s+SHARE\s+MODE\b/i.test(withoutTrailingSemicolon) ||
         /\b(UPDLOCK|XLOCK|HOLDLOCK|TABLOCK|TABLOCKX|ROWLOCK|PAGLOCK|NOWAIT|READPAST)\b/i.test(withoutTrailingSemicolon)) {
