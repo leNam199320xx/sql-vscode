@@ -19,7 +19,7 @@ export async function openSchemaDesigner(): Promise<void> {
     panel.webview.html = renderHtml(cfg, tableNames);
     panel.webview.onDidReceiveMessage(async message => {
         if (message.command !== 'loadSchema') return;
-        const names = Array.isArray(message.tables)
+        const names: string[] = Array.isArray(message.tables)
             ? message.tables.filter((name: unknown): name is string => typeof name === 'string').slice(0, 40)
             : [];
         if (!names.length) {
@@ -27,7 +27,7 @@ export async function openSchemaDesigner(): Promise<void> {
             return;
         }
         try {
-            const tables = await Promise.all(names.map(name => loadDesignerTable(cfg, name)));
+            const tables = await Promise.all(names.map((name: string) => loadDesignerTable(cfg, name)));
             void panel.webview.postMessage({ command: 'schemaLoaded', tables });
         } catch (error) {
             void panel.webview.postMessage({ command: 'schemaLoaded', tables: [], error: error instanceof Error ? error.message : String(error) });
@@ -59,7 +59,7 @@ async function loadDesignerTable(cfg: NamedSqlConfig, name: string): Promise<Des
 function renderHtml(cfg: NamedSqlConfig, tableNames: string[]): string {
     const nonce = getNonce();
     const provider = escapeHtml(cfg.provider ?? 'mssql');
-    const connection = escapeHtml(cfg.name || cfg.server || cfg.database);
+    const connection = escapeHtml(String(cfg.name || cfg.server || cfg.database || 'Database'));
     const csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-" + nonce + "';";
     const serializedTables = JSON.stringify(tableNames).replace(/</g, '\\u003c');
     return '<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8">' +
