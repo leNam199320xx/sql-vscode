@@ -32,8 +32,8 @@ export class VisualEtlPartitionManager {
         return undefined;
     }
 
-    async flush(): Promise<VisualEtlDataBlock | undefined> {
-        if (!this.rows.length) return undefined;
+    async flush(forceEmpty = false): Promise<VisualEtlDataBlock | undefined> {
+        if (!this.rows.length && !forceEmpty) return undefined;
         const rows = this.rows;
         this.rows = [];
         this.partitionNumber++;
