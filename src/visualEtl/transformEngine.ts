@@ -116,7 +116,7 @@ function matchesFilter(row: unknown[], columns: string[], filter: VisualEtlSourc
 
 function evaluateArithmeticExpression(expression: string, row: unknown[], schema: VisualEtlDataColumn[]): number | null {
     const tokens: string[] = [];
-    const pattern = /\\s*(\\[[^\\]]+\\]|(?:\\d+(?:\\.\\d*)?|\\.\\d+)|[A-Za-z_][A-Za-z0-9_]*|[()+\\-*/])/gy;
+    const pattern = /\s*(\[[^\]]+\]|(?:\d+(?:\.\d*)?|\.\d+)|[A-Za-z_][A-Za-z0-9_]*|[()+*/-])/gy;
     let position = 0;
     while (position < expression.length) {
         pattern.lastIndex = position;
