@@ -504,6 +504,10 @@
       {
         "command": "sql-table-reader.addProjectResourceToBusinessGroup",
         "title": "SQL Project: Add Resource to Business Group"
+      },
+      {
+        "command": "sql-table-reader.browseProjectResourceCatalog",
+        "title": "Project: Browse Resource Catalog"
       }
     ],
     "menus": {
@@ -712,6 +716,11 @@
         },
         {
           "command": "sql-table-reader.createProjectBusinessGroup",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@4"
+        },
+        {
+          "command": "sql-table-reader.browseProjectResourceCatalog",
           "when": "view == sqlProjectsView",
           "group": "navigation@4"
         }
