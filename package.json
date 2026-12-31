@@ -472,6 +472,11 @@
           "command": "sql-table-reader.openSqlExecutionMonitor",
           "when": "view == sqlConnectionsView",
           "group": "navigation@14"
+        },
+        {
+          "command": "sql-table-reader.openExtensionSettings",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@15"
         }
       ],
       "view/item/context": [
