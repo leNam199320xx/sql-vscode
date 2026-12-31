@@ -272,7 +272,7 @@ export async function executeVisualEtlDestination(
         }
         await finishVisualEtlNode(workflow.id, runId, node, 'succeeded', {
             rowsRead, rowsWritten, durationMs: Date.now() - startedAt,
-            details: { writeMode: node.config.writeMode, provider: providerType, table: node.config.table, committedBlocks }
+            details: { writeMode: node.config.writeMode, provider: providerType, table: node.config.table ?? '', committedBlocks }
         });
         return { rowsRead, rowsWritten, blocksCreated: 0 };
     } catch (error) {
