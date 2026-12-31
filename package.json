@@ -496,6 +496,14 @@
       {
         "command": "sql-table-reader.validateProjectPortability",
         "title": "SQL Project: Validate Resources"
+      },
+      {
+        "command": "sql-table-reader.createProjectBusinessGroup",
+        "title": "SQL Project: Create Business Group"
+      },
+      {
+        "command": "sql-table-reader.addProjectResourceToBusinessGroup",
+        "title": "SQL Project: Add Resource to Business Group"
       }
     ],
     "menus": {
@@ -701,6 +709,11 @@
           "command": "sql-table-reader.validateProjectPortability",
           "when": "view == sqlProjectsView",
           "group": "navigation@13"
+        },
+        {
+          "command": "sql-table-reader.createProjectBusinessGroup",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@4"
         }
       ],
       "view/item/context": [
@@ -863,6 +876,11 @@
           "command": "sql-table-reader.configureProjectSqlExecution",
           "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFile",
           "group": "inline@5"
+        },
+        {
+          "command": "sql-table-reader.addProjectResourceToBusinessGroup",
+          "when": "view == sqlProjectsView && (viewItem == sqlProjectTable || viewItem == sqlProjectSqlFile)",
+          "group": "inline@6"
         }
       ]
     }
