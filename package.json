@@ -487,6 +487,21 @@
           "group": "inline@0"
         },
         {
+          "command": "sql-table-reader.addTableToGroup",
+          "when": "view == sqlFilesView && viewItem == fileItem",
+          "group": "inline@5"
+        },
+        {
+          "command": "sql-table-reader.removeTableFromGroup",
+          "when": "view == sqlFilesView && viewItem == fileItem",
+          "group": "inline@6"
+        },
+        {
+          "command": "sql-table-reader.removeTableFromGroup",
+          "when": "view == sqlConnectionsView && viewItem == sqlFileGroupMemberItem",
+          "group": "2_group"
+        },
+        {
           "command": "sql-table-reader.generateMockData",
           "when": "view == sqlConnectionsView && viewItem =~ /tableItem|tableGroupMemberItem/",
           "group": "1_data@2"
