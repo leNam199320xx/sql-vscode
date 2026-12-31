@@ -20,7 +20,7 @@ import { registerSqlScheduleCommands } from './schedule/sqlScheduleCommands';
 import { openSqlScheduleConfig } from './schedule/sqlScheduleConfigPanel';
 import { openSqlScheduleDashboard } from './schedule/sqlScheduleDashboard';
 import { initializeSqlExtensionSettings } from './settings/sqlExtensionSettings';
-import { registerProjectManagement } from './projects/projectCommands';
+import { registerProjectManagement } from './projects/projectCommands.js';
 import { openSqlExtensionSettings } from './settings/sqlExtensionSettingsPanel';
 import { initializeScheduleResultStore, openScheduleResult } from './schedule/scheduleResultStore';
 import { initializeSecurity, migrateConnectionPasswords } from './security/securityService';
