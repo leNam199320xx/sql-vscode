@@ -165,9 +165,11 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
                 return this.getSqlChildren(active.manifestPath, active.manifest, 'resources/sql');
             }
             if (element.payload === 'groups') {
-                return active.manifest.legacyGroups.map(name =>
-                    new ProjectTreeItem(name, vscode.TreeItemCollapsibleState.Collapsed, 'legacyGroup', name, active.manifestPath)
-                );
+                return active.manifest.legacyGroups.map(name => {
+                    const item = new ProjectTreeItem(name, vscode.TreeItemCollapsibleState.Collapsed, 'legacyGroup', name, active.manifestPath);
+                    (item as any).groupName = name;
+                    return item;
+                });
             }
         }
 
