@@ -62,7 +62,8 @@
                 <div class="field"><label for="nodeName">Tên hiển thị</label><input id="nodeName" class="input" maxlength="100"></div>
                 <div id="sourceResourceField" class="field hidden"><label for="sourceResource">Table Resource</label><select id="sourceResource" class="input"></select></div>
                 <div id="destinationConnectionField" class="field hidden"><label for="destinationConnection">Connection đích</label><select id="destinationConnection" class="input"></select></div>
-                <div class="field"><label for="nodeConfig">Node config (JSON)</label><textarea id="nodeConfig" class="config-editor" spellcheck="false"></textarea><div class="field-hint">Có thể chỉnh các thuộc tính nâng cao tại đây. Nhấn Áp dụng trước khi lưu Workflow.</div></div>
+                <div id="structuredConfig" class="structured-config"></div>
+                <div class="field"><label for="nodeConfig">Node config (JSON) – nâng cao</label><textarea id="nodeConfig" class="config-editor" spellcheck="false"></textarea><div class="field-hint">Có thể chỉnh các thuộc tính nâng cao tại đây. Nhấn Áp dụng trước khi lưu Workflow.</div></div>
                 <div class="property-actions"><button id="applyConfigBtn" class="button secondary">Áp dụng config</button><button id="removeNodeBtn" class="button danger">Xóa node</button></div>
                 <div id="propertyError" class="property-error hidden"></div>
             </div>
