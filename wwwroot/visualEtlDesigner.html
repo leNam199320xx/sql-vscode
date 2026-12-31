@@ -39,6 +39,19 @@
         <button id="autoLayoutBtn" class="button secondary" title="Tự động sắp xếp node">Auto layout</button>
         <button id="snapGridBtn" class="button secondary active" title="Bật/tắt căn lưới 20 px" aria-pressed="true">Snap 20px</button>
         <span class="toolbar-separator"></span>
+        <span class="toolbar-label">ALIGN</span>
+        <select id="alignAction" class="toolbar-select" title="Chọn thao tác căn chỉnh">
+            <option value="left">Căn trái</option>
+            <option value="center-x">Giữa ngang</option>
+            <option value="right">Căn phải</option>
+            <option value="top">Căn trên</option>
+            <option value="center-y">Giữa dọc</option>
+            <option value="bottom">Căn dưới</option>
+            <option value="distribute-x">Phân bố ngang</option>
+            <option value="distribute-y">Phân bố dọc</option>
+        </select>
+        <button id="alignBtn" class="button secondary" title="Áp dụng cho các node đang chọn">Apply</button>
+        <span class="toolbar-separator"></span>
         <button id="undoBtn" class="button secondary" title="Hoàn tác (Ctrl+Z)" disabled>↶ Undo</button>
         <button id="redoBtn" class="button secondary" title="Làm lại (Ctrl+Y)" disabled>↷ Redo</button>
     </div>
@@ -62,6 +75,7 @@
                     <svg id="edgeLayer" class="edge-layer"></svg>
                     <div id="emptyCanvas" class="empty-canvas"><div class="empty-icon">◇</div><strong>Workflow đang trống</strong><span>Thêm Source, Transform, Join và Destination để bắt đầu.</span></div>
                     <div id="nodeLayer" class="node-layer"></div>
+                    <div id="alignmentGuides" class="alignment-guides" aria-hidden="true"></div>
                 </div>
             </div>
             <div id="validationPanel" class="validation-panel hidden"></div>
