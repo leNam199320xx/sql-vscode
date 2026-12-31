@@ -20,6 +20,9 @@ import {
     moveProjectSqlFolder,
     removeProjectSqlFolder,
     setProjectDefaultConnection,
+    addProjectConnection,
+    replaceProjectConnection,
+    removeProjectConnection,
     setProjectDefaultSchema,
     setProjectSqlExecutionOptions,
     resolveSqlResourcePath,
@@ -261,6 +264,51 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
             if (!picked) return;
             try { await setProjectDefaultConnection(picked.config); refresh(); vscode.window.showInformationMessage(`Đã đặt Connection mặc định: ${picked.label}`); }
             catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.addProjectConnection', async () => {
+            const active = await (await import('./projectService.js')).getActiveProject();
+            if (!active) { vscode.window.showWarningMessage('Hãy mở một Project trước.'); return; }
+            const configs = loadConfigsFromFile();
+            const available = configs.filter(config => !active.manifest.connections.some(ref => ref.connectionKey === getConnectionKey(config)));
+            const picked = await vscode.window.showQuickPick(available.map(config => ({
+                label: config.name || config.database || config.server,
+                description: `${config.server} • ${config.database}`, config
+            })), { placeHolder: 'Thêm Connection hiện có vào Project' });
+            if (!picked) return;
+            try { await addProjectConnection(picked.config); refresh(); vscode.window.showInformationMessage(`Đã thêm ${picked.label} vào Project.`); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.replaceProjectConnection', async () => {
+            const active = await (await import('./projectService.js')).getActiveProject();
+            if (!active) { vscode.window.showWarningMessage('Hãy mở một Project trước.'); return; }
+            if (!active.manifest.connections.length) { vscode.window.showInformationMessage('Project chưa có Connection nào.'); return; }
+            const old = await vscode.window.showQuickPick(active.manifest.connections.map(ref => ({
+                label: ref.name, description: ref.connectionKey, key: ref.connectionKey
+            })), { placeHolder: 'Chọn Connection cần thay thế' });
+            if (!old) return;
+            const configs = loadConfigsFromFile();
+            const picked = await vscode.window.showQuickPick(configs.filter(config => getConnectionKey(config) !== old.key).map(config => ({
+                label: config.name || config.database || config.server,
+                description: `${config.server} • ${config.database}`, config
+            })), { placeHolder: 'Chọn Connection thay thế cho toàn bộ Project resources' });
+            if (!picked) return;
+            const answer = await vscode.window.showWarningMessage(
+                `Thay toàn bộ tham chiếu của "${old.label}" bằng "${picked.label}"? Cấu hình Connection gốc không bị thay đổi.`,
+                { modal: true }, 'Thay thế'
+            );
+            if (answer !== 'Thay thế') return;
+            try { await replaceProjectConnection(old.key, picked.config); refresh(); vscode.window.showInformationMessage('Đã thay thế Connection và cập nhật các tham chiếu trong Project. Hãy đồng bộ lại metadata Tables.'); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.removeProjectConnection', async () => {
+            const active = await (await import('./projectService.js')).getActiveProject();
+            if (!active) { vscode.window.showWarningMessage('Hãy mở một Project trước.'); return; }
+            const picked = await vscode.window.showQuickPick(active.manifest.connections.map(ref => ({
+                label: ref.name, description: ref.connectionKey, key: ref.connectionKey
+            })), { placeHolder: 'Chọn Connection chỉ bỏ khỏi Project' });
+            if (!picked) return;
+            try { await removeProjectConnection(picked.key); refresh(); vscode.window.showInformationMessage(`Đã bỏ ${picked.label} khỏi Project.`); }
+            catch (error) { vscode.window.showWarningMessage(error instanceof Error ? error.message : String(error)); }
         }),
         vscode.commands.registerCommand('sql-table-reader.setProjectDefaultSchema', async () => {
             const active = await (await import('./projectService.js')).getActiveProject();
