@@ -143,11 +143,21 @@ export interface VisualEtlValidationIssue {
 }
 
 
+/** Column-level schema exposed by a Subworkflow stream port. */
+export interface VisualEtlSubworkflowColumn {
+    name: string;
+    dataType: string;
+    nullable?: boolean;
+}
+
 /** Public port contract for a reusable Visual ETL Subworkflow. */
 export interface VisualEtlSubworkflowPort {
     id: string;
     name: string;
+    /** Port payload kind; rowset is the standard block-stream contract. */
     dataType: string;
+    /** Optional explicit rowset schema. */
+    columns?: VisualEtlSubworkflowColumn[];
     required?: boolean;
     description?: string;
     /** Optional design-time binding to a node in the embedded workflow. */
