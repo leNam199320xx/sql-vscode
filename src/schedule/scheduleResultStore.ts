@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import * as path from 'node:path';
 import { encryptData, decryptData } from '../security/securityService';
 import { getSqlExtensionSettings } from '../settings/sqlExtensionSettings';
 
@@ -144,11 +145,11 @@ export async function cleanupScheduleResults(): Promise<{ deletedFiles: number; 
 /** Delete only result files recorded by Schedule history; paths are restricted to this extension's result folder. */
 export async function deleteScheduleResultFiles(filePaths: string[]): Promise<number> {
     if (!resultsRoot || !filePaths.length) return 0;
-    const root = resultsRoot.fsPath.replace(/[\\\\/]+$/, '') + require('path').sep;
+    const root = resultsRoot.fsPath.replace(/[\\\\/]+$/, '') + path.sep;
     let deleted = 0;
     for (const filePath of new Set(filePaths)) {
         const normalized = vscode.Uri.file(filePath).fsPath;
-        if (!normalized.startsWith(root) || !normalized.toLowerCase().endsWith('.enc')) continue;
+        if (!normalized.toLowerCase().startsWith(root.toLowerCase()) || !normalized.toLowerCase().endsWith('.enc')) continue;
         try {
             await vscode.workspace.fs.delete(vscode.Uri.file(normalized));
             deleted++;
