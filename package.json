@@ -417,6 +417,16 @@
         "command": "sql-table-reader.syncAllProjectMetadata",
         "title": "SQL Project: Sync All Metadata",
         "icon": "$(sync-all)"
+      },
+      {
+        "command": "sql-table-reader.createProjectSqlFile",
+        "title": "SQL Project: New SQL Script",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "sql-table-reader.runProjectSqlFile",
+        "title": "SQL Project: Run Script",
+        "icon": "$(play)"
       }
     ],
     "menus": {
@@ -572,6 +582,11 @@
           "command": "sql-table-reader.syncAllProjectMetadata",
           "when": "view == sqlProjectsView",
           "group": "navigation@6"
+        },
+        {
+          "command": "sql-table-reader.createProjectSqlFile",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
@@ -689,6 +704,11 @@
           "command": "sql-table-reader.syncProjectTableMetadata",
           "when": "view == sqlProjectsView && viewItem == sqlProjectTable",
           "group": "inline@2"
+        },
+        {
+          "command": "sql-table-reader.runProjectSqlFile",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFile",
+          "group": "inline@0"
         }
       ]
     }
