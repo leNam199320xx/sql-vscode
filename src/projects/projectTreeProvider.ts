@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs/promises';
+import { onDidChangeTableGroups } from '../database/tableGroups.js';
 import {
     getActiveProject,
     getRecentProjects,
@@ -84,6 +85,10 @@ export class ProjectTreeItem extends vscode.TreeItem {
 export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeItem> {
     private readonly emitter = new vscode.EventEmitter<ProjectTreeItem | undefined | void>();
     readonly onDidChangeTreeData = this.emitter.event;
+
+    constructor() {
+        onDidChangeTableGroups.event(() => this.emitter.fire());
+    }
 
     refresh(): void { this.emitter.fire(); }
     getTreeItem(element: ProjectTreeItem): vscode.TreeItem { return element; }
