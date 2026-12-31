@@ -539,6 +539,19 @@ export async function executeVisualEtlTransform(
         }
 
         await emit(true);
+        if (outputBlocks.length === 0 && outputSchema.length > 0) {
+            const emptyBlock = await blockManager.createBlock({
+                workflowId: workflow.id,
+                runId,
+                producerNodeId: node.id,
+                partitionId: 'empty-output',
+                schema: outputSchema,
+                rows: [],
+                consumerNodeIds: workflow.edges.filter(edge => edge.sourceNodeId === node.id).map(edge => edge.targetNodeId)
+            });
+            outputBlocks.push(emptyBlock);
+            blocksCreated++;
+        }
         // Aggregate inputs remain available until all output blocks have been persisted.
         if (node.config.operation === 'aggregate') {
             for (const block of inputBlocks) await blockManager.acknowledge(block.blockId, node.id);
