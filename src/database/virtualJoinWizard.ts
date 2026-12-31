@@ -3,9 +3,10 @@ import * as vscode from 'vscode';
 import type { NamedSqlConfig } from './types';
 import {
     fetchDatabaseList,
-    fetchTableColumnsInDatabase,
-    fetchTableListInDatabase
-} from './metadataService';
+    fetchTableListInDatabase,
+    fetchTableSchema
+} from '../sqlService';
+import { withDatabase } from './connectionPool';
 import {
     loadDisplayLabels,
     resolveDisplayLabels,
@@ -40,6 +41,7 @@ export async function configureVirtualJoin(
         return undefined;
     }
 
+    const targetConfig = database === config.database ? config : await withDatabase(config, database);
     const tables = await fetchTableListInDatabase(config, database);
     const table = await vscode.window.showQuickPick(tables, {
         title: `Join ${sourceColumn} đến database ${database}`,
@@ -50,10 +52,8 @@ export async function configureVirtualJoin(
         return undefined;
     }
 
-    const columns = await fetchTableColumnsInDatabase(
-        config,
-        database,
-        table
+    const columns = await fetchTableSchema(targetConfig, table).then(schema =>
+        schema.map(column => ({ name: column.columnName, dataType: column.dataType }))
     );
     const joinColumn = await vscode.window.showQuickPick(
         columns.map(column => ({
