@@ -108,7 +108,8 @@ function sqlLiteral(value: unknown): string {
     if (value instanceof Date) return `'${value.toISOString().replace('T', ' ').replace('Z', '').replace(/'/g, "''")}'`;
     if (typeof value === 'number' && Number.isFinite(value)) return String(value);
     if (typeof value === 'boolean') return value ? '1' : '0';
-    return `'${String(value).replace(/'/g, "''")}'`;
+    if (typeof value === 'string' || typeof value === 'bigint') return `'${String(value).replace(/'/g, "''")}'`;
+    throw new Error('Schedule Variable chỉ hỗ trợ giá trị scalar (string, number, boolean, date hoặc NULL).');
 }
 
 function replaceScheduleVariables(sql: string, values: Record<string, unknown>): string {
