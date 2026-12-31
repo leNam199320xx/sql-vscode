@@ -22,7 +22,6 @@
             {{modeBadgeHtml}}
         </div>
         <div class="right-group">
-            {{crudButtonsHtml}}
             <button onclick="exportData('csv')" title="Xuất dữ liệu ra tệp CSV">📥 CSV</button>
             <button onclick="exportData('json')" title="Xuất dữ liệu ra tệp JSON">📥 JSON</button>
             <!-- Export toàn bộ dữ liệu SQL Server -->
@@ -75,6 +74,9 @@
     <div class="table-container">
         {{tableBodyContent}}
     </div>
+
+    <!-- CRUD actions stay directly below the data grid. -->
+    <div class="grid-actions-bar">{{crudButtonsHtml}}</div>
     
     <!-- Thanh điều hướng phân trang (tự động hiện khi SELECT không có TOP) -->
     <div id="paginationBar" class="pagination-bar" style="display: none;">
