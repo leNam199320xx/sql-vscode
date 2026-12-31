@@ -8,6 +8,8 @@ import {
     addTableResource,
     addSqlFileResource,
     addLegacyGroupToProject,
+    removeTableResource,
+    removeSqlFileResource,
     getRecentProjects
 } from './projectService';
 import { ProjectTreeProvider } from './projectTreeProvider';
@@ -74,6 +76,38 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
             refresh();
         }),
         vscode.commands.registerCommand('sql-table-reader.refreshProjects', refresh),
+        vscode.commands.registerCommand('sql-table-reader.removeTableFromProject', async (treeItem?: any) => {
+            const resource = treeItem?.payload;
+            if (treeItem?.kind !== 'table' || !resource?.id) return;
+            const answer = await vscode.window.showWarningMessage(
+                `Bỏ "${resource.table}" khỏi Project? Bảng trong database sẽ không bị xóa.`,
+                { modal: true }, 'Bỏ khỏi Project'
+            );
+            if (answer !== 'Bỏ khỏi Project') return;
+            try {
+                await removeTableResource(resource.id);
+                refresh();
+                vscode.window.showInformationMessage('Đã bỏ Table khỏi Project.');
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.removeSqlFileFromProject', async (treeItem?: any) => {
+            const resource = treeItem?.payload;
+            if (treeItem?.kind !== 'sqlFile' || !resource?.id) return;
+            const answer = await vscode.window.showWarningMessage(
+                `Bỏ "${resource.displayName}" khỏi Project?`,
+                { modal: true }, 'Chỉ bỏ liên kết', 'Bỏ và xóa bản copy'
+            );
+            if (!answer) return;
+            try {
+                await removeSqlFileResource(resource.id, answer === 'Bỏ và xóa bản copy');
+                refresh();
+                vscode.window.showInformationMessage('Đã cập nhật SQL Scripts trong Project.');
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            }
+        }),
         vscode.commands.registerCommand('sql-table-reader.addTableToProject', async (treeItem?: any) => {
             try {
                 await addTableResource(treeItem);
