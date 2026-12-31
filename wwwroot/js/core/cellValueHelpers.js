@@ -94,6 +94,7 @@ function getCellRawValue(cell) {
 function openVirtualJoin(button) {
     const table = button?.dataset?.table;
     const database = button?.dataset?.database || '';
+    const targetConnection = button?.dataset?.targetConnection || '';
     const column = button?.dataset?.column;
     const value = button?.dataset?.value;
 
@@ -104,6 +105,7 @@ function openVirtualJoin(button) {
     vscode.postMessage({
         command: 'openVirtualJoin',
         database,
+        targetConnection,
         table,
         column,
         value
@@ -133,6 +135,7 @@ function setCellDisplayContent(element, columnName, value) {
     button.className = 'virtual-join-link';
     button.dataset.table = column.virtualJoin.table;
     button.dataset.database = column.virtualJoin.database || '';
+    button.dataset.targetConnection = column.virtualJoin.targetConnection || '';
     button.dataset.column = column.virtualJoin.column || 'Id';
     button.dataset.value = rawValue;
     button.title = `Mở ${column.virtualJoin.table} theo giá trị này`;
