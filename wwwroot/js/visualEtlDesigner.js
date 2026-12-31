@@ -32,7 +32,8 @@
         if (type === 'transform') return { operation: 'filter', filters: [], filterLogic: 'and' };
         if (type === 'join') return { joinType: 'inner', keys: [] };
         if (type === 'derivedSource') return { reuse: true, materialization: 'auto', description: '' };
-        return { connectionKey: state.connections[0] ? state.connections[0].connectionKey : '', schema: 'dbo', table: '', writeMode: 'append', batchSize: 500, keyColumns: [], columnMappings: [] };
+        const provider = state.connections[0] ? state.connections[0].provider : 'mssql';
+        return { connectionKey: state.connections[0] ? state.connections[0].connectionKey : '', schema: provider === 'mssql' ? 'dbo' : provider === 'postgres' ? 'public' : '', table: '', writeMode: 'append', batchSize: 500, keyColumns: [], columnMappings: [] };
     }
     function addNode(type, x, y, resourceId) {
         if (!labels[type]) return;
@@ -334,6 +335,8 @@
         const node = state.workflow.nodes.find(item => item.id === state.selectedNodeId);
         if (!node || node.type !== 'destination') return;
         node.config.connectionKey = byId('destinationConnection').value;
+        const connection = state.connections.find(item => item.connectionKey === node.config.connectionKey);
+        if (connection && !node.config.schema) node.config.schema = connection.provider === 'mssql' ? 'dbo' : connection.provider === 'postgres' ? 'public' : '';
         byId('nodeConfig').value = JSON.stringify(node.config, null, 2);
         markDirty();
         renderNodes();
