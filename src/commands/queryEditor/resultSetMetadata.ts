@@ -7,6 +7,7 @@ import type {
 
 import {
     fetchPrimaryKeys,
+    fetchIndexObjects,
     fetchTableSchema
 } from '../../sqlService';
 
@@ -115,6 +116,7 @@ async function enrichSingleResultSet(
         string,
         Promise<{
             primaryKeys: string[];
+            editKeys: string[];
             schema: ColumnSchema[];
         }>
     >
@@ -150,17 +152,30 @@ async function enrichSingleResultSet(
     if (!metadataPromise) {
         metadataPromise = Promise.all([
             fetchPrimaryKeys(config, sourceTable),
-            fetchTableSchema(config, sourceTable)
-        ]).then(([primaryKeys, schema]) => ({
-            primaryKeys,
-            schema
-        }));
+            fetchTableSchema(config, sourceTable),
+            fetchIndexObjects(config, sourceTable)
+        ]).then(([primaryKeys, schema, indexes]) => {
+            // Ưu tiên PK. Nếu không có PK, chỉ chấp nhận unique index
+            // không-filtered và tất cả cột phải có mặt trong Result Set.
+            const uniqueCandidates = indexes
+                .filter(index => index.isUnique && !index.isPrimary && index.columns.length > 0)
+                .map(index => index.columns);
+            const editKeys = primaryKeys.length > 0
+                ? primaryKeys
+                : uniqueCandidates.find(keys =>
+                    keys.every(key => schema.some(column =>
+                        normalizeColumnName(column.columnName) === normalizeColumnName(key)
+                    ))
+                ) ?? [];
+            return { primaryKeys, editKeys, schema };
+        });
 
         metadataCache.set(cacheKey, metadataPromise);
     }
 
     let metadata: {
         primaryKeys: string[];
+        editKeys: string[];
         schema: ColumnSchema[];
     };
 
@@ -186,10 +201,10 @@ async function enrichSingleResultSet(
         );
     }
 
-    if (!primaryKeys.length) {
+    if (!metadata.editKeys.length) {
         return createReadOnlyResult(
             resultSet,
-            `Bảng ${sourceTable} không có khóa chính.`,
+            `Bảng ${sourceTable} không có Primary Key hoặc unique key phù hợp để định danh dòng.`,
             sourceTable,
             primaryKeys,
             schema
@@ -230,10 +245,10 @@ async function enrichSingleResultSet(
         );
     }
 
-    if (!containsAllPrimaryKeys(columns, primaryKeys)) {
+    if (!containsAllPrimaryKeys(columns, metadata.editKeys)) {
         return createReadOnlyResult(
             resultSet,
-            'Result Set không chứa đầy đủ các cột khóa chính.',
+            'Result Set không chứa đầy đủ các cột định danh duy nhất (Primary Key/Unique Key).',
             sourceTable,
             primaryKeys,
             schema
@@ -244,6 +259,7 @@ async function enrichSingleResultSet(
         ...resultSet,
         sourceTable,
         primaryKeys,
+        editKeys: metadata.editKeys,
         schema,
         canEdit: true,
         readOnlyReason: undefined
