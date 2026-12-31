@@ -13,9 +13,9 @@ import {
     syncProjectTableResource,
     syncAllProjectTableResources,
     getRecentProjects
-} from './projectService';
-import { ProjectTreeProvider } from './projectTreeProvider';
-import { getGroups } from '../database/tableGroups';
+} from './projectService.js';
+import { ProjectTreeProvider } from './projectTreeProvider.js';
+import { getGroups } from '../database/tableGroups.js';
 
 export function registerProjectManagement(context: vscode.ExtensionContext): void {
     initializeProjects(context);
