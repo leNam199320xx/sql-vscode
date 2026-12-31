@@ -774,6 +774,11 @@
           "command": "sql-table-reader.removeProjectSqlFolder",
           "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFolder",
           "group": "inline@4"
+        },
+        {
+          "command": "sql-table-reader.createProjectSqlFile",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFolder",
+          "group": "inline@0"
         }
       ]
     }
