@@ -255,7 +255,8 @@
     }
     function canvasPoint(event) {
         const rect = byId('canvas').getBoundingClientRect();
-        return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+        const viewport = byId('canvasViewport');
+        return { x: event.clientX - rect.left + viewport.scrollLeft, y: event.clientY - rect.top + viewport.scrollTop };
     }
     function save() {
         if (!applySelectedConfig()) return;
