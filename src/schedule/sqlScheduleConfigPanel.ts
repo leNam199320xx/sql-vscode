@@ -15,7 +15,7 @@ function escapeHtml(value: string): string {
     })[char] ?? char);
 }
 
-export async function openSqlScheduleConfig(context: vscode.ExtensionContext): Promise<void> {
+export async function openSqlScheduleConfig(context: vscode.ExtensionContext, scheduleId?: string): Promise<void> {
     const configs = loadConfigsFromFile().filter(config => Boolean(config.database));
     if (!configs.length) {
         vscode.window.showWarningMessage('Chưa có connection. Hãy cấu hình sql-table-reader.connections trước.');
@@ -37,7 +37,7 @@ export async function openSqlScheduleConfig(context: vscode.ExtensionContext): P
         return `<option value="${index}">${escapeHtml(label)} — ${escapeHtml(details)}</option>`;
     }).join('');
     const scheduleOptions = schedules.map(item =>
-        `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`
+        `<option value="${escapeHtml(item.id)}" ${item.id === scheduleId ? "selected" : ""}>${escapeHtml(item.name)}</option>`
     ).join('');
 
     panel.webview.html = `<!DOCTYPE html>
@@ -79,6 +79,7 @@ function reset(){editingId='';$('existing').value='';$('formTitle').textContent=
 function load(id){if(!id){reset();return}const item=schedules.find(x=>x.id===id);if(!item)return;editingId=id;$('formTitle').textContent='Chỉnh sửa Schedule';$('name').value=item.name;$('sql').value=item.sql;$('kind').value=item.kind;$('interval').value=item.intervalMinutes||15;$('time').value=item.time||'09:00';$('weekday').value=String(item.weekday??1);$('runAt').value=item.runAt?new Date(item.runAt-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16):'';$('enabled').checked=item.enabled;const index=configs.findIndex(c=>c.key===item.connectionKey);if(index>=0)$('connection').selectedIndex=index;syncKind()}
 $('kind').addEventListener('change',syncKind);$('existing').addEventListener('change',e=>load(e.target.value));$('newBtn').addEventListener('click',reset);$('cancelBtn').addEventListener('click',()=>vscode.postMessage({type:'close'}));
 $('scheduleForm').addEventListener('submit',e=>{e.preventDefault();const kind=$('kind').value;const data={id:editingId,name:$('name').value.trim(),connectionIndex:Number($('connection').value),sql:$('sql').value.trim(),kind,enabled:$('enabled').checked};if(kind==='interval')data.intervalMinutes=Number($('interval').value);if(kind==='daily'||kind==='weekly')data.time=$('time').value;if(kind==='weekly')data.weekday=Number($('weekday').value);if(kind==='once')data.runAt=new Date($('runAt').value).getTime();vscode.postMessage({type:'save',data})});syncKind();
+if(${JSON.stringify(scheduleId ?? '')}) load(${JSON.stringify(scheduleId ?? '')});
 </script></body></html>`;
 
     panel.webview.onDidReceiveMessage(async message => {
