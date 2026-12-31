@@ -140,7 +140,7 @@ export async function finishVisualEtlNode(
     runId: string,
     node: Pick<VisualEtlNode, 'id' | 'name' | 'type'>,
     status: VisualEtlNodeRunStatus,
-    metrics: { rowsRead?: number; rowsWritten?: number; durationMs?: number; errorMessage?: string } = {}
+    metrics: { rowsRead?: number; rowsWritten?: number; durationMs?: number; errorMessage?: string; details?: Record<string, string | number | boolean | null> } = {}
 ): Promise<void> {
     const folder = await getRunFolder(workflowId, runId);
     const eventType = status === 'succeeded' ? 'node.completed' : status === 'failed' ? 'node.failed' : 'node.skipped';
@@ -149,7 +149,7 @@ export async function finishVisualEtlNode(
         level: status === 'failed' ? 'error' : 'info',
         rowsRead: metrics.rowsRead, rowsWritten: metrics.rowsWritten,
         durationMs: metrics.durationMs,
-        details: metrics.errorMessage ? { errorMessage: metrics.errorMessage } : undefined
+        details: { ...(metrics.details ?? {}), ...(metrics.errorMessage ? { errorMessage: metrics.errorMessage } : {}) }
     }));
 }
 
