@@ -7,7 +7,7 @@ import {
     resolveSqlResourcePath,
     ProjectTableResource,
     ProjectSqlResource
-} from './projectService';
+} from './projectService.js';
 
 export class ProjectTreeItem extends vscode.TreeItem {
     constructor(
