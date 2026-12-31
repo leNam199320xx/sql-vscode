@@ -184,3 +184,32 @@ h1 { font-size: 19px; margin: 3px 0 2px; font-weight: 650; }
 .spacing-guide { position: absolute; z-index: 5; pointer-events: none; }
 .spacing-guide.horizontal { height: 1px; border-top: 1px dashed var(--vscode-charts-orange); }
 .spacing-guide.vertical { width: 1px; border-left: 1px dashed var(--vscode-charts-orange); }
+
+
+/* Named node groups */
+.node-group-frame {
+    position: absolute; z-index: 0; border: 1px dashed var(--vscode-charts-blue);
+    border-radius: 12px; background: color-mix(in srgb, var(--vscode-charts-blue) 7%, transparent);
+    pointer-events: none;
+}
+.node-group-title {
+    position: absolute; left: 12px; top: -10px; padding: 2px 8px;
+    border-radius: 4px; color: var(--vscode-foreground);
+    background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border);
+    font-size: 10px; font-weight: 700;
+}
+.node-group-proxy {
+    position: absolute; z-index: 3; width: 250px; min-height: 70px;
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+    border: 1px solid var(--vscode-charts-blue); border-radius: 9px;
+    color: var(--vscode-foreground); background: var(--vscode-editorWidget-background);
+    box-shadow: 0 4px 14px rgba(0,0,0,.18); cursor: move; user-select: none;
+}
+.node-group-proxy strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node-group-proxy small { color: var(--vscode-descriptionForeground); }
+.node-group-proxy button {
+    border: 1px solid var(--vscode-input-border); border-radius: 4px;
+    color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground);
+    padding: 3px 6px; cursor: pointer;
+}
+.node-card.in-collapsed-group { display: none; }
