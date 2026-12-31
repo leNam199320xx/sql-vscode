@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visual ETL Designer</title>
+</head>
+<body>
+    <header class="topbar">
+        <div class="heading">
+            <div class="eyebrow">SQL PROJECT / DATA PIPELINE</div>
+            <h1 id="workflowTitle">Visual ETL Workflow</h1>
+            <div class="subtitle" id="workflowMeta">Workflow Designer</div>
+        </div>
+        <div class="actions">
+            <span id="saveState" class="save-state">Chưa có thay đổi</span>
+            <button id="validateBtn" class="button secondary">Kiểm tra</button>
+            <button id="jsonBtn" class="button secondary">JSON</button>
+            <button id="runBtn" class="button secondary">Chạy</button>
+            <button id="saveBtn" class="button primary">Lưu Workflow</button>
+        </div>
+    </header>
+    <div class="toolbar">
+        <span class="toolbar-label">THÊM NODE</span>
+        <button class="palette-node" draggable="true" data-node-type="source"><span class="node-symbol source">S</span> Source</button>
+        <button class="palette-node" draggable="true" data-node-type="transform"><span class="node-symbol transform">T</span> Transform</button>
+        <button class="palette-node" draggable="true" data-node-type="join"><span class="node-symbol join">J</span> Join</button>
+        <button class="palette-node" draggable="true" data-node-type="derivedSource"><span class="node-symbol derived">D</span> Derived Source</button>
+        <button class="palette-node" draggable="true" data-node-type="destination"><span class="node-symbol destination">O</span> Destination</button>
+        <span class="toolbar-separator"></span>
+        <button id="connectBtn" class="button secondary">＋ Connect</button>
+        <button id="deleteEdgeBtn" class="button secondary">Xóa kết nối</button>
+    </div>
+    <main class="workspace">
+        <aside class="catalog panel">
+            <div class="panel-heading">
+                <div><div class="panel-title">RESOURCE CATALOG</div><div class="panel-subtitle">Project Tables</div></div>
+                <span class="count" id="resourceCount">0</span>
+            </div>
+            <input id="resourceSearch" class="search" placeholder="Tìm Table Resource..." autocomplete="off">
+            <div id="resourceList" class="resource-list"></div>
+            <div class="catalog-note">Kéo Table Resource vào canvas để tạo Physical Source. Source chỉ đọc một bảng.</div>
+        </aside>
+        <section class="canvas-panel panel">
+            <div class="canvas-toolbar">
+                <div><div class="panel-title">WORKFLOW CANVAS</div><div class="panel-subtitle" id="canvasHint">Kéo node vào vùng thiết kế hoặc chọn từ thanh công cụ.</div></div>
+                <span class="count" id="nodeCount">0 nodes · 0 edges</span>
+            </div>
+            <div id="canvasViewport" class="canvas-viewport">
+                <div id="canvas" class="canvas">
+                    <svg id="edgeLayer" class="edge-layer"></svg>
+                    <div id="emptyCanvas" class="empty-canvas"><div class="empty-icon">◇</div><strong>Workflow đang trống</strong><span>Thêm Source, Transform, Join và Destination để bắt đầu.</span></div>
+                    <div id="nodeLayer" class="node-layer"></div>
+                </div>
+            </div>
+            <div id="validationPanel" class="validation-panel hidden"></div>
+        </section>
+        <aside class="properties panel">
+            <div class="panel-heading"><div><div class="panel-title">NODE PROPERTIES</div><div class="panel-subtitle">Cấu hình node đang chọn</div></div></div>
+            <div id="propertyEmpty" class="property-empty">Chọn một node trên canvas để chỉnh sửa cấu hình.</div>
+            <div id="propertyEditor" class="property-editor hidden">
+                <div class="field"><label for="nodeName">Tên hiển thị</label><input id="nodeName" class="input" maxlength="100"></div>
+                <div id="sourceResourceField" class="field hidden"><label for="sourceResource">Table Resource</label><select id="sourceResource" class="input"></select></div>
+                <div id="destinationConnectionField" class="field hidden"><label for="destinationConnection">Connection đích</label><select id="destinationConnection" class="input"></select></div>
+                <div class="field"><label for="nodeConfig">Node config (JSON)</label><textarea id="nodeConfig" class="config-editor" spellcheck="false"></textarea><div class="field-hint">Có thể chỉnh các thuộc tính nâng cao tại đây. Nhấn Áp dụng trước khi lưu Workflow.</div></div>
+                <div class="property-actions"><button id="applyConfigBtn" class="button secondary">Áp dụng config</button><button id="removeNodeBtn" class="button danger">Xóa node</button></div>
+                <div id="propertyError" class="property-error hidden"></div>
+            </div>
+            <div class="properties-footer">Thay đổi được lưu vào <code>etl/*.json</code> trong Project.</div>
+        </aside>
+    </main>
+    <script src="visualEtlDesigner.js"></script>
+</body>
+</html>
