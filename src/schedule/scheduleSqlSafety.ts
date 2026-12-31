@@ -107,7 +107,7 @@ export function validateScheduleSelect(sql: string): string {
         'CALL', 'DECLARE', 'SET', 'USE', 'GRANT', 'REVOKE', 'DENY',
         'BACKUP', 'RESTORE', 'DBCC', 'BULK', 'OPENROWSET', 'NOLOCK', 'READUNCOMMITTED', 'READCOMMITTEDLOCK',
         'OPENDATASOURCE', 'OPENQUERY', 'WAITFOR', 'SHUTDOWN', 'RETURN', 'THROW', 'RAISERROR', 'BEGIN', 'COMMIT', 'ROLLBACK', 'TRANSACTION', 'CURSOR',
-        'INTO', 'OUTFILE', 'DUMPFILE', 'LOAD_FILE'
+        'INTO', 'OUTFILE', 'DUMPFILE', 'LOAD_FILE', 'GO'
     ]);
     const blocked = upper.find(token => forbidden.has(token));
     if (blocked) throw new Error(`SQL Schedule không cho phép từ khóa ${blocked}.`);
