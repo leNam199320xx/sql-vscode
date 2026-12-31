@@ -2,9 +2,10 @@
     const vscode = acquireVsCodeApi();
     const byId = (id) => document.getElementById(id);
     const state = {
-        workflow: null, resources: [], connections: [], selectedNodeId: null,
+        workflow: null, resources: [], connections: [], selectedNodeId: null, selectedNodeIds: [],
         selectedEdgeId: null, connectMode: false, connectFrom: null, dirty: false, metadataByNode: {}, metadataPending: {},
-        zoom: 1, pan: null, suppressCanvasClick: false,
+        zoom: 1, pan: null, suppressCanvasClick: false, suppressNodeClick: false,
+        groupDrag: null, boxSelect: null, snapToGrid: true, gridSize: 20,
         historyPast: [], historyFuture: [], historyCurrent: null, historyLimit: 100
     };
     const labels = {
@@ -152,12 +153,13 @@
         layer.replaceChildren();
         state.workflow.nodes.forEach(node => {
             const card = document.createElement('article');
-            card.className = 'node-card' + (node.id === state.selectedNodeId ? ' selected' : '') +
+            card.className = 'node-card' + (state.selectedNodeIds.includes(node.id) || node.id === state.selectedNodeId ? ' selected' : '') +
                 (state.connectFrom === node.id ? ' connect-source' : '');
             card.style.left = (node.position && node.position.x || 80) + 'px';
             card.style.top = (node.position && node.position.y || 80) + 'px';
-            card.draggable = true;
+            card.draggable = false;
             card.dataset.nodeId = node.id;
+            card.addEventListener('pointerdown', event => startGroupDrag(event, node.id));
             const head = document.createElement('div');
             head.className = 'node-head';
             const symbol = document.createElement('span');
@@ -180,14 +182,16 @@
             card.append(head, body, input, output);
             card.addEventListener('click', event => {
                 event.stopPropagation();
+                if (state.suppressNodeClick) { state.suppressNodeClick = false; return; }
                 if (state.connectMode) { handleConnectClick(node.id); return; }
+                if (event.ctrlKey || event.metaKey) {
+                    const selected = new Set(state.selectedNodeIds);
+                    if (selected.has(node.id)) selected.delete(node.id); else selected.add(node.id);
+                    state.selectedNodeIds = Array.from(selected);
+                } else state.selectedNodeIds = [node.id];
                 state.selectedNodeId = node.id;
                 state.selectedEdgeId = null;
                 render();
-            });
-            card.addEventListener('dragstart', event => {
-                event.dataTransfer.setData('application/x-etl-node-id', node.id);
-                event.dataTransfer.effectAllowed = 'move';
             });
             layer.append(card);
         });
@@ -199,6 +203,58 @@
         byId('emptyCanvas').classList.toggle('hidden', state.workflow.nodes.length > 0);
         byId('nodeCount').textContent = state.workflow.nodes.length + ' nodes · ' + state.workflow.edges.length + ' edges';
         renderEdges();
+    }
+    function snapValue(value) { return state.snapToGrid ? Math.round(value / state.gridSize) * state.gridSize : value; }
+    function startGroupDrag(event, nodeId) {
+        if (event.button !== 0 || state.connectMode || !state.selectedNodeIds.includes(nodeId) || event.target.closest('.node-port')) return;
+        const positions = new Map(state.selectedNodeIds.map(id => {
+            const node = state.workflow.nodes.find(item => item.id === id);
+            return [id, { x: node.position?.x || 0, y: node.position?.y || 0 }];
+        }));
+        state.groupDrag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, positions, moved: false };
+        event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault();
+    }
+    function moveGroupDrag(event) {
+        const drag=state.groupDrag; if(!drag || drag.pointerId!==event.pointerId)return;
+        const dx=(event.clientX-drag.startX)/state.zoom, dy=(event.clientY-drag.startY)/state.zoom;
+        if(Math.abs(dx)+Math.abs(dy)>2)drag.moved=true; if(!drag.moved)return;
+        drag.positions.forEach((pos,id)=>{
+            const node=state.workflow.nodes.find(item=>item.id===id); if(!node)return;
+            node.position={x:Math.max(20,pos.x+dx),y:Math.max(20,pos.y+dy)};
+            const card=byId('nodeLayer').querySelector('[data-node-id="'+id+'"]');
+            if(card){card.style.left=node.position.x+'px';card.style.top=node.position.y+'px';}
+        });
+        renderEdges();
+    }
+    function endGroupDrag(event) {
+        const drag=state.groupDrag; if(!drag || drag.pointerId!==event.pointerId)return;
+        state.groupDrag=null; if(!drag.moved)return;
+        state.workflow.nodes.forEach(node=>{if(drag.positions.has(node.id))node.position={x:Math.max(20,snapValue(node.position.x)),y:Math.max(20,snapValue(node.position.y))};});
+        state.suppressNodeClick=true; markDirty(); renderNodes();
+    }
+    function beginBoxSelect(event) {
+        const canvas=byId('canvas'); let box=byId('selectionBox');
+        if(!box){box=document.createElement('div');box.id='selectionBox';box.className='selection-box';canvas.append(box);}
+        const point=canvasPoint(event);
+        state.boxSelect={pointerId:event.pointerId,start:point,additive:event.ctrlKey||event.metaKey};
+        if(!state.boxSelect.additive)state.selectedNodeIds=[];
+        box.style.left=point.x+'px';box.style.top=point.y+'px';box.style.width='0px';box.style.height='0px';box.classList.remove('hidden');
+        byId('canvasViewport').setPointerCapture(event.pointerId);event.preventDefault();
+    }
+    function updateBoxSelect(event) {
+        const selection=state.boxSelect;if(!selection||selection.pointerId!==event.pointerId)return;
+        const point=canvasPoint(event), left=Math.min(selection.start.x,point.x),top=Math.min(selection.start.y,point.y);
+        const width=Math.abs(point.x-selection.start.x),height=Math.abs(point.y-selection.start.y);
+        const box=byId('selectionBox');box.style.left=left+'px';box.style.top=top+'px';box.style.width=width+'px';box.style.height=height+'px';
+        const selected=new Set(selection.additive?state.selectedNodeIds:[]);
+        state.workflow.nodes.forEach(node=>{const x=node.position?.x||0,y=node.position?.y||0;if(x+228>=left&&x<=left+width&&y+110>=top&&y<=top+height)selected.add(node.id);});
+        state.selectedNodeIds=Array.from(selected);state.selectedNodeId=state.selectedNodeIds[state.selectedNodeIds.length-1]||null;
+        byId('nodeLayer').querySelectorAll('.node-card').forEach(card=>card.classList.toggle('selected',selected.has(card.dataset.nodeId)));
+    }
+    function endBoxSelect(event) {
+        if(!state.boxSelect||state.boxSelect.pointerId!==event.pointerId)return;
+        state.boxSelect=null;const box=byId('selectionBox');if(box)box.classList.add('hidden');
+        state.suppressCanvasClick=true;renderProperties();renderEdges();
     }
     function renderEdges() {
         const svg = byId('edgeLayer');
@@ -760,7 +816,7 @@
         if (movingId) {
             const node = state.workflow.nodes.find(item => item.id === movingId);
             if (node) {
-                node.position = { x: Math.max(20, point.x - 110), y: Math.max(20, point.y - 25) };
+                node.position = { x: Math.max(20, snapValue(point.x - 110)), y: Math.max(20, snapValue(point.y - 25)) };
                 markDirty();
                 renderNodes();
             }
@@ -769,11 +825,13 @@
     });
     byId('canvasViewport').addEventListener('pointerdown', event => {
         if (event.button !== 0 || event.target.closest('.node-card') || event.target.closest('.edge-hit')) return;
+        if (event.shiftKey) { beginBoxSelect(event); return; }
         const viewport = byId('canvasViewport');
         state.pan = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop, moved: false };
         viewport.setPointerCapture(event.pointerId);
     });
     byId('canvasViewport').addEventListener('pointermove', event => {
+        if (state.boxSelect) { updateBoxSelect(event); return; }
         if (!state.pan || state.pan.pointerId !== event.pointerId) return;
         const dx = event.clientX - state.pan.x;
         const dy = event.clientY - state.pan.y;
@@ -790,8 +848,11 @@
         state.pan = null;
         byId('canvasViewport').classList.remove('panning');
     }
-    byId('canvasViewport').addEventListener('pointerup', endPan);
-    byId('canvasViewport').addEventListener('pointercancel', endPan);
+    byId('canvasViewport').addEventListener('pointerup', event => { if(state.boxSelect)endBoxSelect(event);else endPan(event); });
+    byId('canvasViewport').addEventListener('pointercancel', event => { if(state.boxSelect)endBoxSelect(event);else endPan(event); });
+    byId('nodeLayer').addEventListener('pointermove', moveGroupDrag);
+    byId('nodeLayer').addEventListener('pointerup', endGroupDrag);
+    byId('nodeLayer').addEventListener('pointercancel', endGroupDrag);
     byId('canvas').addEventListener('click', () => {
         if (state.suppressCanvasClick) { state.suppressCanvasClick = false; return; }
         if (state.connectMode) {
@@ -801,7 +862,9 @@
             render();
         } else {
             state.selectedNodeId = null;
+            state.selectedNodeIds = [];
             state.selectedEdgeId = null;
+            renderNodes();
             renderProperties();
             renderEdges();
         }
@@ -810,6 +873,7 @@
     byId('zoomOutBtn').addEventListener('click', () => setZoom(state.zoom - 0.1));
     byId('fitCanvasBtn').addEventListener('click', fitCanvas);
     byId('autoLayoutBtn').addEventListener('click', autoLayout);
+    byId('snapGridBtn').addEventListener('click', () => { state.snapToGrid=!state.snapToGrid; byId('snapGridBtn').classList.toggle('active',state.snapToGrid); byId('snapGridBtn').setAttribute('aria-pressed',String(state.snapToGrid)); });
     byId('undoBtn').addEventListener('click', undo);
     byId('redoBtn').addEventListener('click', redo);
     window.addEventListener('keydown', event => {
@@ -863,6 +927,7 @@
         state.workflow.nodes = state.workflow.nodes.filter(node => node.id !== id);
         state.workflow.edges = state.workflow.edges.filter(edge => edge.sourceNodeId !== id && edge.targetNodeId !== id);
         state.selectedNodeId = null;
+        state.selectedNodeIds = [];
         markDirty();
         render();
     });
@@ -882,6 +947,7 @@
             state.connections = message.connections || [];
             state.metadataByNode = {};
             state.metadataPending = {};
+            state.selectedNodeIds = [];
             state.historyPast = [];
             state.historyFuture = [];
             state.historyCurrent = JSON.stringify(state.workflow);
