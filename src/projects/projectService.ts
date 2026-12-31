@@ -226,7 +226,7 @@ export async function replaceProjectConnection(oldKey: string, config: NamedSqlC
             table.connectionKey = newKey;
             table.connectionName = newName;
             if (table.metadata) {
-                table.metadata.status = 'missing-object';
+                table.metadata.status = 'error';
                 table.metadata.syncedAt = new Date().toISOString();
                 table.metadata.message = 'Connection đã được thay thế. Cần đồng bộ lại metadata.';
             }
@@ -525,7 +525,11 @@ export async function removeTableResource(resourceId: string): Promise<void> {
     const before = active.manifest.tables.length;
     active.manifest.tables = active.manifest.tables.filter(item => item.id !== resourceId);
     if (active.manifest.tables.length === before) throw new Error('Không tìm thấy Table trong Project.');
-    const usedConnectionKeys = new Set(active.manifest.tables.map(item => item.connectionKey));
+    const usedConnectionKeys = new Set([
+        ...active.manifest.tables.map(item => item.connectionKey),
+        ...active.manifest.sqlFiles.map(item => item.connectionKey).filter((key): key is string => Boolean(key)),
+        ...(active.manifest.defaultConnectionKey ? [active.manifest.defaultConnectionKey] : [])
+    ]);
     active.manifest.connections = active.manifest.connections.filter(item => usedConnectionKeys.has(item.connectionKey));
     await writeManifest(active.manifestPath, active.manifest);
 }
