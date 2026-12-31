@@ -100,6 +100,23 @@ export async function createGroup(name: string): Promise<boolean> {
 }
 
 /**
+ * Đổi tên nhóm mà vẫn giữ nguyên toàn bộ thành viên.
+ * Trả về false nếu tên mới không hợp lệ hoặc đã tồn tại.
+ */
+export async function renameGroup(oldName: string, newName: string): Promise<boolean> {
+    const name = newName.trim();
+    const all = readAll();
+    if (!Object.hasOwn(all, oldName) || !name || (name !== oldName && Object.hasOwn(all, name))) {
+        return false;
+    }
+    if (name === oldName) return true;
+    all[name] = all[oldName];
+    delete all[oldName];
+    await writeAll(all);
+    return true;
+}
+
+/**
  * Xóa nhóm. Các đối tượng trong nhóm không bị xóa khỏi database.
  */
 export async function deleteGroup(name: string): Promise<void> {
