@@ -11,6 +11,7 @@ export interface QueryHistoryEntry {
     status: 'success' | 'error' | 'cancelled';
     rowCount?: number;
     error?: string;
+    favorite?: boolean;
 }
 
 const HISTORY_KEY = 'sql-table-reader.queryHistory';
@@ -49,4 +50,36 @@ export async function addQueryHistory(entry: QueryHistoryEntry): Promise<void> {
  */
 export async function clearQueryHistory(): Promise<void> {
     await memento?.update(HISTORY_KEY, []);
+}
+
+/**
+ * Đánh dấu/bỏ đánh dấu một truy vấn yêu thích.
+ * Định danh bằng timestamp + connection + SQL để tương thích dữ liệu cũ.
+ */
+export async function setQueryFavorite(
+    target: Pick<QueryHistoryEntry, 'sql' | 'connection' | 'timestamp'>,
+    favorite: boolean
+): Promise<void> {
+    if (!memento) return;
+    const next = getQueryHistory().map(entry =>
+        entry.timestamp === target.timestamp &&
+        entry.connection === target.connection &&
+        entry.sql === target.sql
+            ? { ...entry, favorite }
+            : entry
+    );
+    await memento.update(HISTORY_KEY, next);
+}
+
+/** Xóa một truy vấn khỏi lịch sử. */
+export async function deleteQueryHistoryEntry(
+    target: Pick<QueryHistoryEntry, 'sql' | 'connection' | 'timestamp'>
+): Promise<void> {
+    if (!memento) return;
+    const next = getQueryHistory().filter(entry =>
+        !(entry.timestamp === target.timestamp &&
+          entry.connection === target.connection &&
+          entry.sql === target.sql)
+    );
+    await memento.update(HISTORY_KEY, next);
 }
