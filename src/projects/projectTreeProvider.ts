@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as fs from 'fs/promises';
 import { onDidChangeTableGroups } from '../database/tableGroups.js';
 import { listVisualEtlWorkflows } from '../visualEtl/visualEtlService.js';
+import { listVisualEtlSubworkflows } from '../visualEtl/subworkflowService.js';
 import type { VisualEtlWorkflow } from '../visualEtl/types.js';
 import { loadConfigsFromFile } from '../database/configService.js';
 import { getConnectionKey } from '../database/connectionPool.js';
@@ -20,8 +21,8 @@ export class ProjectTreeItem extends vscode.TreeItem {
     constructor(
         label: string,
         collapsibleState: vscode.TreeItemCollapsibleState,
-        public readonly kind: 'project' | 'category' | 'table' | 'sqlFile' | 'sqlFolder' | 'legacyGroup' | 'recent' | 'documentation' | 'visualEtlWorkflow',
-        public readonly payload?: ProjectTableResource | ProjectSqlResource | VisualEtlWorkflow | string,
+        public readonly kind: 'project' | 'category' | 'table' | 'sqlFile' | 'sqlFolder' | 'legacyGroup' | 'recent' | 'documentation' | 'visualEtlWorkflow' | 'visualEtlSubworkflow',
+        public readonly payload?: ProjectTableResource | ProjectSqlResource | VisualEtlWorkflow | import('../visualEtl/types.js').VisualEtlSubworkflow | string,
         public readonly manifestPath?: string
     ) {
         super(label, collapsibleState);
@@ -98,6 +99,14 @@ export class ProjectTreeItem extends vscode.TreeItem {
                 title: 'Open Visual ETL Workflow',
                 arguments: [workflow.id]
             };
+        } else if (kind === 'visualEtlSubworkflow') {
+            const item = payload as import('../visualEtl/types.js').VisualEtlSubworkflow;
+            this.iconPath = new vscode.ThemeIcon('symbol-interface');
+            this.contextValue = 'sqlProjectVisualEtlSubworkflow';
+            this.id = 'sqlProjectVisualEtlSubworkflow:' + item.id;
+            this.description = 'v' + item.version + ' • ' + item.inputs.length + ' inputs / ' + item.outputs.length + ' outputs';
+            this.tooltip = item.description || 'Reusable Visual ETL Subworkflow';
+            this.command = { command: 'sql-table-reader.openVisualEtlSubworkflowJson', title: 'Open Subworkflow JSON', arguments: [this] };
         } else if (kind === 'documentation') {
             this.iconPath = new vscode.ThemeIcon('book');
             this.contextValue = 'sqlProjectDocumentationResource';
@@ -162,8 +171,21 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
             const active = await getActiveProject();
             if (!active) return [];
             if (element.payload === 'visual-etl') {
+                const workflows = await listVisualEtlWorkflows();
+                const subworkflows = await listVisualEtlSubworkflows();
+                return [
+                    new ProjectTreeItem('Workflows (' + workflows.length + ')', vscode.TreeItemCollapsibleState.Collapsed, 'category', 'visual-etl-workflows', active.manifestPath),
+                    new ProjectTreeItem('Subworkflows (' + subworkflows.length + ')', vscode.TreeItemCollapsibleState.Collapsed, 'category', 'visual-etl-subworkflows', active.manifestPath)
+                ];
+            }
+            if (element.payload === 'visual-etl-workflows') {
                 return (await listVisualEtlWorkflows()).map(workflow =>
                     new ProjectTreeItem(workflow.name, vscode.TreeItemCollapsibleState.None, 'visualEtlWorkflow', workflow, active.manifestPath)
+                );
+            }
+            if (element.payload === 'visual-etl-subworkflows') {
+                return (await listVisualEtlSubworkflows()).map(item =>
+                    new ProjectTreeItem(item.name, vscode.TreeItemCollapsibleState.None, 'visualEtlSubworkflow', item, active.manifestPath)
                 );
             }
             if (element.payload === 'documentation') {
