@@ -98,7 +98,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
                     defaultConnection ? `DB: ${defaultConnection.name}` : 'No default connection',
                     active.manifest.defaultSchema ? `Schema: ${active.manifest.defaultSchema}` : ''
                 ].filter(Boolean).join(' • ');
-                projectItem.tooltip = `Project: ${active.manifest.name}\\nDefault connection: ${defaultConnection?.name ?? 'Not configured'}\\nDefault schema: ${active.manifest.defaultSchema ?? 'dbo'}`;
+                projectItem.tooltip = `Project: ${active.manifest.name}\nDefault connection: ${defaultConnection?.name ?? 'Not configured'}\nDefault schema: ${active.manifest.defaultSchema ?? 'dbo'}`;
                 return [projectItem];
             }
             return getRecentProjects().map(item =>
