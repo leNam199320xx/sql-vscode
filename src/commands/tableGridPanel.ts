@@ -31,7 +31,6 @@ import {
 import { hydrateVirtualJoins } from '../database/virtualJoins';
 import { resolveVirtualJoinTargetConfig } from '../database/virtualJoinConnections';
 import { configureVirtualJoin } from '../database/virtualJoinWizard';
-import { withDatabase } from '../database/connectionPool';
 import { invalidateTableCache } from '../database/queryCache';
 
 function normalizeTableName(tableName: string): string {
