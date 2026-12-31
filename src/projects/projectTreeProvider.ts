@@ -1,5 +1,4 @@
 import * as vscode from 'vscode';
-import * as fs from 'fs';
 import * as path from 'path';
 import {
     getActiveProject,
@@ -22,6 +21,9 @@ export class ProjectTreeItem extends vscode.TreeItem {
         if (kind === 'project' || kind === 'recent') {
             this.iconPath = new vscode.ThemeIcon('project');
             this.contextValue = kind === 'project' ? 'sqlProjectActive' : 'sqlProjectRecent';
+            if (kind === 'recent' && typeof payload === 'string') {
+                this.command = { command: 'sql-table-reader.openRecentProject', title: 'Open Project', arguments: [payload] };
+            }
         } else if (kind === 'category') {
             this.iconPath = new vscode.ThemeIcon('folder');
             this.contextValue = 'sqlProjectCategory';
@@ -81,7 +83,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
             const sqlLabel = `SQL Scripts (${m.sqlFiles.length})`;
             const groupCount = m.legacyGroups.length;
             return [
-                new ProjectTreeItem(`Connections (${m.connections.length})`, vscode.TreeItemCollapsibleState.None, 'category'),
+                new ProjectTreeItem(`Connections (${m.connections.length})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'connections', active.manifestPath),
                 new ProjectTreeItem(tablesLabel, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'tables', active.manifestPath),
                 new ProjectTreeItem(sqlLabel, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'sql', active.manifestPath),
                 new ProjectTreeItem(`Business Groups (${groupCount})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'groups', active.manifestPath),
@@ -94,6 +96,14 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
         if (element.kind === 'category') {
             const active = await getActiveProject();
             if (!active) return [];
+            if (element.payload === 'connections') {
+                return active.manifest.connections.map(connection => {
+                    const item = new ProjectTreeItem(connection.name, vscode.TreeItemCollapsibleState.None, 'category');
+                    item.description = connection.connectionKey;
+                    item.iconPath = new vscode.ThemeIcon('database');
+                    return item;
+                });
+            }
             if (element.payload === 'tables') {
                 return active.manifest.tables.map(resource =>
                     new ProjectTreeItem(resource.table, vscode.TreeItemCollapsibleState.None, 'table', resource, active.manifestPath)
