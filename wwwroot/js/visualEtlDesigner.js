@@ -220,13 +220,41 @@
         state.groupDrag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, positions, moved: false };
         event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault();
     }
+    function getSmartSnapDelta(rawDx, rawDy, positions) {
+        const movingIds = new Set(positions.keys());
+        const moving = state.workflow.nodes.filter(node => movingIds.has(node.id));
+        const stationary = state.workflow.nodes.filter(node => !movingIds.has(node.id));
+        const tolerance = 8;
+        let bestX = null, bestY = null;
+        moving.forEach(node => {
+            const size = nodeSize(node), original = positions.get(node.id);
+            const xs = [original.x + rawDx, original.x + rawDx + size.width / 2, original.x + rawDx + size.width];
+            const ys = [original.y + rawDy, original.y + rawDy + size.height / 2, original.y + rawDy + size.height];
+            stationary.forEach(other => {
+                const otherSize = nodeSize(other), ox = other.position?.x || 0, oy = other.position?.y || 0;
+                [ox, ox + otherSize.width / 2, ox + otherSize.width].forEach(target => xs.forEach(candidate => {
+                    const delta = target - candidate;
+                    if (Math.abs(delta) <= tolerance && (!bestX || Math.abs(delta) < Math.abs(bestX.delta))) bestX = { delta, value: target };
+                }));
+                [oy, oy + otherSize.height / 2, oy + otherSize.height].forEach(target => ys.forEach(candidate => {
+                    const delta = target - candidate;
+                    if (Math.abs(delta) <= tolerance && (!bestY || Math.abs(delta) < Math.abs(bestY.delta))) bestY = { delta, value: target };
+                }));
+            });
+        });
+        return { dx: bestX ? rawDx + bestX.delta : rawDx, dy: bestY ? rawDy + bestY.delta : rawDy,
+            guideX: bestX?.value ?? null, guideY: bestY?.value ?? null, snappedX: !!bestX, snappedY: !!bestY };
+    }
     function moveGroupDrag(event) {
         const drag=state.groupDrag; if(!drag || drag.pointerId!==event.pointerId)return;
-        const dx=(event.clientX-drag.startX)/state.zoom, dy=(event.clientY-drag.startY)/state.zoom;
-        if(Math.abs(dx)+Math.abs(dy)>2)drag.moved=true; if(!drag.moved)return;
+        const rawDx=(event.clientX-drag.startX)/state.zoom, rawDy=(event.clientY-drag.startY)/state.zoom;
+        if(Math.abs(rawDx)+Math.abs(rawDy)>2)drag.moved=true; if(!drag.moved)return;
+        const snap = getSmartSnapDelta(rawDx, rawDy, drag.positions);
+        drag.delta = { dx: snap.dx, dy: snap.dy };
+        drag.smartGuides = { x: snap.guideX, y: snap.guideY, snappedX: snap.snappedX, snappedY: snap.snappedY };
         drag.positions.forEach((pos,id)=>{
             const node=state.workflow.nodes.find(item=>item.id===id); if(!node)return;
-            node.position={x:Math.max(20,pos.x+dx),y:Math.max(20,pos.y+dy)};
+            node.position={x:Math.max(20,pos.x+snap.dx),y:Math.max(20,pos.y+snap.dy)};
             const card=byId('nodeLayer').querySelector('[data-node-id="'+id+'"]');
             if(card){card.style.left=node.position.x+'px';card.style.top=node.position.y+'px';}
         });
@@ -241,8 +269,9 @@
         const anchorId=drag.positions.keys().next().value;
         const anchor=drag.positions.get(anchorId);
         const rawDx=(event.clientX-drag.startX)/state.zoom, rawDy=(event.clientY-drag.startY)/state.zoom;
-        const dx=state.snapToGrid?snapValue(anchor.x+rawDx)-anchor.x:rawDx;
-        const dy=state.snapToGrid?snapValue(anchor.y+rawDy)-anchor.y:rawDy;
+        const smart = drag.delta || getSmartSnapDelta(rawDx, rawDy, drag.positions);
+        const dx = smart.snappedX || !state.snapToGrid ? smart.dx : snapValue(anchor.x + smart.dx) - anchor.x;
+        const dy = smart.snappedY || !state.snapToGrid ? smart.dy : snapValue(anchor.y + smart.dy) - anchor.y;
         state.workflow.nodes.forEach(node=>{const original=drag.positions.get(node.id);if(original)node.position={x:Math.max(20,original.x+dx),y:Math.max(20,original.y+dy)};});
         state.suppressNodeClick=true; markDirty(); renderNodes();
     }
@@ -852,6 +881,9 @@
         const moving = state.workflow.nodes.filter(node => selected.has(node.id));
         const stationary = state.workflow.nodes.filter(node => !selected.has(node.id));
         const vertical = new Set(), horizontal = new Set(), tolerance = 6;
+        const smart = state.groupDrag.smartGuides || {};
+        if (smart.x !== null && smart.x !== undefined) vertical.add(Math.round(smart.x));
+        if (smart.y !== null && smart.y !== undefined) horizontal.add(Math.round(smart.y));
         moving.forEach(node => {
             const size = nodeSize(node), x = node.position?.x || 0, y = node.position?.y || 0;
             const xs = [x, x + size.width / 2, x + size.width];
@@ -874,6 +906,13 @@
             const line = document.createElement('div'); line.className = 'alignment-guide horizontal';
             line.style.top = y + 'px'; layer.append(line);
         });
+        if (smart.snappedX || smart.snappedY) {
+            const label = document.createElement('div'); label.className = 'alignment-guide-label';
+            label.textContent = [smart.snappedX ? 'X căn chỉnh' : '', smart.snappedY ? 'Y căn chỉnh' : ''].filter(Boolean).join(' · ');
+            label.style.left = Math.max(8, (smart.x || 8) + 6) + 'px';
+            label.style.top = Math.max(8, (smart.y || 8) + 6) + 'px';
+            layer.append(label);
+        }
     }
     function save() {
         if (!applySelectedConfig()) return;
