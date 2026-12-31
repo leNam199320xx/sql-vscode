@@ -4,6 +4,7 @@ import { encryptData, decryptData } from '../security/securityService';
 import { getSqlExtensionSettings } from '../settings/sqlExtensionSettings';
 
 let resultsRoot: vscode.Uri | undefined;
+let lastStorageWarningAt = 0;
 
 export function initializeScheduleResultStore(context: vscode.ExtensionContext): void {
     resultsRoot = vscode.Uri.joinPath(context.globalStorageUri, 'schedule-results');
@@ -43,6 +44,7 @@ export async function saveScheduleResult(scheduleName: string, runId: string, pa
     const serialized = JSON.stringify(payload, (_key, value) => typeof value === 'bigint' ? value.toString() : value, 2);
     await vscode.workspace.fs.writeFile(file, await encryptData(serialized));
     if (getSqlExtensionSettings().scheduleAutoCleanup) await cleanupScheduleResults();
+    await warnIfStorageHigh();
     return file.fsPath;
 }
 
@@ -156,4 +158,19 @@ export async function deleteScheduleResultFiles(filePaths: string[]): Promise<nu
         } catch { /* File may already have been removed by retention cleanup. */ }
     }
     return deleted;
+}
+
+async function warnIfStorageHigh(): Promise<void> {
+    const settings = getSqlExtensionSettings();
+    const stats = await getScheduleStorageStats();
+    const limit = settings.scheduleMaxStorageMb * 1024 * 1024;
+    const percent = limit > 0 ? stats.totalBytes / limit * 100 : 0;
+    if (percent < settings.scheduleWarningPercent || Date.now() - lastStorageWarningAt < 60 * 60 * 1000) return;
+    lastStorageWarningAt = Date.now();
+    void vscode.window.showWarningMessage(
+        `SQL Schedule đang sử dụng ${percent.toFixed(0)}% dung lượng lưu trữ (${(stats.totalBytes / 1048576).toFixed(1)} / ${settings.scheduleMaxStorageMb} MB). Hãy mở SQL Extension Settings để quản lý dữ liệu.`,
+        'Mở Settings'
+    ).then(action => {
+        if (action === 'Mở Settings') void vscode.commands.executeCommand('sql-table-reader.openExtensionSettings');
+    });
 }
