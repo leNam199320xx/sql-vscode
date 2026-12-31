@@ -193,7 +193,7 @@ export async function validateVisualEtlSubworkflow(
         ...subworkflow.outputs.map(port => ({ port, expectedType: 'subworkflowOutput' as const, label: 'Output' }))
     ];
     for (const { port, expectedType, label } of contracts) {
-        const matches = boundaryNodes.filter(node => node.type === expectedType && node.config.portId === port.id);
+        const matches = boundaryNodes.filter(node => (node.type === 'subworkflowInput' || node.type === 'subworkflowOutput') && node.type === expectedType && node.config.portId === port.id);
         if (matches.length !== 1) {
             issues.push({ code: 'port-boundary-node-count', message: label + ' port "' + port.name + '" phải liên kết chính xác một boundary node có cùng portId.', portId: port.id });
         }
