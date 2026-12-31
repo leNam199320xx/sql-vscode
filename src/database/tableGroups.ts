@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 /**
  * Một đối tượng trong nhóm. Dữ liệu cũ không có objectType được xem là table.
  */
-export type GroupObjectType = 'table' | 'view' | 'procedure';
+export type GroupObjectType = 'table' | 'view' | 'procedure' | 'sqlFile';
 
 export interface GroupMember {
     connectionKey: string;
