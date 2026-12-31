@@ -219,6 +219,14 @@ export async function validateVisualEtlWorkflow(workflow: VisualEtlWorkflow): Pr
             if (node.config.keyColumns && new Set(node.config.keyColumns.map(key => key.toLowerCase())).size !== node.config.keyColumns.length) {
                 issues.push({ code: 'destination-upsert-keys-duplicate', message: 'Upsert keyColumns không được trùng.', nodeId: node.id });
             }
+            if (node.config.columnMappings) {
+                const sourceNames = node.config.columnMappings.map(mapping => mapping.sourceColumn.trim().toLowerCase());
+                const targetNames = node.config.columnMappings.map(mapping => mapping.targetColumn.trim().toLowerCase());
+                if (node.config.columnMappings.some(mapping => !mapping.sourceColumn.trim() || !mapping.targetColumn.trim()) ||
+                    new Set(sourceNames).size !== sourceNames.length || new Set(targetNames).size !== targetNames.length) {
+                    issues.push({ code: 'destination-column-mappings', message: 'Column mapping không được trống hoặc trùng source/target.', nodeId: node.id });
+                }
+            }
         }
         if (node.type === 'join') {
             const joinKeys = node.config.keys ?? [];
