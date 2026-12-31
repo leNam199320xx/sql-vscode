@@ -154,8 +154,9 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
             const active = await getActiveProject();
             if (!active) return;
             const current = active.manifest.documentation?.resources?.[resource.id];
+            const resourceLabel = 'table' in resource ? resource.table : resource.displayName;
             const description = await vscode.window.showInputBox({
-                title: `Resource Documentation • ${resource.table ?? resource.displayName}`,
+                title: `Resource Documentation • ${resourceLabel}`,
                 prompt: 'Mô tả nghiệp vụ ngắn gọn',
                 value: current?.description ?? '',
                 placeHolder: 'Dữ liệu khách hàng đang hoạt động...'
