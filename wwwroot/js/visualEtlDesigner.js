@@ -36,24 +36,6 @@
         byId('saveState').textContent = 'Có thay đổi chưa lưu';
         byId('saveState').classList.add('dirty');
     }
-    function restoreHistorySnapshot(snapshot, destination, source) {
-        if (!snapshot) return;
-        source.push(JSON.stringify(state.workflow));
-        if (source.length > state.historyLimit) source.shift();
-        state.workflow = JSON.parse(snapshot);
-        state.historyCurrent = JSON.stringify(state.workflow);
-        state.selectedNodeId = state.workflow.nodes.some(node => node.id === state.selectedNodeId) ? state.selectedNodeId : null;
-        state.selectedEdgeId = state.workflow.edges.some(edge => edge.id === state.selectedEdgeId) ? state.selectedEdgeId : null;
-        state.connectMode = false;
-        state.connectFrom = null;
-        byId('connectBtn').classList.remove('connecting');
-        state.dirty = true;
-        byId('saveState').textContent = 'Có thay đổi chưa lưu';
-        byId('saveState').classList.add('dirty');
-        destination.push(snapshot);
-        updateHistoryButtons();
-        render();
-    }
     function undo() {
         const snapshot = state.historyPast.pop();
         if (!snapshot) return;
@@ -209,6 +191,11 @@
             });
             layer.append(card);
         });
+        const canvas = byId('canvas');
+        const maxX = Math.max(0, ...state.workflow.nodes.map(node => (node.position?.x || 0) + 300));
+        const maxY = Math.max(0, ...state.workflow.nodes.map(node => (node.position?.y || 0) + 150));
+        canvas.style.width = Math.max(1800, maxX + 80) + 'px';
+        canvas.style.height = Math.max(1200, maxY + 80) + 'px';
         byId('emptyCanvas').classList.toggle('hidden', state.workflow.nodes.length > 0);
         byId('nodeCount').textContent = state.workflow.nodes.length + ' nodes · ' + state.workflow.edges.length + ' edges';
         renderEdges();
