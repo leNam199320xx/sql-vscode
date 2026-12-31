@@ -42,7 +42,7 @@ export async function configureVirtualJoin(
     }
 
     const targetConfig = database === config.database ? config : await withDatabase(config, database);
-    const tables = await fetchTableListInDatabase(config, database);
+    const tables = await fetchTableListInDatabase(targetConfig, database);
     const table = await vscode.window.showQuickPick(tables, {
         title: `Join ${sourceColumn} đến database ${database}`,
         placeHolder: '2/4: Chọn bảng đích',
