@@ -444,7 +444,8 @@ SQL Schedule cho phép lưu và tự động thực thi SQL theo lịch trong VS
 - Tạo lịch từ nội dung SQL đang mở trong editor bằng lệnh **SQL: Tạo lịch chạy SQL**.
 - Chọn connection đã cấu hình trong `sql-table-reader.connections`.
 - Hỗ trợ lặp theo số phút, hằng ngày, hằng tuần hoặc chạy một lần tại thời điểm chỉ định.
-- Quản lý lịch bằng **SQL: Quản lý lịch chạy**: bật/tắt, chạy ngay, xem SQL và xóa lịch.
+- Cấu hình lịch bằng **SQL: Cấu hình Schedule**: giao diện Webview để tạo/chỉnh sửa SQL, connection, tần suất và thời điểm chạy.
+- Quản lý nhanh bằng **SQL: Quản lý lịch chạy**: bật/tắt, chạy ngay, xem SQL và xóa lịch.
 - Cấu hình lịch được lưu trong VS Code `globalState`; thông tin đăng nhập tiếp tục được lấy từ cấu hình/SecretStorage hiện có.
 - Lịch chạy bằng provider hiện tại, hỗ trợ SQL Server, SQLite, MySQL và PostgreSQL.
 
