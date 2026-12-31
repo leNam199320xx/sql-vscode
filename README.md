@@ -435,3 +435,17 @@ Nên sử dụng lệnh **SQL Server: Đặt mật khẩu kết nối** để l�
 ### Cross-provider Virtual Join
 
 Virtual Join có thể lấy nhãn từ một connection khác với connection nguồn, kể cả khi hai bên sử dụng provider khác nhau (SQL Server, SQLite, MySQL, PostgreSQL). Wizard cho phép chọn Target Connection, database, table, key column và display column. Cấu hình lưu định danh connection đích (targetConnection) thay vì thông tin đăng nhập; mật khẩu được lấy từ VS Code SecretStorage. Các cấu hình Virtual Join cũ không có targetConnection tiếp tục sử dụng connection nguồn. Lookup được thực hiện tại Extension Host theo từng batch và cache được phân vùng theo cả source/target connection.
+
+
+## SQL Schedule
+
+SQL Schedule cho phép lưu và tự động thực thi SQL theo lịch trong VS Code.
+
+- Tạo lịch từ nội dung SQL đang mở trong editor bằng lệnh **SQL: Tạo lịch chạy SQL**.
+- Chọn connection đã cấu hình trong `sql-table-reader.connections`.
+- Hỗ trợ lặp theo số phút, hằng ngày, hằng tuần hoặc chạy một lần tại thời điểm chỉ định.
+- Quản lý lịch bằng **SQL: Quản lý lịch chạy**: bật/tắt, chạy ngay, xem SQL và xóa lịch.
+- Cấu hình lịch được lưu trong VS Code `globalState`; thông tin đăng nhập tiếp tục được lấy từ cấu hình/SecretStorage hiện có.
+- Lịch chạy bằng provider hiện tại, hỗ trợ SQL Server, SQLite, MySQL và PostgreSQL.
+
+**Giới hạn:** scheduler chạy trong tiến trình extension. VS Code phải đang mở để lịch được thực thi; lịch không phải dịch vụ chạy nền của hệ điều hành hoặc máy chủ. Lịch bị trễ khi VS Code đóng/máy ngủ sẽ được kiểm tra khi extension hoạt động trở lại. Câu lệnh được thực thi tự động theo đúng SQL đã lưu, vì vậy chỉ bật lịch tự động cho câu lệnh đáng tin cậy.
