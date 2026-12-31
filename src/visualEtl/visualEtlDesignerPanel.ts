@@ -39,7 +39,10 @@ function getDesignerResources(project: NonNullable<Awaited<ReturnType<typeof get
 
 function getDesignerConnections(project: NonNullable<Awaited<ReturnType<typeof getActiveProject>>>) {
     const configs = loadConfigsFromFile();
-    return project.manifest.connections.map(reference => {
+    const references = [...project.manifest.connections].sort((left, right) =>
+        left.connectionKey === project.manifest.defaultConnectionKey ? -1 : right.connectionKey === project.manifest.defaultConnectionKey ? 1 : 0
+    );
+    return references.map(reference => {
         const config = configs.find(item => getConnectionKey(item) === reference.connectionKey);
         return config ? {
             connectionKey: reference.connectionKey,
