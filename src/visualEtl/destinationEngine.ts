@@ -63,6 +63,7 @@ function resolveColumns(block: VisualEtlDataBlock, destinationColumns: DatabaseC
     if (new Set(mappedTargets).size !== mappedTargets.length) throw new Error('Destination columnMappings có targetColumn trùng.');
     const targetByName = new Map(destinationColumns.map(column => [column.name.toLowerCase(), column]));
     const seen = new Set<string>();
+    const seenTargets = new Set<string>();
     return block.schema.map((column, sourceIndex) => {
         const key = column.name.toLowerCase();
         if (!key || seen.has(key)) throw new Error('Schema đầu vào có tên cột trống hoặc trùng.');
@@ -70,6 +71,8 @@ function resolveColumns(block: VisualEtlDataBlock, destinationColumns: DatabaseC
         const targetName = explicitMappings.get(key) ?? key;
         const target = targetByName.get(targetName);
         if (!target) throw new Error('Không tìm thấy cột đích cho cột nguồn: ' + column.name);
+        if (seenTargets.has(target.name.toLowerCase())) throw new Error('Nhiều cột nguồn cùng ánh xạ đến một cột đích: ' + target.name);
+        seenTargets.add(target.name.toLowerCase());
         return { sourceIndex, target };
     });
 }
