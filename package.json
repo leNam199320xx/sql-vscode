@@ -544,6 +544,10 @@
       {
         "command": "sql-table-reader.validateVisualEtlWorkflow",
         "title": "Visual ETL: Validate Workflow"
+      },
+      {
+        "command": "sql-table-reader.showVisualEtlRunHistory",
+        "title": "Visual ETL: Show Execution History"
       }
     ],
     "menus": {
@@ -986,6 +990,11 @@
           "command": "sql-table-reader.deleteVisualEtlWorkflow",
           "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlWorkflow",
           "group": "inline@3"
+        },
+        {
+          "command": "sql-table-reader.showVisualEtlRunHistory",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlWorkflow",
+          "group": "inline@4"
         }
       ]
     }
