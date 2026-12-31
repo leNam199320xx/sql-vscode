@@ -472,6 +472,18 @@
         "command": "sql-table-reader.configureProjectSqlExecution",
         "title": "SQL Project: Configure Script Execution",
         "icon": "$(settings-gear)"
+      },
+      {
+        "command": "sql-table-reader.addProjectConnection",
+        "title": "Add Connection to Project"
+      },
+      {
+        "command": "sql-table-reader.replaceProjectConnection",
+        "title": "Replace Project Connection"
+      },
+      {
+        "command": "sql-table-reader.removeProjectConnection",
+        "title": "Remove Connection from Project"
       }
     ],
     "menus": {
@@ -647,6 +659,21 @@
           "command": "sql-table-reader.setProjectDefaultSchema",
           "when": "view == sqlProjectsView",
           "group": "navigation@8"
+        },
+        {
+          "command": "sql-table-reader.addProjectConnection",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@9"
+        },
+        {
+          "command": "sql-table-reader.replaceProjectConnection",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@10"
+        },
+        {
+          "command": "sql-table-reader.removeProjectConnection",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@11"
         }
       ],
       "view/item/context": [
