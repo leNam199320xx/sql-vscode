@@ -10,6 +10,8 @@ import {
     addLegacyGroupToProject,
     createProjectBusinessGroup,
     addProjectResourceToBusinessGroup,
+    renameProjectBusinessGroup,
+    moveProjectBusinessGroupMember,
     removeTableResource,
     removeSqlFileResource,
     syncProjectTableResource,
@@ -121,6 +123,45 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
             refresh();
         }),
         vscode.commands.registerCommand('sql-table-reader.refreshProjects', refresh),
+        vscode.commands.registerCommand('sql-table-reader.renameProjectBusinessGroup', async (treeItem?: any) => {
+            const oldName = String(treeItem?.payload ?? '');
+            if (treeItem?.kind !== 'legacyGroup' || !oldName) return;
+            const newName = await vscode.window.showInputBox({
+                prompt: 'Tên mới cho Business Group',
+                value: oldName,
+                validateInput: value => value.trim() ? undefined : 'Tên nhóm không được để trống'
+            });
+            if (newName === undefined) return;
+            try {
+                await renameProjectBusinessGroup(oldName, newName);
+                refresh();
+                vscode.window.showInformationMessage(`Đã đổi tên nhóm "${oldName}" thành "${newName.trim()}".`);
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.moveProjectBusinessGroupMember', async (treeItem?: any) => {
+            const sourceGroup = String(treeItem?.groupName ?? '');
+            const member = treeItem?.groupMember;
+            if (treeItem?.kind !== 'table' && treeItem?.kind !== 'sqlFile') return;
+            if (!sourceGroup || !member) return;
+            const available = Object.keys(getGroups()).filter(name => name !== sourceGroup);
+            if (!available.length) {
+                vscode.window.showInformationMessage('Chưa có nhóm đích. Hãy tạo thêm Business Group trước.');
+                return;
+            }
+            const picked = await vscode.window.showQuickPick(available.map(name => ({ label: name, value: name })), {
+                placeHolder: 'Chuyển thành viên sang Business Group'
+            });
+            if (!picked) return;
+            try {
+                await moveProjectBusinessGroupMember(sourceGroup, picked.value, member);
+                refresh();
+                vscode.window.showInformationMessage(`Đã chuyển tài nguyên sang nhóm "${picked.value}".`);
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            }
+        }),
         vscode.commands.registerCommand('sql-table-reader.browseProjectResourceCatalog', async () => {
             const active = await getActiveProject();
             if (!active) {
