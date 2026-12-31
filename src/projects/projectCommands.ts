@@ -19,11 +19,17 @@ import {
     moveProjectSqlResource,
     moveProjectSqlFolder,
     removeProjectSqlFolder,
+    setProjectDefaultConnection,
+    setProjectDefaultSchema,
+    setProjectSqlExecutionOptions,
     resolveSqlResourcePath,
     getRecentProjects
 } from './projectService.js';
 import { ProjectTreeProvider } from './projectTreeProvider.js';
 import { getGroups } from '../database/tableGroups.js';
+import { loadConfigsFromFile } from '../database/configService.js';
+import { getConnectionKey } from '../database/connectionPool.js';
+import { openCustomQueryEditor } from '../commands/queryEditorPanel.js';
 
 export function registerProjectManagement(context: vscode.ExtensionContext): void {
     initializeProjects(context);
@@ -241,14 +247,73 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
                 vscode.window.showErrorMessage(`Không thể tạo SQL Script: ${error instanceof Error ? error.message : String(error)}`);
             }
         }),
+        vscode.commands.registerCommand('sql-table-reader.setProjectDefaultConnection', async () => {
+            const configs = loadConfigsFromFile();
+            if (!configs.length) { vscode.window.showWarningMessage('Chưa có Connection trong VS Code Settings.'); return; }
+            const active = await (await import('./projectService.js')).getActiveProject();
+            if (!active) { vscode.window.showWarningMessage('Hãy mở một Project trước.'); return; }
+            const picked = await vscode.window.showQuickPick(configs.map(config => ({
+                label: config.name || config.database || config.server,
+                description: `${config.server} • ${config.database}`,
+                detail: getConnectionKey(config) === active.manifest.defaultConnectionKey ? 'Connection mặc định hiện tại' : undefined,
+                config
+            })), { placeHolder: 'Chọn Connection mặc định cho Project' });
+            if (!picked) return;
+            try { await setProjectDefaultConnection(picked.config); refresh(); vscode.window.showInformationMessage(`Đã đặt Connection mặc định: ${picked.label}`); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.setProjectDefaultSchema', async () => {
+            const active = await (await import('./projectService.js')).getActiveProject();
+            if (!active) { vscode.window.showWarningMessage('Hãy mở một Project trước.'); return; }
+            const schema = await vscode.window.showInputBox({ prompt: 'Schema mặc định cho SQL Scripts trong Project', value: active.manifest.defaultSchema || 'dbo', placeHolder: 'dbo' });
+            if (schema === undefined) return;
+            try { await setProjectDefaultSchema(schema); refresh(); vscode.window.showInformationMessage(`Đã đặt Schema mặc định: ${schema}`); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.configureProjectSqlExecution', async (treeItem?: any) => {
+            const resource = treeItem?.payload;
+            if (treeItem?.kind !== 'sqlFile' || !resource?.id) return;
+            const active = await (await import('./projectService.js')).getActiveProject();
+            if (!active) return;
+            const configs = loadConfigsFromFile();
+            if (!configs.length) { vscode.window.showWarningMessage('Chưa có Connection trong VS Code Settings.'); return; }
+            const picked = await vscode.window.showQuickPick(configs.map(config => ({
+                label: config.name || config.database || config.server,
+                description: `${config.server} • ${config.database}`,
+                config
+            })), { placeHolder: 'Chọn Connection riêng cho SQL Script' });
+            if (!picked) return;
+            const schema = await vscode.window.showInputBox({ prompt: 'Schema cho SQL Script (để trống sẽ dùng Schema mặc định của Project)', value: resource.schema || '', placeHolder: active.manifest.defaultSchema || 'dbo' });
+            if (schema === undefined) return;
+            try { await setProjectSqlExecutionOptions(resource.id, getConnectionKey(picked.config), schema); refresh(); vscode.window.showInformationMessage(`Đã lưu cấu hình thực thi cho ${resource.displayName}.`); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
         vscode.commands.registerCommand('sql-table-reader.runProjectSqlFile', async (treeItem?: any) => {
             const resource = treeItem?.payload;
             if (treeItem?.kind !== 'sqlFile' || !resource?.id) return;
             try {
                 const active = await (await import('./projectService.js')).getActiveProject();
                 if (!active) throw new Error('Không có Project đang mở.');
+                const configs = loadConfigsFromFile();
+                if (!configs.length) throw new Error('Chưa có Connection trong VS Code Settings.');
+                const preferredKey = resource.connectionKey || active.manifest.defaultConnectionKey;
+                let selectedConfig = configs.find(config => getConnectionKey(config) === preferredKey);
+                if (!selectedConfig) {
+                    const picked = await vscode.window.showQuickPick(configs.map(config => ({
+                        label: config.name || config.database || config.server,
+                        description: `${config.server} • ${config.database}`, config
+                    })), { placeHolder: preferredKey ? 'Connection đã cấu hình không còn tồn tại. Chọn Connection thay thế.' : 'Project chưa có Connection mặc định. Chọn Connection để chạy.' });
+                    selectedConfig = picked?.config;
+                }
+                if (!selectedConfig) return;
                 const filePath = resolveSqlResourcePath(active.manifestPath, resource);
-                await vscode.commands.executeCommand('sql-table-reader.runSqlFileNow', vscode.Uri.file(filePath));
+                const document = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+                let query = document.getText();
+                if (!query.trim()) { vscode.window.showWarningMessage('SQL Script đang trống.'); return; }
+                const schema = resource.schema || active.manifest.defaultSchema || 'dbo';
+                query = query.replace(/\\{\\{schema\\}\\}/gi, schema);
+                if (schema !== 'dbo' && !query.toLowerCase().includes(`${schema.toLowerCase()}.`)) query = `-- Schema ngữ cảnh: [${schema}]\\n${query}`;
+                await openCustomQueryEditor(context, selectedConfig, query, true);
             } catch (error) {
                 vscode.window.showErrorMessage(`Không thể chạy SQL Script: ${error instanceof Error ? error.message : String(error)}`);
             }
