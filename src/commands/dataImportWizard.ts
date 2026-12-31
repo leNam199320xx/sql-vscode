@@ -154,7 +154,7 @@ export async function openDataImportWizard(): Promise<void> {
 
 async function readImportFile(uri: vscode.Uri): Promise<ImportPreview> {
     const bytes = await vscode.workspace.fs.readFile(uri);
-    const workbook = XLSX.read(Buffer.from(bytes), { type: 'buffer', cellDates: true, raw: true });
+    const workbook = XLSX.read(new Uint8Array(bytes), { type: 'array', cellDates: true, raw: true });
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
     if (!sheet) throw new Error('Không tìm thấy worksheet.');
     const data = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: null, raw: true });
@@ -193,4 +193,8 @@ function escapeHtml(value: string): string {
 function getNonce(): string {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
     return Array.from({ length: 32 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+}
+
+function getError(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
 }
