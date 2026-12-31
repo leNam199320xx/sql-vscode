@@ -113,6 +113,72 @@ function matchesFilter(row: unknown[], columns: string[], filter: VisualEtlSourc
     }
 }
 
+
+function evaluateArithmeticExpression(expression: string, row: unknown[], schema: VisualEtlDataColumn[]): number | null {
+    const tokens: string[] = [];
+    const pattern = /\\s*(\\[[^\\]]+\\]|(?:\\d+(?:\\.\\d*)?|\\.\\d+)|[A-Za-z_][A-Za-z0-9_]*|[()+\\-*/])/gy;
+    let position = 0;
+    while (position < expression.length) {
+        pattern.lastIndex = position;
+        const match = pattern.exec(expression);
+        if (!match) {
+            if (!expression.slice(position).trim()) break;
+            throw new Error(`Biểu thức tính toán chứa ký tự không hỗ trợ tại vị trí ${position + 1}.`);
+        }
+        tokens.push(match[1]);
+        position = pattern.lastIndex;
+    }
+    let cursor = 0;
+    const primary = (): number | null => {
+        const token = tokens[cursor++];
+        if (token === undefined) throw new Error('Biểu thức tính toán chưa hoàn chỉnh.');
+        if (token === '+') return primary();
+        if (token === '-') {
+            const value = primary();
+            return value === null ? null : -value;
+        }
+        if (token === '(') {
+            const value = additive();
+            if (tokens[cursor++] !== ')') throw new Error('Thiếu dấu đóng ngoặc trong biểu thức.');
+            return value;
+        }
+        if (/^(?:\\d+(?:\\.\\d*)?|\\.\\d+)$/.test(token)) return Number(token);
+        const columnName = token.startsWith('[') ? token.slice(1, -1) : token;
+        const index = schema.findIndex(column => column.name === columnName);
+        if (index < 0) throw new Error(`Biểu thức tham chiếu cột không tồn tại: ${columnName}`);
+        const raw = row[index];
+        if (raw === null || raw === undefined) return null;
+        const value = Number(raw);
+        if (!Number.isFinite(value)) throw new Error(`Giá trị cột "${columnName}" không phải số.`);
+        return value;
+    };
+    const multiplicative = (): number | null => {
+        let value = primary();
+        while (tokens[cursor] === '*' || tokens[cursor] === '/') {
+            const operator = tokens[cursor++];
+            const right = primary();
+            if (value === null || right === null) value = null;
+            else if (operator === '/' && right === 0) throw new Error('Không thể chia cho 0 trong biểu thức tính toán.');
+            else value = operator === '*' ? value * right : value / right;
+        }
+        return value;
+    };
+    const additive = (): number | null => {
+        let value = multiplicative();
+        while (tokens[cursor] === '+' || tokens[cursor] === '-') {
+            const operator = tokens[cursor++];
+            const right = multiplicative();
+            if (value === null || right === null) value = null;
+            else value = operator === '+' ? value + right : value - right;
+        }
+        return value;
+    };
+    if (!tokens.length) throw new Error('Biểu thức tính toán không được để trống.');
+    const result = additive();
+    if (cursor !== tokens.length) throw new Error('Biểu thức tính toán không hợp lệ.');
+    return result;
+}
+
 function getColumnIndexes(schema: VisualEtlDataColumn[], names: string[]): number[] {
     return names.map(name => {
         const index = schema.findIndex(column => column.name === name);
@@ -244,12 +310,21 @@ export async function executeVisualEtlTransform(
             if (groups.size === 0 && groupBy.length === 0) {
                 outputRows.push(aggregates.map(item => item.operation === 'count' ? 0 : null));
             }
-        } else if (node.config.operation === 'select' || node.config.operation === 'filter') {
+        } else if (node.config.operation === 'select' || node.config.operation === 'filter' || node.config.operation === 'derive') {
             const firstSchema = inputBlocks[0]?.schema ?? [];
             const selected = node.config.operation === 'select' && node.config.columns?.length
                 ? node.config.columns : firstSchema.map(column => column.name);
             const selectedIndexes = getColumnIndexes(firstSchema, selected);
-            outputSchema = selectedIndexes.map(index => firstSchema[index]);
+            const derivedColumns = node.config.operation === 'derive' ? (node.config.derivedColumns ?? []) : [];
+            if (node.config.operation === 'derive' && !derivedColumns.length) throw new Error('Derive cần ít nhất một cột tính toán.');
+            const derivedNames = derivedColumns.map(item => item.outputColumn);
+            if (derivedNames.some(name => !name.trim()) || new Set([...selected, ...derivedNames]).size !== selected.length + derivedNames.length) {
+                throw new Error('Tên cột tính toán bị trống, trùng nhau hoặc trùng với cột nguồn.');
+            }
+            outputSchema = [
+                ...selectedIndexes.map(index => firstSchema[index]),
+                ...derivedColumns.map(item => ({ name: item.outputColumn, dataType: 'decimal', nullable: true }))
+            ];
             for (const block of inputBlocks) {
                 if (block.workflowId !== workflow.id || block.runId !== runId) throw new Error('Input block không thuộc Workflow Run hiện tại.');
                 if (block.schema.map(c => c.name).join('\u001f') !== firstSchema.map(c => c.name).join('\u001f')) {
@@ -265,7 +340,9 @@ export async function executeVisualEtlTransform(
                             : filters.every(filter => matchesFilter(row, firstSchema.map(c => c.name), filter))
                     );
                     if (node.config.operation === 'filter' && !matches) continue;
-                    outputRows.push(selectedIndexes.map(index => row[index]));
+                    const selectedValues = selectedIndexes.map(index => row[index]);
+                    const calculatedValues = derivedColumns.map(item => evaluateArithmeticExpression(item.expression, row, firstSchema));
+                    outputRows.push([...selectedValues, ...calculatedValues]);
                     await emit();
                 }
                 await emit(true);
