@@ -110,7 +110,7 @@ function cloneDocument(document: DisplayLabelDocument): DisplayLabelDocument {
 
 function cacheIdentity(config: NamedSqlConfig, join: NonNullable<ColumnDisplayLabel['virtualJoin']>): string {
     return [
-        getProvider(config), config.server ?? config.host ?? '', config.port ?? '',
+        getProvider(config), config.server ?? (config as unknown as { host?: string }).host ?? '', config.port ?? '',
         config.database ?? '', config.user ?? '', join.database ?? config.database ?? '',
         normalizeIdentifier(join.table), normalizeIdentifier(join.column ?? 'Id'),
         normalizeIdentifier(join.displayColumn ?? join.column ?? 'Id')
