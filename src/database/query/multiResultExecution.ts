@@ -17,6 +17,7 @@ import {
 } from './queryHelpers';
 
 import { executeCustomSql } from './queryExecution';
+import { recordSqlExecution } from '../../sqlMonitor/sqlExecutionMonitor';
 
 /**
  * Tạo Result Set mặc định Read-only.
@@ -192,7 +193,7 @@ async function executeBatchWithResultSets(
  *
  * API cũ executeCustomSql() vẫn được giữ nguyên.
  */
-export async function executeCustomSqlWithResultSets(
+async function executeCustomSqlWithResultSetsInternal(
     cfg: NamedSqlConfig,
     rawQuery: string,
     page: number = 1,
@@ -263,4 +264,41 @@ export async function executeCustomSqlWithResultSets(
         pageSize: 0,
         totalRows
     };
+}
+
+
+export async function executeCustomSqlWithResultSets(
+    cfg: NamedSqlConfig,
+    rawQuery: string,
+    page: number = 1,
+    pageSize: number = 100,
+    control?: QueryControl
+): Promise<MultiResultQueryResult> {
+    const startedAt = Date.now();
+    try {
+        const result = await executeCustomSqlWithResultSetsInternal(cfg, rawQuery, page, pageSize, control);
+        recordSqlExecution({
+            connection: String(cfg.name || cfg.server || 'Database'),
+            database: String(cfg.database || ''),
+            provider: String(cfg.provider || 'mssql'),
+            source: 'Query Editor (multi-result)',
+            sql: rawQuery,
+            durationMs: Date.now() - startedAt,
+            status: 'success',
+            rowsAffected: result.rowsAffected.reduce((sum, value) => sum + value, 0)
+        });
+        return result;
+    } catch (error) {
+        recordSqlExecution({
+            connection: String(cfg.name || cfg.server || 'Database'),
+            database: String(cfg.database || ''),
+            provider: String(cfg.provider || 'mssql'),
+            source: 'Query Editor (multi-result)',
+            sql: rawQuery,
+            durationMs: Date.now() - startedAt,
+            status: 'error',
+            error: error instanceof Error ? error.message : String(error)
+        });
+        throw error;
+    }
 }
