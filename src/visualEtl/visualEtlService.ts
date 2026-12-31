@@ -2,7 +2,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { getActiveProject } from '../projects/projectService.js';
-import type { ProjectTableResource, ProjectSqlResource } from '../projects/projectService.js';
+import type { ProjectTableResource } from '../projects/projectService.js';
 import type { VisualEtlWorkflow, VisualEtlValidationIssue } from './types.js';
 
 async function getEtlFolder(): Promise<string> {
@@ -98,10 +98,43 @@ export async function validateVisualEtlWorkflow(workflow: VisualEtlWorkflow): Pr
         nodeIds.add(node.id);
         if (!node.name.trim()) issues.push({ code: 'empty-node-name', message: 'Node chưa có tên.', nodeId: node.id });
         if (node.type === 'source') {
-            const exists = node.config.resourceType === 'sqlFile'
-                ? active.manifest.sqlFiles.some((resource: ProjectSqlResource) => resource.id === node.config.resourceId)
-                : active.manifest.tables.some((resource: ProjectTableResource) => resource.id === node.config.resourceId && resource.objectType === node.config.resourceType);
-            if (!exists) issues.push({ code: 'missing-source-resource', message: 'Source đang tham chiếu Resource không còn trong Project.', nodeId: node.id });
+            const resource = active.manifest.tables.find((item: ProjectTableResource) => item.id === node.config.resourceId);
+            if (!resource || resource.objectType !== 'table') {
+                issues.push({ code: 'invalid-source-resource', message: 'Source chỉ được tham chiếu Table Resource có trong Project.', nodeId: node.id });
+            } else {
+                const availableColumns = resource.metadata?.columns?.map(column => column.columnName);
+                if (node.config.selectedColumns?.length && availableColumns) {
+                    for (const column of node.config.selectedColumns) {
+                        if (!availableColumns.includes(column)) {
+                            issues.push({ code: 'missing-source-column', message: `Cột "${column}" không tồn tại trong Table Source.`, nodeId: node.id });
+                        }
+                    }
+                }
+                for (const filter of node.config.filters ?? []) {
+                    if (!filter.id || !filter.column) {
+                        issues.push({ code: 'invalid-source-filter', message: 'Filter phải có ID và tên cột.', nodeId: node.id });
+                    } else if (availableColumns && !availableColumns.includes(filter.column)) {
+                        issues.push({ code: 'missing-filter-column', message: `Cột lọc "${filter.column}" không tồn tại trong Table Source.`, nodeId: node.id });
+                    }
+                    if (['isNull', 'isNotNull'].includes(filter.operator) && (filter.value !== undefined || filter.values?.length)) {
+                        issues.push({ code: 'invalid-null-filter', message: 'Filter IS NULL / IS NOT NULL không nhận giá trị.', nodeId: node.id });
+                    }
+                    if (filter.operator === 'between' && (filter.value === undefined || filter.secondValue === undefined)) {
+                        issues.push({ code: 'invalid-between-filter', message: 'Filter BETWEEN cần đủ hai giá trị.', nodeId: node.id });
+                    }
+                    if (['in', 'notIn'].includes(filter.operator) && !filter.values?.length) {
+                        issues.push({ code: 'empty-in-filter', message: 'Filter IN / NOT IN cần ít nhất một giá trị.', nodeId: node.id });
+                    }
+                }
+                for (const sort of node.config.orderBy ?? []) {
+                    if (availableColumns && !availableColumns.includes(sort.column)) {
+                        issues.push({ code: 'missing-sort-column', message: `Cột sắp xếp "${sort.column}" không tồn tại trong Table Source.`, nodeId: node.id });
+                    }
+                }
+                if (node.config.rowLimit !== undefined && (!Number.isInteger(node.config.rowLimit) || node.config.rowLimit < 1 || node.config.rowLimit > 10000000)) {
+                    issues.push({ code: 'invalid-source-row-limit', message: 'Row limit phải là số nguyên từ 1 đến 10.000.000.', nodeId: node.id });
+                }
+            }
         }
     }
     for (const edge of workflow.edges) {
