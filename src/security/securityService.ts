@@ -50,7 +50,7 @@ export async function migrateConnectionPasswords(): Promise<void> {
     const inspected = config.inspect<Record<string, any>[]>('connections');
     if (!inspected) return;
 
-    const { getConnectionKey } = await import('../database/connectionPool');
+    const { getConnectionKey } = await import('../database/connectionPool.js');
     const targets: Array<{ value: Record<string, any>[] | undefined; target: vscode.ConfigurationTarget }> = [
         { value: inspected.globalValue, target: vscode.ConfigurationTarget.Global },
         { value: inspected.workspaceValue, target: vscode.ConfigurationTarget.Workspace },
