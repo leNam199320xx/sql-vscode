@@ -355,6 +355,10 @@ export async function executeVisualEtlTransform(
             });
             outputBlocks.push(block);
             rowsWritten += rows.length;
+            await logVisualEtlNodeProgress(workflow.id, runId, node, 'Transform output block persisted.', {
+                rowsRead, rowsWritten,
+                details: { outputBlockId: block.blockId, blockRows: rows.length, storageType: block.storageType }
+            });
         }
     };
 
