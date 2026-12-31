@@ -92,7 +92,14 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
         if (!element) {
             const active = await getActiveProject();
             if (active) {
-                return [new ProjectTreeItem(active.manifest.name, vscode.TreeItemCollapsibleState.Expanded, 'project', undefined, active.manifestPath)];
+                const projectItem = new ProjectTreeItem(active.manifest.name, vscode.TreeItemCollapsibleState.Expanded, 'project', undefined, active.manifestPath);
+                const defaultConnection = active.manifest.connections.find(item => item.connectionKey === active.manifest.defaultConnectionKey);
+                projectItem.description = [
+                    defaultConnection ? `DB: ${defaultConnection.name}` : 'No default connection',
+                    active.manifest.defaultSchema ? `Schema: ${active.manifest.defaultSchema}` : ''
+                ].filter(Boolean).join(' • ');
+                projectItem.tooltip = `Project: ${active.manifest.name}\\nDefault connection: ${defaultConnection?.name ?? 'Not configured'}\\nDefault schema: ${active.manifest.defaultSchema ?? 'dbo'}`;
+                return [projectItem];
             }
             return getRecentProjects().map(item =>
                 new ProjectTreeItem(item.name, vscode.TreeItemCollapsibleState.None, 'recent', item.manifestPath)
@@ -125,7 +132,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
             if (element.payload === 'connections') {
                 return active.manifest.connections.map(connection => {
                     const item = new ProjectTreeItem(connection.name, vscode.TreeItemCollapsibleState.None, 'category');
-                    item.description = connection.connectionKey;
+                    item.description = [connection.connectionKey, connection.connectionKey === active.manifest.defaultConnectionKey ? 'Default' : ''].filter(Boolean).join(' • ');
                     item.iconPath = new vscode.ThemeIcon('database');
                     return item;
                 });
