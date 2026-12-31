@@ -45,6 +45,7 @@ function hashKey(key: string, depth: number): number {
 }
 
 async function* readRows(filePath: string): AsyncGenerator<unknown[]> {
+    try { await fs.access(filePath); } catch { return; }
     const reader = createInterface({ input: createReadStream(filePath), crlfDelay: Infinity });
     try {
         for await (const line of reader) {
@@ -229,6 +230,8 @@ export async function executeVisualEtlJoin(
 
     await startVisualEtlNode(workflow.id, runId, node);
     try {
+        rowsRead = leftBlocks.reduce((sum, block) => sum + block.rowCount, 0)
+            + rightBlocks.reduce((sum, block) => sum + block.rowCount, 0);
         const root = await partitionInputs(leftBlocks, rightBlocks, blockManager, node.id, folder, 0, leftIndexes, rightIndexes);
         const processPartition = async (partition: JoinPartition): Promise<void> => {
             const rightRows: unknown[][] = [];
@@ -243,9 +246,13 @@ export async function executeVisualEtlJoin(
             }
 
             const hash = new Map<string, Array<{ row: unknown[]; matched: boolean }>>();
+            const nullKeyRightRows: unknown[][] = [];
             for (const row of rightRows) {
                 const key = encodeKey(row, rightIndexes);
-                if (key === undefined) continue;
+                if (key === undefined) {
+                    nullKeyRightRows.push(row);
+                    continue;
+                }
                 const list = hash.get(key) ?? [];
                 list.push({ row, matched: false });
                 hash.set(key, list);
@@ -265,6 +272,10 @@ export async function executeVisualEtlJoin(
                 }
             }
             if (node.config.joinType === 'right' || node.config.joinType === 'full') {
+                for (const row of nullKeyRightRows) {
+                    outputRows.push([...leftSchema.map(() => null), ...row]);
+                    await emit();
+                }
                 for (const entries of hash.values()) {
                     for (const entry of entries) {
                         if (!entry.matched) {
@@ -274,7 +285,6 @@ export async function executeVisualEtlJoin(
                     }
                 }
             }
-            rowsRead += rightRows.length;
             await fs.rm(partition.leftPath, { force: true });
             await fs.rm(partition.rightPath, { force: true });
         };
