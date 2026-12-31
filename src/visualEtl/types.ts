@@ -29,6 +29,7 @@ export interface VisualEtlSourceNode extends VisualEtlNodeBase {
         selectedColumns?: string[];
         filters?: VisualEtlSourceFilter[];
         filterLogic?: 'and' | 'or';
+        derivedColumns?: Array<{ outputColumn: string; expression: string }>;
         orderBy?: Array<{ column: string; direction: 'asc' | 'desc' }>;
         rowLimit?: number;
         batchSize?: number;
