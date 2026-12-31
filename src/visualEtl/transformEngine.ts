@@ -1,3 +1,9 @@
+import * as fs from 'fs/promises';
+import * as path from 'path';
+import { createReadStream } from 'fs';
+import { createInterface } from 'readline';
+import { randomUUID } from 'crypto';
+import { getActiveProject } from '../projects/projectService.js';
 import type { VisualEtlBlockManager } from './blockManager.js';
 import type { VisualEtlDataBlock, VisualEtlDataColumn } from './blockTypes.js';
 import type { VisualEtlTransformNode, VisualEtlWorkflow, VisualEtlSourceFilter } from './types.js';
@@ -226,6 +232,81 @@ function getColumnIndexes(schema: VisualEtlDataColumn[], names: string[]): numbe
     });
 }
 
+
+async function* readJsonlRows(filePath: string): AsyncGenerator<unknown[]> {
+    const reader = createInterface({ input: createReadStream(filePath), crlfDelay: Infinity });
+    try {
+        for await (const line of reader) {
+            if (line.trim()) yield JSON.parse(line) as unknown[];
+        }
+    } finally {
+        reader.close();
+    }
+}
+
+function hashGroupKey(key: string, depth: number): number {
+    const value = key + ':' + depth;
+    let hash = 2166136261;
+    for (let index = 0; index < value.length; index++) {
+        hash ^= value.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+}
+
+async function writeRowsToBuckets(
+    rows: unknown[][],
+    folder: string,
+    prefix: string,
+    depth: number,
+    keyForRow: (row: unknown[]) => string
+): Promise<string[]> {
+    const bucketCount = 16;
+    const buffers: string[][] = Array.from({ length: bucketCount }, () => []);
+    const paths = Array.from({ length: bucketCount }, (_, index) =>
+        path.join(folder, prefix + '-d' + depth + '-b' + String(index).padStart(2, '0') + '.jsonl'));
+    for (const row of rows) {
+        const bucket = hashGroupKey(keyForRow(row), depth) % bucketCount;
+        buffers[bucket].push(JSON.stringify(row));
+        if (buffers[bucket].length >= 512) {
+            await fs.appendFile(paths[bucket], buffers[bucket].join('\n') + '\n', 'utf8');
+            buffers[bucket] = [];
+        }
+    }
+    for (let index = 0; index < bucketCount; index++) {
+        if (buffers[index].length) {
+            await fs.appendFile(paths[index], buffers[index].join('\n') + '\n', 'utf8');
+        }
+    }
+    const existing: string[] = [];
+    for (const filePath of paths) {
+        try {
+            const stat = await fs.stat(filePath);
+            if (stat.size > 0) existing.push(filePath);
+        } catch { /* Empty partition was never written. */ }
+    }
+    return existing;
+}
+
+async function repartitionJsonlFile(
+    filePath: string,
+    folder: string,
+    prefix: string,
+    depth: number,
+    keyForRow: (row: unknown[]) => string
+): Promise<string[]> {
+    const buffer: unknown[][] = [];
+    const output: string[] = [];
+    for await (const row of readJsonlRows(filePath)) {
+        buffer.push(row);
+        if (buffer.length >= 512) {
+            output.push(...await writeRowsToBuckets(buffer.splice(0), folder, prefix, depth, keyForRow));
+        }
+    }
+    if (buffer.length) output.push(...await writeRowsToBuckets(buffer, folder, prefix, depth, keyForRow));
+    return [...new Set(output)];
+}
+
 function createAggregateState(): AggregateState {
     return { count: 0, sum: 0n, scale: 0, hasValue: false };
 }
@@ -286,18 +367,53 @@ export async function executeVisualEtlTransform(
                 if (item.operation !== 'count' && item.column === '*') throw new Error(`${item.operation.toUpperCase()} không hỗ trợ cột *.`);
                 if (!item.outputColumn.trim()) throw new Error('Tên cột output của Aggregate không được để trống.');
             }
-            const groups = new Map<string, GroupState>();
+            outputSchema = [
+                ...groupBy.map(name => firstSchema.find(column => column.name === name) ?? { name }),
+                ...aggregates.map(item => ({
+                    name: item.outputColumn,
+                    dataType: item.operation === 'count' ? 'integer' : 'decimal',
+                    nullable: item.operation !== 'count'
+                }))
+            ];
+            const active = await getActiveProject();
+            if (!active) throw new Error('Hãy mở một Project trước.');
+            const aggregateFolder = path.join(
+                path.dirname(active.manifestPath), 'etl', 'temp', workflow.id, runId,
+                'aggregate-' + node.id.replace(/[^a-zA-Z0-9_-]/g, '_') + '-' + randomUUID()
+            );
+            await fs.mkdir(aggregateFolder, { recursive: true });
+            const keyForRow = (row: unknown[]): string => JSON.stringify(
+                groupIndexes.map(index => row[index]),
+                (_key, value: unknown) => typeof value === 'bigint' ? value.toString() : value
+            );
+            const rootPrefix = 'root';
             for (const block of inputBlocks) {
-                if (block.workflowId !== workflow.id || block.runId !== runId) throw new Error('Input block không thuộc Workflow Run hiện tại.');
-                if (block.schema.map(c => c.name).join('\u001f') !== firstSchema.map(c => c.name).join('\u001f')) {
+                if (block.workflowId !== workflow.id || block.runId !== runId) {
+                    throw new Error('Input block không thuộc Workflow Run hiện tại.');
+                }
+                if (block.schema.map(column => column.name).join('\u001f') !== firstSchema.map(column => column.name).join('\u001f')) {
                     throw new Error('Schema của các input block không đồng nhất.');
                 }
                 const rows = await blockManager.readBlock(block.blockId, node.id);
-                for (const row of rows) {
-                    rowsRead++;
+                rowsRead += rows.length;
+                await writeRowsToBuckets(rows, aggregateFolder, rootPrefix, 0, keyForRow);
+                await logVisualEtlNodeProgress(workflow.id, runId, node, 'Aggregate input block partitioned to disk.', {
+                    rowsRead, details: { inputBlockId: block.blockId, partitionCount: 16 }
+                });
+            }
+
+            const maxGroupsInMemory = 20000;
+            const processPartition = async (filePath: string, depth: number): Promise<void> => {
+                const groups = new Map<string, GroupState>();
+                let overflow = false;
+                for await (const row of readJsonlRows(filePath)) {
                     const keyValues = groupIndexes.map(index => row[index]);
-                    const key = JSON.stringify(keyValues);
+                    const key = keyForRow(row);
                     let group = groups.get(key);
+                    if (!group && groups.size >= maxGroupsInMemory) {
+                        overflow = true;
+                        break;
+                    }
                     if (!group) {
                         group = { values: keyValues, aggregates: aggregates.map(() => createAggregateState()) };
                         groups.set(key, group);
@@ -311,7 +427,9 @@ export async function executeVisualEtlTransform(
                         }
                         if (value === null || value === undefined) return;
                         if (definition.operation === 'sum' || definition.operation === 'avg') {
-                            if (!decimalParts(value)) throw new Error(`Giá trị "${String(value)}" trong cột "${definition.column}" không phải số hợp lệ.`);
+                            if (!decimalParts(value)) {
+                                throw new Error('Giá trị "' + String(value) + '" trong cột "' + definition.column + '" không phải số hợp lệ.');
+                            }
                             addDecimal(state, value);
                             return;
                         }
@@ -323,32 +441,46 @@ export async function executeVisualEtlTransform(
                         }
                     });
                 }
-                await logVisualEtlNodeProgress(workflow.id, block.runId, node, 'Aggregate input block processed.', {
-                    rowsRead, details: { inputBlockId: block.blockId, groupCount: groups.size }
-                });
+
+                if (overflow) {
+                    if (depth >= 8) {
+                        throw new Error('Aggregate có quá nhiều group tập trung vào một partition. Hãy tăng số partition hoặc giảm cardinality của GROUP BY.');
+                    }
+                    const childFiles = await repartitionJsonlFile(
+                        filePath, aggregateFolder, 'spill-' + depth + '-' + randomUUID(), depth + 1, keyForRow
+                    );
+                    await fs.rm(filePath, { force: true });
+                    for (const childFile of childFiles) await processPartition(childFile, depth + 1);
+                    return;
+                }
+
+                for (const group of groups.values()) {
+                    const values = group.aggregates.map((state, index) => {
+                        const operation = aggregates[index].operation;
+                        if (operation === 'count') return state.count;
+                        if (operation === 'sum') return state.count ? decimalString(state.sum, state.scale) : null;
+                        if (operation === 'avg') return averageString(state);
+                        return state.hasValue ? state.value : null;
+                    });
+                    outputRows.push([...group.values, ...values]);
+                    await emit();
+                }
+                await fs.rm(filePath, { force: true });
+            };
+
+            const rootFiles: string[] = [];
+            for (let index = 0; index < 16; index++) {
+                const filePath = path.join(aggregateFolder, rootPrefix + '-d0-b' + String(index).padStart(2, '0') + '.jsonl');
+                try {
+                    const stat = await fs.stat(filePath);
+                    if (stat.size > 0) rootFiles.push(filePath);
+                } catch { /* Empty bucket. */ }
             }
-            outputSchema = [
-                ...groupBy.map(name => firstSchema.find(column => column.name === name) ?? { name }),
-                ...aggregates.map(item => ({
-                    name: item.outputColumn,
-                    dataType: item.operation === 'count' ? 'integer' : 'decimal',
-                    nullable: item.operation !== 'count'
-                }))
-            ];
-            for (const group of groups.values()) {
-                const values = group.aggregates.map((state, index) => {
-                    const operation = aggregates[index].operation;
-                    if (operation === 'count') return state.count;
-                    if (operation === 'sum') return state.count ? decimalString(state.sum, state.scale) : null;
-                    if (operation === 'avg') return averageString(state);
-                    return state.hasValue ? state.value : null;
-                });
-                outputRows.push([...group.values, ...values]);
-                await emit();
-            }
-            if (groups.size === 0 && groupBy.length === 0) {
+            for (const filePath of rootFiles) await processPartition(filePath, 0);
+            if (rowsRead === 0 && groupBy.length === 0) {
                 outputRows.push(aggregates.map(item => item.operation === 'count' ? 0 : null));
             }
+            await fs.rm(aggregateFolder, { recursive: true, force: true });
         } else if (node.config.operation === 'select' || node.config.operation === 'filter' || node.config.operation === 'derive') {
             const firstSchema = inputBlocks[0]?.schema ?? [];
             const selected = node.config.operation === 'select' && node.config.columns?.length
