@@ -182,6 +182,7 @@ export async function readPhysicalSourceToBlocks(
             const built = buildSourceSql(provider, table, node, 0, batchSize);
             await streamQueryRows(cfg, built.sql, {
                 cancellationToken: options.cancellationToken,
+                parameters: built.parameters,
                 onColumns: async actualColumns => {
                     columns = built.columns.length ? built.columns : actualColumns;
                     ensurePartitionManager();
