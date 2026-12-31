@@ -102,13 +102,20 @@ export async function openDataImportWizard(): Promise<void> {
                     throw new Error('Không thể import trực tiếp vào cột tự sinh: ' + item.target);
                 }
             }
+            const mappedTargets = new Set(mapped.map(item => item.target.toLowerCase()));
+            const missingRequired = schema.filter(column => !column.isNullable && !column.hasDefault &&
+                !column.isIdentity && !column.isComputed && !column.isRowVersion &&
+                !mappedTargets.has(column.columnName.toLowerCase()));
+            if (missingRequired.length) {
+                throw new Error('Thiếu mapping cho cột bắt buộc: ' + missingRequired.map(column => column.columnName).join(', '));
+            }
 
             const rows = preview.rows.map((sourceRow, index) => {
                 const targetRow: Record<string, unknown> = {};
                 for (const item of mapped) {
                     const column = schemaByName.get(item.target.toLowerCase())!;
                     const value = sourceRow[item.source];
-                    if (value === undefined || value === '') {
+                    if (value === undefined || value === null || value === '') {
                         if (column.isNullable || column.hasDefault) continue;
                         if (primaryKeys.some(pk => pk.toLowerCase() === item.target.toLowerCase())) {
                             throw new Error('Dòng ' + (index + 2) + ': thiếu giá trị Primary Key "' + item.target + '".');
@@ -154,11 +161,24 @@ export async function openDataImportWizard(): Promise<void> {
 
 async function readImportFile(uri: vscode.Uri): Promise<ImportPreview> {
     const bytes = await vscode.workspace.fs.readFile(uri);
-    const workbook = XLSX.read(new Uint8Array(bytes), { type: 'array', cellDates: true, raw: true });
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    if (!sheet) throw new Error('Không tìm thấy worksheet.');
-    const data = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: null, raw: true });
-    const headers = data.length ? Object.keys(data[0]) : [];
+    const extension = uri.path.split('.').pop()?.toLowerCase();
+    let data: Record<string, unknown>[];
+    if (extension === 'json') {
+        const parsed: unknown = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+        const records = Array.isArray(parsed) ? parsed :
+            parsed && typeof parsed === 'object' && Array.isArray((parsed as { data?: unknown }).data)
+                ? (parsed as { data: unknown[] }).data : [];
+        if (!records.length || records.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
+            throw new Error('JSON phải là một mảng object hoặc object có thuộc tính data là mảng object.');
+        }
+        data = records as Record<string, unknown>[];
+    } else {
+        const workbook = XLSX.read(new Uint8Array(bytes), { type: 'array', cellDates: true, raw: true });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        if (!sheet) throw new Error('Không tìm thấy worksheet.');
+        data = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: null, raw: true });
+    }
+    const headers = [...new Set(data.flatMap(row => Object.keys(row)))];
     return { headers, rows: data, fileName: uri.path.split('/').pop() || 'data-file' };
 }
 
