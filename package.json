@@ -333,6 +333,11 @@
         "command": "sql-table-reader.openSchemaDesigner",
         "title": "SQL: Database Schema Designer",
         "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "sql-table-reader.openDataImportWizard",
+        "title": "SQL: Data Import Wizard",
+        "icon": "$(cloud-upload)"
       }
     ],
     "menus": {
@@ -443,6 +448,11 @@
           "command": "sql-table-reader.openSchemaDesigner",
           "when": "view == sqlConnectionsView",
           "group": "navigation@12"
+        },
+        {
+          "command": "sql-table-reader.openDataImportWizard",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@13"
         }
       ],
       "view/item/context": [
