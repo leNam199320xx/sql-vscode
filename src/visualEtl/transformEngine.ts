@@ -189,7 +189,11 @@ function evaluateArithmeticExpression(expression: string, row: unknown[], schema
             if (tokens[cursor++] !== ')') throw new Error('Thiếu dấu đóng ngoặc trong biểu thức.');
             return value;
         }
-        if (/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(token)) return decimalParts(token);
+        if (/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(token)) {
+            const parsed = decimalParts(token);
+            if (!parsed) throw new Error('Hằng số số học không hợp lệ.');
+            return parsed;
+        }
         const columnName = token.startsWith('[') ? token.slice(1, -1) : token;
         const index = schema.findIndex(column => column.name === columnName);
         if (index < 0) throw new Error(`Biểu thức tham chiếu cột không tồn tại: ${columnName}`);
