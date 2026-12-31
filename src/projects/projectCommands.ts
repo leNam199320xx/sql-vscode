@@ -26,7 +26,10 @@ import {
     setProjectDefaultSchema,
     setProjectSqlExecutionOptions,
     resolveSqlResourcePath,
-    getRecentProjects
+    getRecentProjects,
+    exportActiveProjectZip,
+    importProjectZip,
+    validateActiveProjectPortability
 } from './projectService.js';
 import { ProjectTreeProvider } from './projectTreeProvider.js';
 import { getGroups } from '../database/tableGroups.js';
@@ -43,6 +46,26 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
 
     const refresh = () => provider.refresh();
     context.subscriptions.push(
+
+        vscode.commands.registerCommand('sql-table-reader.exportProjectZip', async () => {
+            const target=await vscode.window.showSaveDialog({defaultUri:vscode.Uri.file('project.zip'),filters:{'ZIP archive':['zip']},saveLabel:'Export Project'});
+            if(!target)return;
+            try{const result=await exportActiveProjectZip(target.fsPath);vscode.window.showInformationMessage('Đã export '+result.fileCount+' file; '+result.omittedLinks+' linked SQL file không được đóng gói.');}
+            catch(error){vscode.window.showErrorMessage(error instanceof Error?error.message:String(error));}
+        }),
+        vscode.commands.registerCommand('sql-table-reader.importProjectZip', async () => {
+            const files=await vscode.window.showOpenDialog({canSelectFiles:true,canSelectFolders:false,canSelectMany:false,filters:{'ZIP archive':['zip']},openLabel:'Chọn Project ZIP'});if(!files?.[0])return;
+            const parents=await vscode.window.showOpenDialog({canSelectFiles:false,canSelectFolders:true,canSelectMany:false,openLabel:'Chọn nơi lưu Project'});if(!parents?.[0])return;
+            const name=await vscode.window.showInputBox({prompt:'Tên thư mục Project sau khi import',value:'ImportedProject',validateInput:v=>v.trim()?undefined:'Tên Project không được để trống'});if(!name)return;
+            try{const folder=vscode.Uri.joinPath(parents[0],name.trim()).fsPath;const result=await importProjectZip(files[0].fsPath,folder);refresh();vscode.window.showInformationMessage('Đã import Project: '+result);}
+            catch(error){vscode.window.showErrorMessage(error instanceof Error?error.message:String(error));}
+        }),
+        vscode.commands.registerCommand('sql-table-reader.validateProjectPortability', async () => {
+            try{const issues=await validateActiveProjectPortability();if(!issues.length){vscode.window.showInformationMessage('Không phát hiện tài nguyên thiếu trong Project.');return;}
+                const rows=issues.map(issue=>({label:'$(warning) '+issue.resource,description:issue.message,detail:issue.kind}));
+                await vscode.window.showQuickPick(rows,{title:'Project validation: '+issues.length+' vấn đề',placeHolder:'Tài nguyên cần kiểm tra'});
+            }catch(error){vscode.window.showErrorMessage(error instanceof Error?error.message:String(error));}
+        }),
         vscode.commands.registerCommand('sql-table-reader.createProject', async () => {
             const parents = await vscode.window.showOpenDialog({
                 canSelectFiles: false, canSelectFolders: true, canSelectMany: false,
