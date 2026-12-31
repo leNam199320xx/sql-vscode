@@ -40,6 +40,28 @@ function normalizeTableName(tableName: string): string {
         .toLowerCase();
 }
 
+function buildDefaultGridQuery(
+    config: NamedSqlConfig,
+    tableName: string,
+    filter?: { column: string; value: unknown }
+): string {
+    const provider = config.provider ?? 'mssql';
+    const quote = (identifier: string): string => {
+        if (provider === 'mssql') return '[' + identifier.replace(/]/g, ']]') + ']';
+        if (provider === 'mysql') return '`' + identifier.replace(/`/g, '``') + '`';
+        return '"' + identifier.replace(/"/g, '""') + '"';
+    };
+    const value = filter?.value;
+    const literal = value === null || value === undefined ? 'NULL'
+        : typeof value === 'number' && Number.isFinite(value) ? String(value)
+            : typeof value === 'boolean' ? (provider === 'postgres' ? (value ? 'TRUE' : 'FALSE') : (value ? '1' : '0'))
+                : "'" + String(value instanceof Date ? value.toISOString() : value).replace(/'/g, "''") + "'";
+    const selectLimit = provider === 'mssql' ? 'TOP 200 ' : '';
+    const where = filter ? ' WHERE ' + quote(filter.column) + ' = ' + literal : '';
+    const suffix = provider === 'mssql' ? '' : ' LIMIT 200';
+    return 'SELECT ' + selectLimit + '* FROM ' + tableName + where + suffix;
+}
+
 export async function openTableGrid(
     context: vscode.ExtensionContext,
     selectedConfig: NamedSqlConfig,
@@ -47,9 +69,7 @@ export async function openTableGrid(
     initialFilter?: { column: string; value: unknown }
 ) {
     const dbLabel = selectedConfig.name || selectedConfig.database || 'SQL Server';
-    const defaultQuery = initialFilter
-        ? `SELECT TOP 200 * FROM ${tableName} WHERE ${initialFilter.column} = '${String(initialFilter.value).replace(/'/g, "''")}'`
-        : `SELECT TOP 200 * FROM ${tableName}`;
+    const defaultQuery = buildDefaultGridQuery(selectedConfig, tableName, initialFilter);
     let lastExecutedQuery: string | undefined;
     let activeGridRequest: { cancel(): void } | undefined;
     const displayLabels = await loadDisplayLabels(selectedConfig);
