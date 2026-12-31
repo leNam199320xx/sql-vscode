@@ -244,7 +244,7 @@ export async function listVisualEtlRuns(workflowId: string): Promise<VisualEtlRu
  * The executor must return row metrics when available; failures are logged and rethrown.
  * Do not include credentials or raw parameter values in log messages/details.
  */
-export async function executeVisualEtlNodeWithLogging<T extends { rowsRead?: number; rowsWritten?: number }>(
+export async function executeVisualEtlNodeWithLogging<T>(
     workflowId: string,
     runId: string,
     node: Pick<VisualEtlNode, 'id' | 'name' | 'type'>,
@@ -254,9 +254,10 @@ export async function executeVisualEtlNodeWithLogging<T extends { rowsRead?: num
     await startVisualEtlNode(workflowId, runId, node);
     try {
         const result = await executor();
+        const metrics = result as { rowsRead?: number; rowsWritten?: number };
         await finishVisualEtlNode(workflowId, runId, node, 'succeeded', {
-            rowsRead: result.rowsRead,
-            rowsWritten: result.rowsWritten,
+            rowsRead: metrics.rowsRead,
+            rowsWritten: metrics.rowsWritten,
             durationMs: Math.max(0, Date.now() - startedAt)
         });
         return result;
