@@ -174,3 +174,16 @@ async function warnIfStorageHigh(): Promise<void> {
         if (action === 'Mở Settings') void vscode.commands.executeCommand('sql-table-reader.openExtensionSettings');
     });
 }
+
+/** Remove every encrypted Schedule result, including files no longer present in capped history. */
+export async function deleteAllScheduleResults(): Promise<number> {
+    const files = await listStoredResults();
+    let deleted = 0;
+    for (const file of files) {
+        try {
+            await vscode.workspace.fs.delete(file.uri);
+            deleted++;
+        } catch { /* Continue deleting remaining files. */ }
+    }
+    return deleted;
+}
