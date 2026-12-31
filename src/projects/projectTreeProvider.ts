@@ -225,7 +225,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
                 resource.path,
                 `Connection: ${connection?.name ?? 'Select when running'}`,
                 `Schema: ${resource.schema || manifest.defaultSchema || 'dbo'}`
-            ].join('\\n');
+            ].join('\n');
             return item;
         });
         return [...folderItems, ...fileItems];
