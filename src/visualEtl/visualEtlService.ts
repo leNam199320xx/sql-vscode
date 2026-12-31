@@ -148,7 +148,8 @@ export async function validateVisualEtlWorkflow(workflow: VisualEtlWorkflow): Pr
     for (const node of workflow.nodes) {
         const incoming = workflow.edges.filter(edge => edge.targetNodeId === node.id).length;
         const outgoing = workflow.edges.filter(edge => edge.sourceNodeId === node.id).length;
-        if (node.type === 'source' && incoming > 0) issues.push({ code: 'source-has-input', message: 'Source không được có đầu vào.', nodeId: node.id });
+        if (node.type === 'source' && incoming > 0) issues.push({ code: 'source-has-input', message: 'Physical Source không được có đầu vào.', nodeId: node.id });
+        if (node.type === 'derivedSource' && incoming !== 1) issues.push({ code: 'derived-source-input-count', message: 'Derived Source cần đúng một đầu vào từ Transform, Join hoặc node tạo dữ liệu.', nodeId: node.id });
         if (node.type === 'destination' && outgoing > 0) issues.push({ code: 'destination-has-output', message: 'Destination không được có đầu ra.', nodeId: node.id });
         if (node.type === 'join' && incoming < 2) issues.push({ code: 'join-input-count', message: 'Join cần ít nhất hai đầu vào.', nodeId: node.id });
     }
