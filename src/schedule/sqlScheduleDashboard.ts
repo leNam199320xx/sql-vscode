@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { SqlSchedule } from './sqlScheduler';
 import {
     clearSqlScheduleHistory,
     deleteSqlSchedule,
