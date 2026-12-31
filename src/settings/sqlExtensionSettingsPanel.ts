@@ -7,7 +7,7 @@ import {
 import { cleanupScheduleResults, getScheduleStorageStats } from '../schedule/scheduleResultStore';
 
 function escapeJson(value: unknown): string {
-    return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+    return (JSON.stringify(value) ?? 'null').replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 }
 
 function renderHtml(nonce: string, settings: SqlExtensionSettings, stats: { fileCount: number; totalBytes: number; scheduleCount: number }): string {
