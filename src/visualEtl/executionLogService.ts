@@ -14,6 +14,7 @@ import type {
 } from './executionLogTypes.js';
 
 async function getWorkflowLogFolder(workflowId: string): Promise<string> {
+    if (!/^[a-f0-9-]{36}$/i.test(workflowId)) throw new Error('Workflow ID không hợp lệ.');
     const active = await getActiveProject();
     if (!active) throw new Error('Hãy mở một Project trước.');
     const root = path.resolve(path.dirname(active.manifestPath), 'etl', 'logs', workflowId);
@@ -236,4 +237,35 @@ export async function listVisualEtlRuns(workflowId: string): Promise<VisualEtlRu
         } catch { /* Ignore incomplete run folders. */ }
     }
     return runs.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
+/**
+ * Required execution wrapper for every ETL node executor.
+ * The executor must return row metrics when available; failures are logged and rethrown.
+ * Do not include credentials or raw parameter values in log messages/details.
+ */
+export async function executeVisualEtlNodeWithLogging<T extends { rowsRead?: number; rowsWritten?: number }>(
+    workflowId: string,
+    runId: string,
+    node: Pick<VisualEtlNode, 'id' | 'name' | 'type'>,
+    executor: () => Promise<T>
+): Promise<T> {
+    const startedAt = Date.now();
+    await startVisualEtlNode(workflowId, runId, node);
+    try {
+        const result = await executor();
+        await finishVisualEtlNode(workflowId, runId, node, 'succeeded', {
+            rowsRead: result.rowsRead,
+            rowsWritten: result.rowsWritten,
+            durationMs: Math.max(0, Date.now() - startedAt)
+        });
+        return result;
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await finishVisualEtlNode(workflowId, runId, node, 'failed', {
+            durationMs: Math.max(0, Date.now() - startedAt),
+            errorMessage: message
+        });
+        throw error;
+    }
 }
