@@ -303,6 +303,16 @@
         "command": "sql-table-reader.generateMockData",
         "title": "SQL: Generate Mock Data",
         "icon": "$(beaker)"
+      },
+      {
+        "command": "sql-table-reader.createSqlSchedule",
+        "title": "SQL: Tạo lịch chạy SQL",
+        "icon": "$(calendar-add)"
+      },
+      {
+        "command": "sql-table-reader.manageSqlSchedules",
+        "title": "SQL: Quản lý lịch chạy",
+        "icon": "$(calendar)"
       }
     ],
     "menus": {
@@ -378,6 +388,11 @@
           "command": "sql-table-reader.refreshFiles",
           "when": "view == sqlFilesView",
           "group": "navigation@3"
+        },
+        {
+          "command": "sql-table-reader.manageSqlSchedules",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@8"
         }
       ],
       "view/item/context": [
