@@ -24,7 +24,7 @@ export interface ProjectTableResource {
         columns?: Array<{ columnName: string; dataType: string; isNullable: boolean; isIdentity: boolean; isComputed?: boolean; hasDefault?: boolean; isRowVersion?: boolean; maxLength?: number | null }>;
         primaryKeys?: string[];
         foreignKeys?: Array<{ name: string; columns: string[]; referencedSchema?: string; referencedTable?: string; referencedColumns?: string[] }>;
-        indexes?: Array<{ name: string; columns: string[]; isUnique: boolean; isPrimary: boolean }>;
+        indexes?: Array<{ name: string; columns: string[]; isUnique: boolean; isPrimary?: boolean }>;
     };
 }
 
