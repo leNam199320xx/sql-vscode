@@ -4,9 +4,56 @@ import { getVisualEtlRunDetails, listVisualEtlRuns } from './executionLogService
 import { executeVisualEtlWorkflow } from './executionEngine.js';
 import { openVisualEtlDesigner } from './visualEtlDesignerPanel.js';
 import type { VisualEtlDestinationNode } from './types.js';
+import { createVisualEtlSubworkflow, deleteVisualEtlSubworkflow, getVisualEtlSubworkflow, listVisualEtlSubworkflows, renameVisualEtlSubworkflow } from './subworkflowService.js';
 
 export function registerVisualEtlCommands(context: vscode.ExtensionContext, refresh: () => void): void {
     context.subscriptions.push(
+        vscode.commands.registerCommand('sql-table-reader.createVisualEtlSubworkflow', async () => {
+            try {
+                const workflows = await listVisualEtlWorkflows();
+                if (!workflows.length) { vscode.window.showInformationMessage('Hãy tạo một Workflow trước.'); return; }
+                const picked = await vscode.window.showQuickPick(workflows.map(item => ({ label: item.name, description: item.id, value: item.id })), { placeHolder: 'Chọn Workflow làm bản mẫu Subworkflow' });
+                if (!picked) return;
+                const name = await vscode.window.showInputBox({ title: 'Create Subworkflow', prompt: 'Tên Subworkflow', validateInput: value => value.trim() ? undefined : 'Tên không được để trống.' });
+                if (!name) return;
+                const item = await createVisualEtlSubworkflow(picked.value, name);
+                refresh();
+                const action = await vscode.window.showInformationMessage('Đã tạo Subworkflow snapshot. Inputs/Outputs hiện là contract khai báo; execution binding sẽ được tích hợp ở bước tiếp theo.', 'Mở JSON');
+                if (action === 'Mở JSON') {
+                    const file = await getVisualEtlSubworkflow(item.id);
+                    await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file.filePath));
+                }
+            } catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.openVisualEtlSubworkflowJson', async (treeItem?: any) => {
+            try {
+                let id = treeItem?.payload?.id as string | undefined;
+                if (!id) {
+                    const items = await listVisualEtlSubworkflows();
+                    const picked = await vscode.window.showQuickPick(items.map(item => ({ label: item.name, description: item.id, value: item.id })), { placeHolder: 'Chọn Subworkflow' });
+                    id = picked?.value;
+                }
+                if (!id) return;
+                const file = await getVisualEtlSubworkflow(id);
+                await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file.filePath));
+            } catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.renameVisualEtlSubworkflow', async (treeItem?: any) => {
+            const item = treeItem?.payload;
+            if (!item?.id) return;
+            const name = await vscode.window.showInputBox({ title: 'Rename Subworkflow', value: item.name, validateInput: value => value.trim() ? undefined : 'Tên không được để trống.' });
+            if (!name) return;
+            try { await renameVisualEtlSubworkflow(item.id, name); refresh(); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.deleteVisualEtlSubworkflow', async (treeItem?: any) => {
+            const item = treeItem?.payload;
+            if (!item?.id) return;
+            const answer = await vscode.window.showWarningMessage('Xóa Subworkflow này?', { modal: true }, 'Xóa');
+            if (answer !== 'Xóa') return;
+            try { await deleteVisualEtlSubworkflow(item.id); refresh(); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
         vscode.commands.registerCommand('sql-table-reader.createVisualEtlWorkflow', async () => {
             const name = await vscode.window.showInputBox({
                 title: 'New Visual ETL Workflow',
