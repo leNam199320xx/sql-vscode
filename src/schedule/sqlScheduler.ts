@@ -5,6 +5,7 @@ import { validateScheduleSelect } from './scheduleSqlSafety';
 import { providerExecuteCustomSql } from '../database/providerService';
 import { getConnectionKey } from '../database/connectionPool';
 import type { NamedSqlConfig } from '../database/types';
+import { saveScheduleResult } from './scheduleResultStore';
 
 export type SqlScheduleKind = 'interval' | 'daily' | 'weekly' | 'once';
 
@@ -19,6 +20,7 @@ export interface SqlScheduleRun {
     status: 'success' | 'error';
     trigger: 'scheduled' | 'manual';
     error?: string;
+    resultFile?: string;
 }
 
 export interface SqlScheduleVariable {
@@ -168,7 +170,7 @@ SET TRANSACTION ISOLATION LEVEL READ COMMITTED;`;
     return result.recordset ?? [];
 }
 
-async function execute(item: SqlSchedule): Promise<void> {
+async function execute(item: SqlSchedule): Promise<{ runId: string; resolvedSql: string; variables: Record<string, unknown>; rows: any[] }> {
     const cfg = loadConfigsFromFile().find(c => getConnectionKey(c) === item.connectionKey);
     if (!cfg) throw new Error('Không tìm thấy connection đã lưu. Hãy kiểm tra Settings > sql-table-reader.connections.');
 
@@ -198,7 +200,8 @@ async function execute(item: SqlSchedule): Promise<void> {
     }
 
     const resolvedSql = replaceScheduleVariables(validateScheduleSelect(item.sql), values);
-    await executeReadOnlySelect(cfg, resolvedSql);
+    const rows = await executeReadOnlySelect(cfg, resolvedSql);
+    return { runId, resolvedSql, variables: values, rows };
 }
 
 async function tick(): Promise<void> {
@@ -212,13 +215,21 @@ async function tick(): Promise<void> {
             if (!item.enabled || !item.nextRunAt || item.nextRunAt > now) continue;
             const startedAt = Date.now();
             let runError: string | undefined;
+            let resultFile: string | undefined;
             try {
-                await execute(item);
+                const result = await execute(item);
+                resultFile = await saveScheduleResult(item.name, result.runId, {
+                    scheduleId: item.id, scheduleName: item.name, connectionKey: item.connectionKey,
+                    startedAt, completedAt: Date.now(), status: 'success', trigger: 'scheduled',
+                    sql: item.sql, resolvedSql: result.resolvedSql, variables: result.variables,
+                    rowCount: result.rows.length, columns: result.rows[0] ? Object.keys(result.rows[0]) : [], rows: result.rows
+                });
                 item.lastStatus = 'success';
                 item.lastError = undefined;
                 vscode.window.showInformationMessage(`SQL Schedule "${item.name}" đã chạy thành công.`);
             } catch (error) {
                 runError = error instanceof Error ? error.message : String(error);
+                try { resultFile = await saveScheduleResult(item.name, `error-${startedAt}`, { scheduleId: item.id, scheduleName: item.name, connectionKey: item.connectionKey, startedAt, completedAt: Date.now(), status: 'error', trigger: 'scheduled', sql: item.sql, error: runError }); } catch { /* keep schedule failure visible even if result persistence fails */ }
                 item.lastStatus = 'error';
                 item.lastError = runError;
                 vscode.window.showErrorMessage(`SQL Schedule "${item.name}" lỗi: ${item.lastError}`);
@@ -234,7 +245,8 @@ async function tick(): Promise<void> {
                 durationMs: item.lastRunAt - startedAt,
                 status: runError ? 'error' : 'success',
                 trigger: 'scheduled',
-                error: runError
+                error: runError,
+                resultFile
             });
             if (item.kind === 'once') {
                 item.enabled = false;
@@ -278,12 +290,20 @@ export async function runSqlScheduleNow(id: string): Promise<void> {
     if (!item) throw new Error('Không tìm thấy lịch chạy.');
     const startedAt = Date.now();
     let runError: string | undefined;
+    let resultFile: string | undefined;
     try {
-        await execute(item);
+        const result = await execute(item);
+        resultFile = await saveScheduleResult(item.name, result.runId, {
+            scheduleId: item.id, scheduleName: item.name, connectionKey: item.connectionKey,
+            startedAt, completedAt: Date.now(), status: 'success', trigger: 'manual',
+            sql: item.sql, resolvedSql: result.resolvedSql, variables: result.variables,
+            rowCount: result.rows.length, columns: result.rows[0] ? Object.keys(result.rows[0]) : [], rows: result.rows
+        });
         item.lastStatus = 'success';
         item.lastError = undefined;
     } catch (error) {
         runError = error instanceof Error ? error.message : String(error);
+        try { resultFile = await saveScheduleResult(item.name, `error-${startedAt}`, { scheduleId: item.id, scheduleName: item.name, connectionKey: item.connectionKey, startedAt, completedAt: Date.now(), status: 'error', trigger: 'manual', sql: item.sql, error: runError }); } catch { /* preserve execution error */ }
         item.lastStatus = 'error';
         item.lastError = runError;
         throw error;
@@ -299,7 +319,8 @@ export async function runSqlScheduleNow(id: string): Promise<void> {
             durationMs: item.lastRunAt - startedAt,
             status: runError ? 'error' : 'success',
             trigger: 'manual',
-            error: runError
+            error: runError,
+            resultFile
         });
         if (item.kind !== 'once' && item.enabled) item.nextRunAt = calculateNextRun(item, item.lastRunAt);
         await save(schedules());
