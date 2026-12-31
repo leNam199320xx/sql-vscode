@@ -3,7 +3,9 @@
     const byId = (id) => document.getElementById(id);
     const state = {
         workflow: null, resources: [], connections: [], selectedNodeId: null,
-        selectedEdgeId: null, connectMode: false, connectFrom: null, dirty: false, metadataByNode: {}, metadataPending: {}
+        selectedEdgeId: null, connectMode: false, connectFrom: null, dirty: false, metadataByNode: {}, metadataPending: {},
+        zoom: 1, pan: null, suppressCanvasClick: false,
+        historyPast: [], historyFuture: [], historyCurrent: null, historyLimit: 100
     };
     const labels = {
         source: 'Physical Source', transform: 'Transform', join: 'Join',
@@ -17,10 +19,77 @@
             : 'node-' + Date.now() + '-' + Math.random().toString(16).slice(2);
     }
     function clone(value) { return JSON.parse(JSON.stringify(value)); }
+    function updateHistoryButtons() {
+        byId('undoBtn').disabled = state.historyPast.length === 0;
+        byId('redoBtn').disabled = state.historyFuture.length === 0;
+    }
     function markDirty() {
+        const snapshot = JSON.stringify(state.workflow);
+        if (state.historyCurrent !== null && snapshot !== state.historyCurrent) {
+            state.historyPast.push(state.historyCurrent);
+            if (state.historyPast.length > state.historyLimit) state.historyPast.shift();
+            state.historyFuture = [];
+        }
+        state.historyCurrent = snapshot;
+        updateHistoryButtons();
         state.dirty = true;
         byId('saveState').textContent = 'Có thay đổi chưa lưu';
         byId('saveState').classList.add('dirty');
+    }
+    function restoreHistorySnapshot(snapshot, destination, source) {
+        if (!snapshot) return;
+        source.push(JSON.stringify(state.workflow));
+        if (source.length > state.historyLimit) source.shift();
+        state.workflow = JSON.parse(snapshot);
+        state.historyCurrent = JSON.stringify(state.workflow);
+        state.selectedNodeId = state.workflow.nodes.some(node => node.id === state.selectedNodeId) ? state.selectedNodeId : null;
+        state.selectedEdgeId = state.workflow.edges.some(edge => edge.id === state.selectedEdgeId) ? state.selectedEdgeId : null;
+        state.connectMode = false;
+        state.connectFrom = null;
+        byId('connectBtn').classList.remove('connecting');
+        state.dirty = true;
+        byId('saveState').textContent = 'Có thay đổi chưa lưu';
+        byId('saveState').classList.add('dirty');
+        destination.push(snapshot);
+        updateHistoryButtons();
+        render();
+    }
+    function undo() {
+        const snapshot = state.historyPast.pop();
+        if (!snapshot) return;
+        const current = JSON.stringify(state.workflow);
+        state.workflow = JSON.parse(snapshot);
+        state.historyFuture.push(current);
+        state.historyCurrent = JSON.stringify(state.workflow);
+        state.selectedNodeId = state.workflow.nodes.some(node => node.id === state.selectedNodeId) ? state.selectedNodeId : null;
+        state.selectedEdgeId = state.workflow.edges.some(edge => edge.id === state.selectedEdgeId) ? state.selectedEdgeId : null;
+        state.connectMode = false;
+        state.connectFrom = null;
+        byId('connectBtn').classList.remove('connecting');
+        state.dirty = true;
+        byId('saveState').textContent = 'Có thay đổi chưa lưu';
+        byId('saveState').classList.add('dirty');
+        updateHistoryButtons();
+        render();
+    }
+    function redo() {
+        const snapshot = state.historyFuture.pop();
+        if (!snapshot) return;
+        const current = JSON.stringify(state.workflow);
+        state.workflow = JSON.parse(snapshot);
+        state.historyPast.push(current);
+        state.historyCurrent = JSON.stringify(state.workflow);
+        state.selectedNodeId = state.workflow.nodes.some(node => node.id === state.selectedNodeId) ? state.selectedNodeId : null;
+        state.selectedEdgeId = state.workflow.edges.some(edge => edge.id === state.selectedEdgeId) ? state.selectedEdgeId : null;
+        state.connectMode = false;
+        state.connectFrom = null;
+        byId('connectBtn').classList.remove('connecting');
+        state.dirty = true;
+        byId('saveState').textContent = 'Có thay đổi chưa lưu';
+        state.dirty = true;
+        byId('saveState').classList.add('dirty');
+        updateHistoryButtons();
+        render();
     }
     function clearDirty() {
         state.dirty = false;
@@ -597,7 +666,86 @@
     function canvasPoint(event) {
         const rect = byId('canvas').getBoundingClientRect();
         const viewport = byId('canvasViewport');
-        return { x: event.clientX - rect.left + viewport.scrollLeft, y: event.clientY - rect.top + viewport.scrollTop };
+        return {
+            x: (event.clientX - rect.left + viewport.scrollLeft) / state.zoom,
+            y: (event.clientY - rect.top + viewport.scrollTop) / state.zoom
+        };
+    }
+    function setZoom(nextZoom, anchorX, anchorY) {
+        const viewport = byId('canvasViewport');
+        const next = Math.max(0.35, Math.min(1.8, Math.round(nextZoom * 100) / 100));
+        if (next === state.zoom) return;
+        const x = anchorX === undefined ? viewport.clientWidth / 2 : anchorX;
+        const y = anchorY === undefined ? viewport.clientHeight / 2 : anchorY;
+        const worldX = (viewport.scrollLeft + x) / state.zoom;
+        const worldY = (viewport.scrollTop + y) / state.zoom;
+        state.zoom = next;
+        byId('canvas').style.zoom = String(next);
+        byId('zoomLabel').textContent = Math.round(next * 100) + '%';
+        viewport.scrollLeft = worldX * next - x;
+        viewport.scrollTop = worldY * next - y;
+    }
+    function fitCanvas() {
+        const viewport = byId('canvasViewport');
+        if (!state.workflow || !state.workflow.nodes.length) {
+            setZoom(1, 0, 0);
+            viewport.scrollLeft = 0;
+            viewport.scrollTop = 0;
+            return;
+        }
+        const nodes = state.workflow.nodes;
+        const minX = Math.min(...nodes.map(node => node.position?.x || 0));
+        const minY = Math.min(...nodes.map(node => node.position?.y || 0));
+        const maxX = Math.max(...nodes.map(node => (node.position?.x || 0) + 250));
+        const maxY = Math.max(...nodes.map(node => (node.position?.y || 0) + 130));
+        const width = Math.max(300, maxX - minX + 120);
+        const height = Math.max(200, maxY - minY + 120);
+        const next = Math.max(0.35, Math.min(1.25, Math.min((viewport.clientWidth - 36) / width, (viewport.clientHeight - 36) / height)));
+        state.zoom = next;
+        byId('canvas').style.zoom = String(next);
+        byId('zoomLabel').textContent = Math.round(next * 100) + '%';
+        viewport.scrollLeft = Math.max(0, minX * next - 60);
+        viewport.scrollTop = Math.max(0, minY * next - 50);
+    }
+    function autoLayout() {
+        if (!state.workflow || !state.workflow.nodes.length) return;
+        const nodes = state.workflow.nodes;
+        const byNode = new Map(nodes.map(node => [node.id, node]));
+        const indegree = new Map(nodes.map(node => [node.id, 0]));
+        const outgoing = new Map(nodes.map(node => [node.id, []]));
+        state.workflow.edges.forEach(edge => {
+            if (!byNode.has(edge.sourceNodeId) || !byNode.has(edge.targetNodeId)) return;
+            outgoing.get(edge.sourceNodeId).push(edge.targetNodeId);
+            indegree.set(edge.targetNodeId, indegree.get(edge.targetNodeId) + 1);
+        });
+        const queue = nodes.filter(node => indegree.get(node.id) === 0).map(node => node.id);
+        const layer = new Map(nodes.map(node => [node.id, 0]));
+        const visited = new Set();
+        while (queue.length) {
+            const id = queue.shift();
+            visited.add(id);
+            for (const targetId of outgoing.get(id)) {
+                layer.set(targetId, Math.max(layer.get(targetId), layer.get(id) + 1));
+                indegree.set(targetId, indegree.get(targetId) - 1);
+                if (indegree.get(targetId) === 0) queue.push(targetId);
+            }
+        }
+        const maxLayer = Math.max(0, ...Array.from(layer.values()));
+        nodes.filter(node => !visited.has(node.id)).forEach(node => layer.set(node.id, maxLayer + 1));
+        const buckets = new Map();
+        nodes.forEach(node => {
+            const key = layer.get(node.id) || 0;
+            if (!buckets.has(key)) buckets.set(key, []);
+            buckets.get(key).push(node);
+        });
+        for (const [column, bucket] of buckets) {
+            bucket.forEach((node, index) => {
+                node.position = { x: 80 + column * 340, y: 70 + index * 175 };
+            });
+        }
+        markDirty();
+        renderNodes();
+        fitCanvas();
     }
     function save() {
         if (!applySelectedConfig()) return;
@@ -632,7 +780,33 @@
         } else if (resourceId) addNode('source', point.x - 110, point.y - 25, resourceId);
         else if (nodeType) addNode(nodeType, point.x - 110, point.y - 25);
     });
+    byId('canvasViewport').addEventListener('pointerdown', event => {
+        if (event.button !== 0 || event.target.closest('.node-card') || event.target.closest('.edge-hit')) return;
+        const viewport = byId('canvasViewport');
+        state.pan = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop, moved: false };
+        viewport.setPointerCapture(event.pointerId);
+    });
+    byId('canvasViewport').addEventListener('pointermove', event => {
+        if (!state.pan || state.pan.pointerId !== event.pointerId) return;
+        const dx = event.clientX - state.pan.x;
+        const dy = event.clientY - state.pan.y;
+        if (Math.abs(dx) + Math.abs(dy) > 3) state.pan.moved = true;
+        if (state.pan.moved) {
+            byId('canvasViewport').classList.add('panning');
+            byId('canvasViewport').scrollLeft = state.pan.left - dx;
+            byId('canvasViewport').scrollTop = state.pan.top - dy;
+        }
+    });
+    function endPan(event) {
+        if (!state.pan || state.pan.pointerId !== event.pointerId) return;
+        state.suppressCanvasClick = state.pan.moved;
+        state.pan = null;
+        byId('canvasViewport').classList.remove('panning');
+    }
+    byId('canvasViewport').addEventListener('pointerup', endPan);
+    byId('canvasViewport').addEventListener('pointercancel', endPan);
     byId('canvas').addEventListener('click', () => {
+        if (state.suppressCanvasClick) { state.suppressCanvasClick = false; return; }
         if (state.connectMode) {
             state.connectMode = false;
             state.connectFrom = null;
@@ -644,6 +818,21 @@
             renderProperties();
             renderEdges();
         }
+    });
+    byId('zoomInBtn').addEventListener('click', () => setZoom(state.zoom + 0.1));
+    byId('zoomOutBtn').addEventListener('click', () => setZoom(state.zoom - 0.1));
+    byId('fitCanvasBtn').addEventListener('click', fitCanvas);
+    byId('autoLayoutBtn').addEventListener('click', autoLayout);
+    byId('undoBtn').addEventListener('click', undo);
+    byId('redoBtn').addEventListener('click', redo);
+    window.addEventListener('keydown', event => {
+        if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+        const target = event.target;
+        const editing = target && (target.matches('input, textarea, select') || target.isContentEditable);
+        if (editing) return;
+        const key = event.key.toLowerCase();
+        if (key === 'z' && !event.shiftKey) { event.preventDefault(); undo(); }
+        else if (key === 'y' || (key === 'z' && event.shiftKey)) { event.preventDefault(); redo(); }
     });
     byId('connectBtn').addEventListener('click', () => {
         state.connectMode = !state.connectMode;
@@ -706,6 +895,13 @@
             state.connections = message.connections || [];
             state.metadataByNode = {};
             state.metadataPending = {};
+            state.historyPast = [];
+            state.historyFuture = [];
+            state.historyCurrent = JSON.stringify(state.workflow);
+            state.zoom = 1;
+            byId('canvas').style.zoom = '1';
+            byId('zoomLabel').textContent = '100%';
+            updateHistoryButtons();
             byId('workflowTitle').textContent = state.workflow.name;
             byId('workflowMeta').textContent = state.workflow.nodes.length + ' nodes · ' + state.workflow.edges.length + ' edges';
             renderResources();
