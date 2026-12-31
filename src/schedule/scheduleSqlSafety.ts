@@ -105,8 +105,8 @@ export function validateScheduleSelect(sql: string): string {
         'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'UPSERT', 'REPLACE',
         'TRUNCATE', 'DROP', 'ALTER', 'CREATE', 'EXEC', 'EXECUTE',
         'CALL', 'DECLARE', 'SET', 'USE', 'GRANT', 'REVOKE', 'DENY',
-        'BACKUP', 'RESTORE', 'DBCC', 'BULK', 'OPENROWSET',
-        'OPENDATASOURCE', 'OPENQUERY', 'WAITFOR', 'SHUTDOWN',
+        'BACKUP', 'RESTORE', 'DBCC', 'BULK', 'OPENROWSET', 'NOLOCK', 'READUNCOMMITTED', 'READCOMMITTEDLOCK',
+        'OPENDATASOURCE', 'OPENQUERY', 'WAITFOR', 'SHUTDOWN', 'RETURN', 'THROW', 'RAISERROR', 'BEGIN', 'COMMIT', 'ROLLBACK', 'TRANSACTION', 'CURSOR',
         'INTO', 'OUTFILE', 'DUMPFILE', 'LOAD_FILE'
     ]);
     const blocked = upper.find(token => forbidden.has(token));
