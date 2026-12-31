@@ -1,0 +1,256 @@
+import * as vscode from 'vscode';
+import * as fs from 'fs/promises';
+import * as path from 'path';
+import { randomUUID } from 'crypto';
+import { GroupMember, getGroups } from '../database/tableGroups';
+
+export interface ProjectConnectionRef {
+    id: string;
+    connectionKey: string;
+    name: string;
+}
+
+export interface ProjectTableResource {
+    id: string;
+    connectionKey: string;
+    connectionName: string;
+    table: string;
+    objectType: 'table' | 'view' | 'procedure';
+}
+
+export interface ProjectSqlResource {
+    id: string;
+    displayName: string;
+    path: string;
+    mode: 'copy' | 'link';
+}
+
+export interface ProjectManifest {
+    version: 1;
+    id: string;
+    name: string;
+    createdAt: string;
+    updatedAt: string;
+    connections: ProjectConnectionRef[];
+    tables: ProjectTableResource[];
+    sqlFiles: ProjectSqlResource[];
+    legacyGroups: string[];
+}
+
+export interface RegisteredProject {
+    id: string;
+    name: string;
+    manifestPath: string;
+}
+
+const MANIFEST_FILE = 'project.json';
+const REGISTRY_KEY = 'sql-table-reader.projects.v1';
+const ACTIVE_KEY = 'sql-table-reader.activeProject.v1';
+
+let extensionContext: vscode.ExtensionContext | undefined;
+
+export function initializeProjects(context: vscode.ExtensionContext): void {
+    extensionContext = context;
+}
+
+function requireContext(): vscode.ExtensionContext {
+    if (!extensionContext) {
+        throw new Error('Project Management chưa được khởi tạo.');
+    }
+    return extensionContext;
+}
+
+export function getProjectManifestPath(folder: string): string {
+    return path.join(folder, MANIFEST_FILE);
+}
+
+export async function readProjectManifest(folderOrManifest: string): Promise<ProjectManifest> {
+    const manifestPath = folderOrManifest.toLowerCase().endsWith('.json')
+        ? folderOrManifest
+        : getProjectManifestPath(folderOrManifest);
+    const parsed = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as ProjectManifest;
+    if (parsed.version !== 1 || !parsed.id || !parsed.name ||
+        !Array.isArray(parsed.connections) || !Array.isArray(parsed.tables) ||
+        !Array.isArray(parsed.sqlFiles) || !Array.isArray(parsed.legacyGroups)) {
+        throw new Error('project.json không đúng định dạng hoặc không được hỗ trợ.');
+    }
+    return parsed;
+}
+
+async function writeManifest(manifestPath: string, manifest: ProjectManifest): Promise<void> {
+    manifest.updatedAt = new Date().toISOString();
+    await fs.mkdir(path.dirname(manifestPath), { recursive: true });
+    const temporaryPath = `${manifestPath}.tmp`;
+    await fs.writeFile(temporaryPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+    await fs.rename(temporaryPath, manifestPath);
+}
+
+function getRegistry(): RegisteredProject[] {
+    return requireContext().globalState.get<RegisteredProject[]>(REGISTRY_KEY, []);
+}
+
+async function registerProject(manifestPath: string, manifest: ProjectManifest): Promise<void> {
+    const registry = getRegistry().filter(item => item.id !== manifest.id);
+    registry.unshift({ id: manifest.id, name: manifest.name, manifestPath });
+    await requireContext().globalState.update(REGISTRY_KEY, registry.slice(0, 30));
+    await requireContext().globalState.update(ACTIVE_KEY, manifestPath);
+}
+
+export function getRecentProjects(): RegisteredProject[] {
+    return getRegistry();
+}
+
+export async function getActiveProjectPath(): Promise<string | undefined> {
+    return requireContext().globalState.get<string>(ACTIVE_KEY);
+}
+
+export async function getActiveProject(): Promise<{ manifestPath: string; manifest: ProjectManifest } | undefined> {
+    const manifestPath = await getActiveProjectPath();
+    if (!manifestPath) return undefined;
+    try {
+        return { manifestPath, manifest: await readProjectManifest(manifestPath) };
+    } catch {
+        return undefined;
+    }
+}
+
+export async function createProject(parentFolder: string, name: string): Promise<string> {
+    const safeName = name.trim().replace(/[<>:"/\\|?*]/g, '-').replace(/[. ]+$/g, '');
+    if (!safeName) throw new Error('Tên Project không hợp lệ.');
+    const folder = path.join(parentFolder, safeName);
+    try {
+        await fs.access(folder);
+        throw new Error(`Thư mục "${safeName}" đã tồn tại.`);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    await fs.mkdir(path.join(folder, 'resources', 'sql'), { recursive: true });
+    await fs.mkdir(path.join(folder, 'etl'), { recursive: true });
+    await fs.mkdir(path.join(folder, 'schedules'), { recursive: true });
+    await fs.mkdir(path.join(folder, 'docs'), { recursive: true });
+    const now = new Date().toISOString();
+    const manifest: ProjectManifest = {
+        version: 1,
+        id: randomUUID(),
+        name: safeName,
+        createdAt: now,
+        updatedAt: now,
+        connections: [],
+        tables: [],
+        sqlFiles: [],
+        legacyGroups: []
+    };
+    const manifestPath = getProjectManifestPath(folder);
+    await writeManifest(manifestPath, manifest);
+    await registerProject(manifestPath, manifest);
+    return manifestPath;
+}
+
+export async function openProject(folder: string): Promise<string> {
+    const manifestPath = getProjectManifestPath(folder);
+    const manifest = await readProjectManifest(manifestPath);
+    await registerProject(manifestPath, manifest);
+    return manifestPath;
+}
+
+export async function activateRecentProject(manifestPath: string): Promise<void> {
+    const manifest = await readProjectManifest(manifestPath);
+    await registerProject(manifestPath, manifest);
+}
+
+export async function closeActiveProject(): Promise<void> {
+    await requireContext().globalState.update(ACTIVE_KEY, undefined);
+}
+
+export async function addTableResource(
+    treeItem: { dbConfig?: any; tableName?: string; itemType?: string }
+): Promise<void> {
+    if (!treeItem.dbConfig || !treeItem.tableName) {
+        throw new Error('Không xác định được Table hoặc Database Connection.');
+    }
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const { dbConfig, tableName } = treeItem;
+    const { getConnectionKey } = await import('../database/connectionPool.js');
+    const connectionKey = getConnectionKey(dbConfig);
+    const objectType = treeItem.itemType === 'view' ? 'view'
+        : treeItem.itemType === 'procedure' ? 'procedure' : 'table';
+    const exists = active.manifest.tables.some(item =>
+        item.connectionKey === connectionKey && item.table === tableName && item.objectType === objectType
+    );
+    if (exists) return;
+    if (!active.manifest.connections.some(item => item.connectionKey === connectionKey)) {
+        active.manifest.connections.push({
+            id: randomUUID(),
+            connectionKey,
+            name: dbConfig.name || dbConfig.database || dbConfig.server || 'Database'
+        });
+    }
+    active.manifest.tables.push({
+        id: randomUUID(),
+        connectionKey,
+        connectionName: dbConfig.name || dbConfig.database || dbConfig.server || 'Database',
+        table: tableName,
+        objectType
+    });
+    await writeManifest(active.manifestPath, active.manifest);
+}
+
+export async function addSqlFileResource(filePath: string, copyIntoProject: boolean): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const absolutePath = path.resolve(filePath);
+    const existing = active.manifest.sqlFiles.some(item =>
+        item.mode === 'link' ? path.resolve(item.path) === absolutePath
+            : path.resolve(path.join(path.dirname(active.manifestPath), item.path)) === absolutePath
+    );
+    if (existing) return;
+
+    let storedPath = absolutePath;
+    let mode: 'copy' | 'link' = 'link';
+    if (copyIntoProject) {
+        const sqlFolder = path.join(path.dirname(active.manifestPath), 'resources', 'sql');
+        await fs.mkdir(sqlFolder, { recursive: true });
+        const baseName = path.basename(filePath);
+        const parsed = path.parse(baseName);
+        let target = path.join(sqlFolder, baseName);
+        let index = 1;
+        while (true) {
+            try { await fs.access(target); target = path.join(sqlFolder, `${parsed.name}-${index++}${parsed.ext}`); }
+            catch (error) {
+                if ((error as NodeJS.ErrnoException).code === 'ENOENT') break;
+                throw error;
+            }
+        }
+        await fs.copyFile(absolutePath, target);
+        storedPath = path.relative(path.dirname(active.manifestPath), target).split(path.sep).join('/');
+        mode = 'copy';
+    }
+    active.manifest.sqlFiles.push({
+        id: randomUUID(),
+        displayName: path.basename(filePath),
+        path: storedPath,
+        mode
+    });
+    await writeManifest(active.manifestPath, active.manifest);
+}
+
+export async function addLegacyGroupToProject(groupName: string): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    if (!Object.hasOwn(getGroups(), groupName)) throw new Error('Nhóm nghiệp vụ không còn tồn tại.');
+    if (!active.manifest.legacyGroups.includes(groupName)) {
+        active.manifest.legacyGroups.push(groupName);
+        await writeManifest(active.manifestPath, active.manifest);
+    }
+}
+
+export function resolveSqlResourcePath(manifestPath: string, resource: ProjectSqlResource): string {
+    return resource.mode === 'copy'
+        ? path.resolve(path.dirname(manifestPath), resource.path)
+        : resource.path;
+}
+
+export function getLegacyGroupMembers(groupName: string): GroupMember[] {
+    return getGroups()[groupName] ?? [];
+}
