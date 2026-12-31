@@ -557,6 +557,22 @@
       {
         "command": "sql-table-reader.showVisualEtlRunHistory",
         "title": "Visual ETL: Show Execution History"
+      },
+      {
+        "command": "sql-table-reader.createVisualEtlSubworkflow",
+        "title": "Visual ETL: Create Subworkflow"
+      },
+      {
+        "command": "sql-table-reader.openVisualEtlSubworkflowJson",
+        "title": "Visual ETL: Open Subworkflow JSON"
+      },
+      {
+        "command": "sql-table-reader.renameVisualEtlSubworkflow",
+        "title": "Visual ETL: Rename Subworkflow"
+      },
+      {
+        "command": "sql-table-reader.deleteVisualEtlSubworkflow",
+        "title": "Visual ETL: Delete Subworkflow"
       }
     ],
     "menus": {
@@ -787,6 +803,11 @@
           "command": "sql-table-reader.openVisualEtlWorkflow",
           "when": "view == sqlProjectsView",
           "group": "navigation@16"
+        },
+        {
+          "command": "sql-table-reader.createVisualEtlSubworkflow",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@17"
         }
       ],
       "view/item/context": [
@@ -1009,6 +1030,21 @@
           "command": "sql-table-reader.showVisualEtlRunHistory",
           "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlWorkflow",
           "group": "inline@5"
+        },
+        {
+          "command": "sql-table-reader.openVisualEtlSubworkflowJson",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlSubworkflow",
+          "group": "inline@0"
+        },
+        {
+          "command": "sql-table-reader.renameVisualEtlSubworkflow",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlSubworkflow",
+          "group": "inline@1"
+        },
+        {
+          "command": "sql-table-reader.deleteVisualEtlSubworkflow",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlSubworkflow",
+          "group": "inline@2"
         }
       ]
     }
