@@ -19,6 +19,8 @@ import { initializeSqlScheduler } from './schedule/sqlScheduler';
 import { registerSqlScheduleCommands } from './schedule/sqlScheduleCommands';
 import { openSqlScheduleConfig } from './schedule/sqlScheduleConfigPanel';
 import { openSqlScheduleDashboard } from './schedule/sqlScheduleDashboard';
+import { openQueryHistoryDashboard } from './commands/queryHistoryDashboard';
+import { openCustomQueryEditor } from './commands/queryEditorPanel';
 
 export function activate(context: vscode.ExtensionContext) {
     if (activationStarted) {
@@ -41,41 +43,17 @@ export function activate(context: vscode.ExtensionContext) {
     );
 
     context.subscriptions.push(
-        vscode.commands.registerCommand('sql-table-reader.showQueryHistory', async () => {
-            const items = getQueryHistory().map(entry => {
-                const firstLine = entry.sql.trim().split(/\r?\n/)[0].slice(0, 120);
-                const time = new Date(entry.timestamp).toLocaleString();
-                const detail = entry.status === 'error'
-                    ? `Lỗi: ${entry.error ?? ''}`
-                    : entry.status === 'cancelled'
-                        ? 'Đã hủy'
-                        : `${entry.rowCount ?? 0} dòng`;
-                return {
-                    label: firstLine,
-                    description: `${entry.connection} / ${entry.database ?? ''} · ${time}`,
-                    detail,
-                    sql: entry.sql
-                };
-            });
-
-            if (items.length === 0) {
-                vscode.window.showInformationMessage('Chưa có lịch sử truy vấn.');
-                return;
-            }
-
-            const picked = await vscode.window.showQuickPick(items, {
-                placeHolder: 'Chọn một truy vấn để mở trong editor mới',
-                matchOnDescription: true,
-                matchOnDetail: true
-            });
-
-            if (picked) {
-                const doc = await vscode.workspace.openTextDocument({
-                    language: 'sql',
-                    content: picked.sql
-                });
-                await vscode.window.showTextDocument(doc);
-            }
+        vscode.commands.registerCommand('sql-table-reader.showQueryHistory', () => openQueryHistoryDashboard(context)),
+        vscode.commands.registerCommand('sql-table-reader.openQueryHistoryDashboard', () => openQueryHistoryDashboard(context)),
+        vscode.commands.registerCommand('sql-table-reader.openQueryFromHistory', async (entry: { sql: string; connection: string; database?: string }, runNow = false) => {
+            const configured = vscode.workspace.getConfiguration('sql-table-reader').get<any[]>('connections', []);
+            let cfg = configured.find(item =>
+                (item.name || item.server) === entry.connection &&
+                (!entry.database || item.database === entry.database)
+            );
+            if (!cfg) cfg = await selectDatabaseConfig();
+            if (!cfg) return;
+            await openCustomQueryEditor(context, cfg, entry.sql, Boolean(runNow));
         }),
         vscode.commands.registerCommand('sql-table-reader.clearQueryHistory', async () => {
             await clearQueryHistory();
