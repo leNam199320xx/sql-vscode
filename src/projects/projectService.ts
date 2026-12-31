@@ -254,3 +254,32 @@ export function resolveSqlResourcePath(manifestPath: string, resource: ProjectSq
 export function getLegacyGroupMembers(groupName: string): GroupMember[] {
     return getGroups()[groupName] ?? [];
 }
+
+
+/** Remove a resource reference. Source database objects and linked files are never deleted. */
+export async function removeTableResource(resourceId: string): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const before = active.manifest.tables.length;
+    active.manifest.tables = active.manifest.tables.filter(item => item.id !== resourceId);
+    if (active.manifest.tables.length === before) throw new Error('Không tìm thấy Table trong Project.');
+    const usedConnectionKeys = new Set(active.manifest.tables.map(item => item.connectionKey));
+    active.manifest.connections = active.manifest.connections.filter(item => usedConnectionKeys.has(item.connectionKey));
+    await writeManifest(active.manifestPath, active.manifest);
+}
+
+export async function removeSqlFileResource(resourceId: string, deleteProjectCopy = false): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const resource = active.manifest.sqlFiles.find(item => item.id === resourceId);
+    if (!resource) throw new Error('Không tìm thấy SQL Script trong Project.');
+    if (deleteProjectCopy && resource.mode === 'copy') {
+        const projectRoot = path.resolve(path.dirname(active.manifestPath));
+        const target = path.resolve(projectRoot, resource.path);
+        if (target !== projectRoot && target.startsWith(projectRoot + path.sep)) {
+            await fs.rm(target, { force: true });
+        }
+    }
+    active.manifest.sqlFiles = active.manifest.sqlFiles.filter(item => item.id !== resourceId);
+    await writeManifest(active.manifestPath, active.manifest);
+}
