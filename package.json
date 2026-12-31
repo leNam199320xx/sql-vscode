@@ -229,6 +229,11 @@
         "title": "SQL Server: Lịch sử truy vấn"
       },
       {
+        "command": "sql-table-reader.openQueryHistoryDashboard",
+        "title": "SQL: Query History & Favorites",
+        "icon": "$(history)"
+      },
+      {
         "command": "sql-table-reader.clearQueryHistory",
         "title": "SQL Server: Xóa lịch sử truy vấn"
       },
@@ -423,6 +428,11 @@
           "command": "sql-table-reader.openSqlScheduleDashboard",
           "when": "view == sqlConnectionsView",
           "group": "navigation@10"
+        },
+        {
+          "command": "sql-table-reader.openQueryHistoryDashboard",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@11"
         }
       ],
       "view/item/context": [
