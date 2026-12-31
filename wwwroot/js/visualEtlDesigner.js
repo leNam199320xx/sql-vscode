@@ -10,9 +10,9 @@
     };
     const labels = {
         source: 'Physical Source', transform: 'Transform', join: 'Join',
-        derivedSource: 'Derived Source', destination: 'Destination'
+        derivedSource: 'Derived Source', destination: 'Destination', subworkflowInput: 'Subworkflow Input', subworkflowOutput: 'Subworkflow Output'
     };
-    const symbols = { source: 'S', transform: 'T', join: 'J', derivedSource: 'D', destination: 'O' };
+    const symbols = { source: 'S', transform: 'T', join: 'J', derivedSource: 'D', destination: 'O', subworkflowInput: 'I', subworkflowOutput: 'O' };
 
     function makeId() {
         return window.crypto && window.crypto.randomUUID
@@ -86,6 +86,7 @@
         if (type === 'transform') return { operation: 'filter', filters: [], filterLogic: 'and' };
         if (type === 'join') return { joinType: 'inner', keys: [] };
         if (type === 'derivedSource') return { reuse: true, materialization: 'auto', description: '' };
+        if (type === 'subworkflowInput' || type === 'subworkflowOutput') return { portId: type === 'subworkflowInput' ? 'input-1' : 'output-1' };
         const provider = state.connections[0] ? state.connections[0].provider : 'mssql';
         return { connectionKey: state.connections[0] ? state.connections[0].connectionKey : '', schema: provider === 'mssql' ? 'dbo' : provider === 'postgres' ? 'public' : '', table: '', writeMode: 'append', batchSize: 500, keyColumns: [], columnMappings: [] };
     }
@@ -114,6 +115,7 @@
         if (node.type === 'transform') return 'Operation: ' + (config.operation || '—');
         if (node.type === 'join') return (config.joinType || 'inner').toUpperCase() + ' · ' + ((config.keys || []).length) + ' key(s)';
         if (node.type === 'derivedSource') return 'Materialization: ' + (config.materialization || 'auto');
+        if (node.type === 'subworkflowInput' || node.type === 'subworkflowOutput') return 'Port: ' + (config.portId || 'Chưa gán port');
         const connection = state.connections.find(item => item.connectionKey === config.connectionKey);
         return (connection ? connection.name : 'Chưa chọn Connection') + ' / ' + (config.schema || '') + '.' + (config.table || 'Chưa chọn bảng') + ' · ' + (config.writeMode || 'append');
     }
