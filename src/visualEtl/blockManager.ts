@@ -5,6 +5,7 @@ import { gzip, gunzip } from 'zlib';
 import { promisify } from 'util';
 import { getActiveProject } from '../projects/projectService.js';
 import { logVisualEtlBlockEvent } from './executionLogService.js';
+import type { VisualEtlExecutionEvent } from './executionLogTypes.js';
 import type {
     CreateVisualEtlBlockInput,
     VisualEtlBlockManagerOptions,
@@ -198,7 +199,7 @@ export class VisualEtlBlockManager {
     }
 
     private async log(
-        eventType: string,
+        eventType: Extract<VisualEtlExecutionEvent['eventType'], `block.${string}`>,
         message: string,
         block: VisualEtlDataBlock,
         consumerNodeId?: string
