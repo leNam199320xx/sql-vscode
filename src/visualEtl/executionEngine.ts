@@ -10,6 +10,7 @@ import {
 import { readPhysicalSourceToBlocks } from './sourceReader.js';
 import { executeVisualEtlTransform } from './transformEngine.js';
 import { executeVisualEtlDerivedSource } from './derivedSourceEngine.js';
+import { executeVisualEtlJoin } from './joinEngine.js';
 import { validateVisualEtlWorkflow } from './visualEtlService.js';
 import type { VisualEtlNode, VisualEtlWorkflow } from './types.js';
 
@@ -120,11 +121,25 @@ export async function executeVisualEtlWorkflow(
                 });
             } else if (node.type === 'derivedSource') {
                 result = await executeVisualEtlDerivedSource(workflow, node, inputBlocks, blockManager, run.runId);
+            } else if (node.type === 'join') {
+                const incomingNodeIds = [...new Set(incomingEdges.map(edge => edge.sourceNodeId))];
+                const leftNodeId = node.config.leftInputNodeId ?? incomingNodeIds[0];
+                const rightNodeId = node.config.rightInputNodeId ?? incomingNodeIds.find(id => id !== leftNodeId);
+                if (!leftNodeId || !rightNodeId || leftNodeId === rightNodeId) {
+                    throw new Error('Join cần xác định hai upstream node khác nhau cho nhánh Left và Right.');
+                }
+                result = await executeVisualEtlJoin(
+                    workflow,
+                    node,
+                    outputs.get(leftNodeId) ?? [],
+                    outputs.get(rightNodeId) ?? [],
+                    blockManager,
+                    run.runId,
+                    { outputBatchSize: options.outputBatchSize }
+                );
             } else {
                 result = await executeVisualEtlNodeWithLogging(workflow.id, run.runId, node, async () => {
-                    throw new Error(node.type === 'join'
-                        ? 'Join Engine chưa được triển khai.'
-                        : 'Destination Engine chưa được triển khai.');
+                    throw new Error('Destination Engine chưa được triển khai.');
                 });
             }
 
