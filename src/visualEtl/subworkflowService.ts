@@ -2,7 +2,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { getActiveProject } from '../projects/projectService.js';
-import { getVisualEtlWorkflow } from './visualEtlService.js';
+import { getVisualEtlWorkflow, validateVisualEtlWorkflow } from './visualEtlService.js';
 import type { VisualEtlSubworkflow, VisualEtlSubworkflowPort } from './types.js';
 
 async function getSubworkflowFolder(): Promise<string> {
