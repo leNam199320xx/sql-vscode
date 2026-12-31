@@ -39,6 +39,16 @@ Extension hỗ trợ kết nối, truy vấn và quản lý dữ liệu trên nh
 - Format câu SQL bằng `sql-formatter`.
 - Ghi nhận lịch sử truy vấn gồm trạng thái thành công, lỗi hoặc bị hủy.
 
+### Database Relationships & Schema Designer
+
+- Đọc **Foreign Key Relationship thật** trực tiếp từ metadata database; không suy luận quan hệ chỉ từ tên cột.
+- Hỗ trợ SQL Server, PostgreSQL, MySQL và SQLite thông qua metadata provider tương ứng.
+- Xem quan hệ theo từng bảng trong Schema Designer hoặc tải toàn bộ Foreign Key của database.
+- Hiển thị tên constraint, bảng/schema nguồn, các cột nguồn và bảng/schema đích cùng các cột được tham chiếu.
+- Hỗ trợ quan hệ composite Foreign Key (nhiều cặp cột trong cùng constraint) và nhiều Foreign Key cùng trỏ tới một bảng.
+- **Virtual Join** vẫn là cơ chế riêng: người dùng tự cấu hình lookup/hiển thị giá trị, không yêu cầu constraint Foreign Key trong database.
+- Schema Designer chỉ đọc metadata; không tạo, sửa hoặc xóa constraint trong database.
+
 ### Nhóm đối tượng nghiệp vụ
 
 - Tạo nhóm dùng chung cho nhiều kết nối.
