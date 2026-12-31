@@ -149,3 +149,10 @@ h1 { font-size: 19px; margin: 3px 0 2px; font-weight: 650; }
 
 .structured-config select[multiple] { min-height: 76px; padding: 5px; }
 .structured-config select[multiple] option { padding: 3px 5px; }
+
+/* Canvas navigation and editing controls */
+.zoom-label { min-width: 42px; text-align: center; font-size: 11px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
+.canvas-viewport { cursor: grab; }
+.canvas-viewport.panning { cursor: grabbing; user-select: none; }
+.canvas { transform-origin: 0 0; }
+.toolbar .button { white-space: nowrap; }
