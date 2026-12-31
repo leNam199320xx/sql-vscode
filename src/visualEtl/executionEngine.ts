@@ -11,6 +11,7 @@ import { readPhysicalSourceToBlocks } from './sourceReader.js';
 import { executeVisualEtlTransform } from './transformEngine.js';
 import { executeVisualEtlDerivedSource } from './derivedSourceEngine.js';
 import { executeVisualEtlJoin } from './joinEngine.js';
+import { executeVisualEtlDestination } from './destinationEngine.js';
 import { validateVisualEtlWorkflow } from './visualEtlService.js';
 import type { VisualEtlNode, VisualEtlWorkflow } from './types.js';
 
@@ -68,7 +69,7 @@ function getTopologicalOrder(workflow: VisualEtlWorkflow): VisualEtlNode[] {
 /**
  * Executes the currently supported Visual ETL DAG nodes in dependency order.
  * Every run has mandatory logs and one shared run-scoped block manager.
- * Join and Destination are deliberately rejected until their dedicated engines exist.
+ * Destination commits bounded batches (or one atomic Replace transaction).
  */
 export async function executeVisualEtlWorkflow(
     workflow: VisualEtlWorkflow,
@@ -137,10 +138,17 @@ export async function executeVisualEtlWorkflow(
                     run.runId,
                     { outputBatchSize: options.outputBatchSize, cancellationToken: options.cancellationToken }
                 );
+            } else if (node.type === 'destination') {
+                result = await executeVisualEtlDestination(
+                    workflow,
+                    node,
+                    inputBlocks,
+                    blockManager,
+                    run.runId,
+                    { cancellationToken: options.cancellationToken }
+                );
             } else {
-                result = await executeVisualEtlNodeWithLogging(workflow.id, run.runId, node, async () => {
-                    throw new Error('Destination Engine chưa được triển khai.');
-                });
+                throw new Error('Visual ETL node type không được hỗ trợ: ' + node.type);
             }
 
             outputs.set(node.id, result.blocks ?? []);
