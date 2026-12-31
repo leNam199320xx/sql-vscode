@@ -114,7 +114,7 @@ function matchesFilter(row: unknown[], columns: string[], filter: VisualEtlSourc
 }
 
 
-function evaluateArithmeticExpression(expression: string, row: unknown[], schema: VisualEtlDataColumn[]): number | null {
+function evaluateArithmeticExpression(expression: string, row: unknown[], schema: VisualEtlDataColumn[]): string | null {
     const tokens: string[] = [];
     const pattern = /\s*(\[[^\]]+\]|(?:\d+(?:\.\d*)?|\.\d+)|[A-Za-z_][A-Za-z0-9_]*|[()+*/-])/gy;
     let position = 0;
@@ -123,60 +123,88 @@ function evaluateArithmeticExpression(expression: string, row: unknown[], schema
         const match = pattern.exec(expression);
         if (!match) {
             if (!expression.slice(position).trim()) break;
-            throw new Error(`Biểu thức tính toán chứa ký tự không hỗ trợ tại vị trí ${position + 1}.`);
+            throw new Error(\`Biểu thức tính toán chứa ký tự không hỗ trợ tại vị trí \${position + 1}.\`);
         }
         tokens.push(match[1]);
         position = pattern.lastIndex;
     }
+    type DecimalValue = { integer: bigint; scale: number };
+    const align = (left: DecimalValue, right: DecimalValue): [bigint, bigint, number] => {
+        const scale = Math.max(left.scale, right.scale);
+        return [
+            left.integer * 10n ** BigInt(scale - left.scale),
+            right.integer * 10n ** BigInt(scale - right.scale),
+            scale
+        ];
+    };
+    const add = (left: DecimalValue, right: DecimalValue, subtract = false): DecimalValue => {
+        const [a, b, scale] = align(left, right);
+        return { integer: subtract ? a - b : a + b, scale };
+    };
+    const multiply = (left: DecimalValue, right: DecimalValue): DecimalValue => ({
+        integer: left.integer * right.integer,
+        scale: left.scale + right.scale
+    });
+    const divide = (left: DecimalValue, right: DecimalValue): DecimalValue => {
+        if (right.integer === 0n) throw new Error('Không thể chia cho 0 trong biểu thức tính toán.');
+        const precision = 10;
+        const numerator = left.integer * 10n ** BigInt(right.scale + precision);
+        const denominator = right.integer * 10n ** BigInt(left.scale);
+        const quotient = numerator / denominator;
+        const remainder = numerator % denominator;
+        const rounded = (remainder < 0n ? -remainder : remainder) * 2n >= (denominator < 0n ? -denominator : denominator)
+            ? quotient + ((numerator < 0n) !== (denominator < 0n) ? -1n : 1n)
+            : quotient;
+        return { integer: rounded, scale: precision };
+    };
     let cursor = 0;
-    const primary = (): number | null => {
+    const primary = (): DecimalValue | null => {
         const token = tokens[cursor++];
         if (token === undefined) throw new Error('Biểu thức tính toán chưa hoàn chỉnh.');
         if (token === '+') return primary();
         if (token === '-') {
             const value = primary();
-            return value === null ? null : -value;
+            return value === null ? null : { integer: -value.integer, scale: value.scale };
         }
         if (token === '(') {
             const value = additive();
             if (tokens[cursor++] !== ')') throw new Error('Thiếu dấu đóng ngoặc trong biểu thức.');
             return value;
         }
-        if (/^(?:\\d+(?:\\.\\d*)?|\\.\\d+)$/.test(token)) return Number(token);
+        if (/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(token)) return decimalParts(token);
         const columnName = token.startsWith('[') ? token.slice(1, -1) : token;
         const index = schema.findIndex(column => column.name === columnName);
-        if (index < 0) throw new Error(`Biểu thức tham chiếu cột không tồn tại: ${columnName}`);
+        if (index < 0) throw new Error(\`Biểu thức tham chiếu cột không tồn tại: \${columnName}\`);
         const raw = row[index];
         if (raw === null || raw === undefined) return null;
-        const value = Number(raw);
-        if (!Number.isFinite(value)) throw new Error(`Giá trị cột "${columnName}" không phải số.`);
+        const value = decimalParts(raw);
+        if (!value) throw new Error(\`Giá trị cột "\${columnName}" không phải số.\`);
         return value;
     };
-    const multiplicative = (): number | null => {
+    const multiplicative = (): DecimalValue | null => {
         let value = primary();
         while (tokens[cursor] === '*' || tokens[cursor] === '/') {
             const operator = tokens[cursor++];
             const right = primary();
             if (value === null || right === null) value = null;
-            else if (operator === '/' && right === 0) throw new Error('Không thể chia cho 0 trong biểu thức tính toán.');
-            else value = operator === '*' ? value * right : value / right;
+            else value = operator === '*' ? multiply(value, right) : divide(value, right);
         }
         return value;
     };
-    const additive = (): number | null => {
+    const additive = (): DecimalValue | null => {
         let value = multiplicative();
         while (tokens[cursor] === '+' || tokens[cursor] === '-') {
             const operator = tokens[cursor++];
             const right = multiplicative();
             if (value === null || right === null) value = null;
-            else value = operator === '+' ? value + right : value - right;
+            else value = add(value, right, operator === '-');
         }
         return value;
     };
     if (!tokens.length) throw new Error('Biểu thức tính toán không được để trống.');
     const result = additive();
     if (cursor !== tokens.length) throw new Error('Biểu thức tính toán không hợp lệ.');
-    return result;
+    return result ? decimalString(result.integer, result.scale) : null;
 }
 
 function getColumnIndexes(schema: VisualEtlDataColumn[], names: string[]): number[] {
