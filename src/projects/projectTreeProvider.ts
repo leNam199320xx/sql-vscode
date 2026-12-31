@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
+import * as fs from 'fs/promises';
 import {
     getActiveProject,
     getRecentProjects,
@@ -13,7 +14,7 @@ export class ProjectTreeItem extends vscode.TreeItem {
     constructor(
         label: string,
         collapsibleState: vscode.TreeItemCollapsibleState,
-        public readonly kind: 'project' | 'category' | 'table' | 'sqlFile' | 'legacyGroup' | 'recent',
+        public readonly kind: 'project' | 'category' | 'table' | 'sqlFile' | 'sqlFolder' | 'legacyGroup' | 'recent',
         public readonly payload?: ProjectTableResource | ProjectSqlResource | string,
         public readonly manifestPath?: string
     ) {
@@ -66,6 +67,11 @@ export class ProjectTreeItem extends vscode.TreeItem {
                     arguments: [vscode.Uri.file(target)]
                 };
             }
+        } else if (kind === 'sqlFolder') {
+            this.iconPath = new vscode.ThemeIcon('folder');
+            this.contextValue = 'sqlProjectSqlFolder';
+            this.id = `sqlProjectSqlFolder:${String(payload)}`;
+            this.tooltip = String(payload);
         } else {
             this.iconPath = new vscode.ThemeIcon('folder');
             this.contextValue = 'sqlProjectLegacyGroup';
@@ -129,15 +135,19 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
                 );
             }
             if (element.payload === 'sql') {
-                return active.manifest.sqlFiles.map(resource =>
-                    new ProjectTreeItem(resource.displayName, vscode.TreeItemCollapsibleState.None, 'sqlFile', resource, active.manifestPath)
-                );
+                return this.getSqlChildren(active.manifestPath, active.manifest, 'resources/sql');
             }
             if (element.payload === 'groups') {
                 return active.manifest.legacyGroups.map(name =>
                     new ProjectTreeItem(name, vscode.TreeItemCollapsibleState.Collapsed, 'legacyGroup', name, active.manifestPath)
                 );
             }
+        }
+
+        if (element.kind === 'sqlFolder') {
+            const active = await getActiveProject();
+            if (!active) return [];
+            return this.getSqlChildren(active.manifestPath, active.manifest, String(element.payload));
         }
 
         if (element.kind === 'legacyGroup') {
@@ -161,4 +171,43 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
         }
         return [];
     }
+    private async getSqlChildren(
+        manifestPath: string,
+        manifest: Awaited<ReturnType<typeof getActiveProject>> extends infer T ? NonNullable<T>['manifest'] : never,
+        relativeFolder: string
+    ): Promise<ProjectTreeItem[]> {
+        const projectRoot = path.dirname(manifestPath);
+        const folderPath = path.resolve(projectRoot, relativeFolder);
+        const folders = new Map<string, string>();
+        const files: ProjectSqlResource[] = [];
+        for (const resource of manifest.sqlFiles) {
+            if (resource.mode === 'link') {
+                if (relativeFolder === 'resources/sql') files.push(resource);
+                continue;
+            }
+            const normalized = resource.path.replace(/\\\\/g, '/');
+            const parent = path.posix.dirname(normalized);
+            if (parent === relativeFolder) {
+                files.push(resource);
+            } else if (parent.startsWith(relativeFolder + '/')) {
+                const child = parent.slice(relativeFolder.length + 1).split('/')[0];
+                folders.set(child, path.posix.join(relativeFolder, child));
+            }
+        }
+        try {
+            const entries = await fs.readdir(folderPath, { withFileTypes: true });
+            for (const entry of entries) {
+                if (entry.isDirectory()) folders.set(entry.name, path.posix.join(relativeFolder, entry.name));
+            }
+        } catch { /* The folder may not have been created yet. */ }
+        const folderItems = [...folders.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, rel]) =>
+            new ProjectTreeItem(name, vscode.TreeItemCollapsibleState.Collapsed, 'sqlFolder', rel, manifestPath)
+        );
+        const fileItems = files.sort((a, b) => a.displayName.localeCompare(b.displayName)).map(resource =>
+            new ProjectTreeItem(resource.displayName, vscode.TreeItemCollapsibleState.None, 'sqlFile', resource, manifestPath)
+        );
+        return [...folderItems, ...fileItems];
+    }
+
+
 }
