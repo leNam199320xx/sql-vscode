@@ -702,7 +702,7 @@
                 else {const dependent=state.workflow.nodes.find(item=>['join','destination'].includes(item.type)&&upstreamNodes(item).some(parent=>parent.id===message.nodeId));if(dependent&&state.selectedNodeId===dependent.id)renderProperties();}
             } else if(currentNode) requestNodeMetadata(currentNode);
         } else if (message.command === 'metadataError') {
-            state.metadataPending[message.nodeId]=null;
+            if(state.metadataPending[message.nodeId]===message.requestKey) state.metadataPending[message.nodeId]=null;
             const host=byId('structuredConfig');showStructuredError(host,message.message||'Không thể tải metadata.');
         } else if (message.command === 'saved') {
             clearDirty();
