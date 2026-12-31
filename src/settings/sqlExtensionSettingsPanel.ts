@@ -114,7 +114,7 @@ export function openSqlExtensionSettings(context: vscode.ExtensionContext): void
                 const result = await cleanupScheduleResults();
                 panel.webview.postMessage({ type: 'cleaned', ...result, stats: await getScheduleStorageStats() });
             } else if (message.type === 'openVsSettings') {
-                await vscode.commands.executeCommand('workbench.action.openSettings', '@ext:undefined_publisher.sql-vscode');
+                await vscode.commands.executeCommand('workbench.action.openSettings', 'sql-table-reader');
             }
         } catch (error) {
             panel.webview.postMessage({ type: 'error', message: error instanceof Error ? error.message : String(error) });
