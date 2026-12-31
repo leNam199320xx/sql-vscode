@@ -172,6 +172,228 @@
             svg.append(visible, hit);
         });
     }
+
+    function syncConfigEditor(node) {
+        byId('nodeConfig').value = JSON.stringify(node.config || {}, null, 2);
+        markDirty();
+        renderNodes();
+    }
+    function makeField(labelText, control) {
+        const wrap = document.createElement('div');
+        wrap.className = 'field';
+        const label = document.createElement('label');
+        label.textContent = labelText;
+        wrap.append(label, control);
+        return wrap;
+    }
+    function makeInput(value, type, onChange) {
+        const el = document.createElement('input');
+        el.className = 'input';
+        el.type = type || 'text';
+        el.value = value === undefined || value === null ? '' : String(value);
+        el.addEventListener('change', () => onChange(type === 'number' ? (el.value === '' ? undefined : Number(el.value)) : el.value));
+        return el;
+    }
+    function makeSelect(value, choices, onChange) {
+        const el = document.createElement('select');
+        el.className = 'input';
+        choices.forEach(([key, title]) => {
+            const option = document.createElement('option');
+            option.value = key;
+            option.textContent = title;
+            el.append(option);
+        });
+        el.value = value || choices[0][0];
+        el.addEventListener('change', () => onChange(el.value));
+        return el;
+    }
+    function makeTextarea(value, placeholder, onChange) {
+        const el = document.createElement('textarea');
+        el.className = 'input structured-textarea';
+        el.value = value || '';
+        el.placeholder = placeholder || '';
+        el.addEventListener('change', () => onChange(el.value));
+        return el;
+    }
+    function commitStructured(node) {
+        byId('nodeConfig').value = JSON.stringify(node.config || {}, null, 2);
+        markDirty();
+        renderNodes();
+    }
+    function renderFilterEditor(host, node, configKey) {
+        const config = node.config;
+        if (!Array.isArray(config[configKey])) config[configKey] = [];
+        const heading = document.createElement('div');
+        heading.className = 'subsection-title';
+        heading.textContent = 'Điều kiện lọc';
+        host.append(heading);
+        host.append(makeField('Ghép điều kiện', makeSelect(config.filterLogic || 'and', [['and','AND – tất cả đúng'],['or','OR – một điều kiện đúng']], value => {
+            config.filterLogic = value; commitStructured(node);
+        })));
+        const rows = document.createElement('div');
+        rows.className = 'repeat-list';
+        const renderRows = () => {
+            rows.replaceChildren();
+            config[configKey].forEach((filter, index) => {
+                const row = document.createElement('div');
+                row.className = 'repeat-card';
+                const column = makeInput(filter.column, 'text', value => { filter.column = value; commitStructured(node); });
+                column.placeholder = 'Tên cột';
+                const operator = makeSelect(filter.operator || 'eq', [
+                    ['eq','='],['neq','<>'],['gt','>'],['gte','>='],['lt','<'],['lte','<='],
+                    ['contains','Contains'],['startsWith','Starts with'],['endsWith','Ends with'],
+                    ['isNull','IS NULL'],['isNotNull','IS NOT NULL'],['in','IN'],['notIn','NOT IN'],['between','BETWEEN']
+                ], value => { filter.operator = value; commitStructured(node); renderRows(); });
+                const value = makeInput(filter.value, 'text', next => { filter.value = next; commitStructured(node); });
+                value.placeholder = 'Giá trị';
+                row.append(column, operator);
+                if (!['isNull','isNotNull'].includes(filter.operator)) row.append(value);
+                if (filter.operator === 'between') {
+                    const second = makeInput(filter.secondValue, 'text', next => { filter.secondValue = next; commitStructured(node); });
+                    second.placeholder = 'Giá trị đến';
+                    row.append(second);
+                }
+                if (filter.operator === 'in' || filter.operator === 'notIn') {
+                    const values = makeInput((filter.values || []).join(','), 'text', next => { filter.values = next.split(',').map(v => v.trim()).filter(Boolean); commitStructured(node); });
+                    values.placeholder = 'Danh sách, phân cách dấu phẩy';
+                    row.append(values);
+                }
+                const remove = document.createElement('button');
+                remove.className = 'button danger';
+                remove.type = 'button';
+                remove.textContent = 'Xóa';
+                remove.addEventListener('click', () => { config[configKey].splice(index,1); commitStructured(node); renderRows(); });
+                row.append(remove);
+                rows.append(row);
+            });
+        };
+        renderRows();
+        const add = document.createElement('button');
+        add.className = 'button secondary';
+        add.type = 'button';
+        add.textContent = '+ Thêm điều kiện';
+        add.addEventListener('click', () => {
+            config[configKey].push({ id: makeId(), column: '', operator: 'eq', value: '' });
+            commitStructured(node); renderRows();
+        });
+        host.append(rows, add);
+    }
+    function renderStructuredConfig(node) {
+        const host = byId('structuredConfig');
+        host.replaceChildren();
+        const config = node.config || (node.config = {});
+        const addTextList = (label, key, hint) => {
+            host.append(makeField(label, makeTextarea((config[key] || []).join('\n'), hint, value => {
+                config[key] = value.split(/\r?\n/).map(item => item.trim()).filter(Boolean);
+                commitStructured(node);
+            })));
+        };
+        const addNumber = (label, key, fallback, min, max) => {
+            const el = makeInput(config[key] ?? fallback, 'number', value => {
+                if (value !== undefined) config[key] = Math.max(min, Math.min(max, value));
+                commitStructured(node);
+            });
+            el.min = String(min); el.max = String(max);
+            host.append(makeField(label, el));
+        };
+        if (node.type === 'source') {
+            const resource = byId('sourceResource');
+            host.append(makeField('Table Resource', makeSelect(config.resourceId, state.resources.map(item => [item.id, item.connectionName + ' / ' + item.table]), value => {
+                config.resourceId = value; commitStructured(node);
+            })));
+            addTextList('Cột cần đọc (để trống = tất cả)', 'selectedColumns', 'Mỗi dòng một tên cột');
+            renderFilterEditor(host, node, 'filters');
+            addNumber('Giới hạn số dòng (0 = không giới hạn)', 'rowLimit', 0, 0, 100000000);
+            addNumber('Batch size', 'batchSize', 10000, 1, 100000);
+            host.append(makeField('Partition strategy', makeSelect(config.partition?.strategy || 'auto', [
+                ['auto','Auto'],['sequential','Sequential'],['keyset','Keyset (chưa hỗ trợ)'],['range','Range (chưa hỗ trợ)'],['hash','Hash (chưa hỗ trợ)']
+            ], value => { config.partition = { ...(config.partition || {}), strategy: value }; commitStructured(node); })));
+            addTextList('Order By (mỗi dòng: column ASC hoặc column DESC)', 'orderByText', 'Ví dụ: CreatedAt DESC');
+            if (config.orderBy && !config.orderByText) config.orderByText = config.orderBy.map(x => x.column + ' ' + x.direction.toUpperCase()).join('\n');
+            const orderField = host.lastElementChild;
+            const orderArea = orderField && orderField.querySelector('textarea');
+            if (orderArea) {
+                orderArea.value = config.orderByText || '';
+                orderArea.addEventListener('change', () => {
+                    config.orderBy = orderArea.value.split(/\r?\n/).map(line => {
+                        const parts = line.trim().split(/\s+/); return parts[0] ? { column: parts[0], direction: (parts[1] || 'asc').toLowerCase() === 'desc' ? 'desc' : 'asc' } : null;
+                    }).filter(Boolean);
+                    commitStructured(node);
+                });
+            }
+        } else if (node.type === 'transform') {
+            host.append(makeField('Operation', makeSelect(config.operation || 'filter', [
+                ['select','Select columns'],['filter','Filter rows'],['derive','Derived columns'],
+                ['aggregate','Aggregate / Group By'],['sort','Sort'],['customSql','Custom SQL (engine validation applies)']
+            ], value => { config.operation = value; commitStructured(node); renderStructuredConfig(node); })));
+            if (config.operation === 'select') addTextList('Columns', 'columns', 'Mỗi dòng một tên cột');
+            if (config.operation === 'filter') renderFilterEditor(host, node, 'filters');
+            if (config.operation === 'derive') {
+                const area = makeTextarea(JSON.stringify(config.derivedColumns || [], null, 2), '[{"outputColumn":"Total","expression":"Price * Qty"}]', value => {
+                    try { config.derivedColumns = JSON.parse(value || '[]'); commitStructured(node); } catch (error) { showStructuredError(host, error.message); }
+                });
+                host.append(makeField('Derived columns (JSON)', area));
+            }
+            if (config.operation === 'aggregate') {
+                addTextList('Group By columns', 'groupBy', 'Mỗi dòng một cột');
+                const area = makeTextarea(JSON.stringify(config.aggregates || [], null, 2), '[{"column":"Amount","operation":"sum","outputColumn":"Total"}]', value => {
+                    try { config.aggregates = JSON.parse(value || '[]'); commitStructured(node); } catch (error) { showStructuredError(host, error.message); }
+                });
+                host.append(makeField('Aggregates (JSON)', area));
+            }
+            if (config.operation === 'sort') {
+                const area = makeTextarea(JSON.stringify(config.sortBy || [], null, 2), '[{"column":"CreatedAt","direction":"desc"}]', value => {
+                    try { config.sortBy = JSON.parse(value || '[]'); commitStructured(node); } catch (error) { showStructuredError(host, error.message); }
+                });
+                host.append(makeField('Sort columns (JSON)', area));
+            }
+            if (config.operation === 'customSql') {
+                host.append(makeField('Expression', makeTextarea(config.expression || '', 'SQL expression', value => { config.expression = value; commitStructured(node); })));
+            }
+        } else if (node.type === 'join') {
+            host.append(makeField('Join type', makeSelect(config.joinType || 'inner', [['inner','Inner'],['left','Left'],['right','Right'],['full','Full']], value => { config.joinType = value; commitStructured(node); })));
+            const heading = document.createElement('div'); heading.className = 'subsection-title'; heading.textContent = 'Cặp khóa Join'; host.append(heading);
+            const rows = document.createElement('div'); rows.className = 'repeat-list';
+            const renderKeys = () => {
+                rows.replaceChildren();
+                (config.keys || []).forEach((key,index) => {
+                    const row = document.createElement('div'); row.className = 'repeat-card';
+                    const left = makeInput(key.leftColumn, 'text', value => { key.leftColumn=value; commitStructured(node); }); left.placeholder='Cột nhánh trái';
+                    const right = makeInput(key.rightColumn, 'text', value => { key.rightColumn=value; commitStructured(node); }); right.placeholder='Cột nhánh phải';
+                    const remove = document.createElement('button'); remove.className='button danger'; remove.textContent='Xóa';
+                    remove.addEventListener('click',()=>{config.keys.splice(index,1);commitStructured(node);renderKeys();});
+                    row.append(left,right,remove); rows.append(row);
+                });
+            };
+            renderKeys();
+            const add = document.createElement('button'); add.className='button secondary'; add.textContent='+ Thêm cặp khóa';
+            add.addEventListener('click',()=>{config.keys=config.keys||[];config.keys.push({leftColumn:'',rightColumn:''});commitStructured(node);renderKeys();});
+            host.append(rows,add);
+        } else if (node.type === 'derivedSource') {
+            host.append(makeField('Materialization', makeSelect(config.materialization || 'auto', [['auto','Auto'],['memory','Memory'],['disk','Disk']], value => { config.materialization=value; commitStructured(node); })));
+            const reuse = document.createElement('input'); reuse.type='checkbox'; reuse.checked=config.reuse !== false;
+            reuse.addEventListener('change',()=>{config.reuse=reuse.checked;commitStructured(node);});
+            host.append(makeField('Cho phép tái sử dụng', reuse));
+            host.append(makeField('Mô tả', makeInput(config.description || '', 'text', value=>{config.description=value;commitStructured(node);})));
+        } else if (node.type === 'destination') {
+            host.append(makeField('Connection đích', makeSelect(config.connectionKey, state.connections.map(item=>[item.connectionKey,item.name+' · '+item.provider]), value=>{config.connectionKey=value;commitStructured(node);})));
+            host.append(makeField('Schema', makeInput(config.schema || '', 'text', value=>{config.schema=value;commitStructured(node);})));
+            host.append(makeField('Table', makeInput(config.table || '', 'text', value=>{config.table=value;commitStructured(node);})));
+            host.append(makeField('Write mode', makeSelect(config.writeMode || 'append', [['append','Append'],['replace','Replace (xóa dữ liệu cũ)'],['upsert','Upsert']], value=>{config.writeMode=value;commitStructured(node);renderStructuredConfig(node);})));
+            addNumber('Batch size', 'batchSize', 500, 1, 10000);
+            if (config.writeMode === 'upsert') addTextList('Key columns', 'keyColumns', 'Mỗi dòng một cột khóa (Primary / Unique)');
+            const mapping = makeTextarea(JSON.stringify(config.columnMappings || [], null, 2), '[{"sourceColumn":"left.Id","targetColumn":"CustomerId"}]', value=>{
+                try { config.columnMappings=JSON.parse(value || '[]'); commitStructured(node); } catch(error) { showStructuredError(host,error.message); }
+            });
+            host.append(makeField('Column mappings (JSON)', mapping));
+        }
+    }
+    function showStructuredError(host, message) {
+        let error = host.querySelector('.structured-error');
+        if (!error) { error=document.createElement('div'); error.className='structured-error'; host.append(error); }
+        error.textContent=message;
+    }
+
     function renderProperties() {
         const node = state.workflow.nodes.find(item => item.id === state.selectedNodeId);
         byId('propertyEmpty').classList.toggle('hidden', Boolean(node));
@@ -205,6 +427,7 @@
             });
             select.value = node.config.connectionKey || '';
         }
+        renderStructuredConfig(node);
     }
     function render() {
         renderNodes();
