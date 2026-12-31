@@ -96,17 +96,18 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
                 });
                 return;
             }
-            if (!message.workflow || message.workflow.id !== workflowId) {
+            const workflowPayload = message.workflow;
+            if (!workflowPayload || workflowPayload.id !== workflowId) {
                 throw new Error('Workflow payload không hợp lệ.');
             }
             if (message.command === 'save') {
-                await saveVisualEtlWorkflow(message.workflow);
+                await saveVisualEtlWorkflow(workflowPayload);
                 await vscode.commands.executeCommand('sql-table-reader.refreshProjects');
                 await panel.webview.postMessage({ command: 'saved' });
                 return;
             }
             if (message.command === 'validate') {
-                const issues = await validateVisualEtlWorkflow(message.workflow);
+                const issues = await validateVisualEtlWorkflow(workflowPayload);
                 await panel.webview.postMessage({ command: 'validation', issues });
                 return;
             }
@@ -119,7 +120,7 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
                 const issues = await validateVisualEtlWorkflow(message.workflow);
                 await panel.webview.postMessage({ command: 'validation', issues });
                 if (issues.length) return;
-                const replaceTargets = getReplaceTargets(message.workflow);
+                const replaceTargets = getReplaceTargets(workflowPayload);
                 if (replaceTargets.length) {
                     const answer = await vscode.window.showWarningMessage(
                         'Replace sẽ xóa toàn bộ dữ liệu hiện có trong bảng đích trước khi nạp lại:\n' +
@@ -130,12 +131,12 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
                     );
                     if (answer !== 'Xóa và nạp lại') return;
                 }
-                await saveVisualEtlWorkflow(message.workflow);
+                await saveVisualEtlWorkflow(workflowPayload);
                 await vscode.commands.executeCommand('sql-table-reader.refreshProjects');
                 await panel.webview.postMessage({ command: 'saved' });
                 const result = await vscode.window.withProgress(
-                    { location: vscode.ProgressLocation.Notification, title: 'Visual ETL: ' + message.workflow.name, cancellable: true },
-                    (_progress, token) => executeVisualEtlWorkflow(message.workflow!, { triggeredBy: 'manual', cancellationToken: token })
+                    { location: vscode.ProgressLocation.Notification, title: 'Visual ETL: ' + workflowPayload.name, cancellable: true },
+                    (_progress, token) => executeVisualEtlWorkflow(workflowPayload, { triggeredBy: 'manual', cancellationToken: token })
                 );
                 await panel.webview.postMessage({ command: 'runResult', result });
                 return;
