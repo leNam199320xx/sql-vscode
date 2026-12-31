@@ -156,3 +156,7 @@ h1 { font-size: 19px; margin: 3px 0 2px; font-weight: 650; }
 .canvas-viewport.panning { cursor: grabbing; user-select: none; }
 .canvas { transform-origin: 0 0; }
 .toolbar .button { white-space: nowrap; }
+
+/* Multi-select, group movement and grid snapping */
+.selection-box{position:absolute;z-index:5;pointer-events:none;border:1px solid var(--vscode-focusBorder);background:rgba(80,140,220,.16)}
+#snapGridBtn.active{border-color:var(--vscode-focusBorder)}
