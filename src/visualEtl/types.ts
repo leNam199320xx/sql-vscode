@@ -1,4 +1,4 @@
-export type VisualEtlNodeType = 'source' | 'transform' | 'join' | 'derivedSource' | 'destination';
+export type VisualEtlNodeType = 'source' | 'transform' | 'join' | 'derivedSource' | 'destination' | 'subworkflowInput' | 'subworkflowOutput';
 
 export type VisualEtlFilterOperator =
     | 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte'
@@ -101,12 +101,27 @@ export interface VisualEtlDestinationNode extends VisualEtlNodeBase {
     };
 }
 
+
+/** Runtime boundary node: receives a parent-provided block stream for one input port. */
+export interface VisualEtlSubworkflowInputNode extends VisualEtlNodeBase {
+    type: 'subworkflowInput';
+    config: { portId: string };
+}
+
+/** Runtime boundary node: publishes its single upstream block stream as one output port. */
+export interface VisualEtlSubworkflowOutputNode extends VisualEtlNodeBase {
+    type: 'subworkflowOutput';
+    config: { portId: string };
+}
+
 export type VisualEtlNode =
     | VisualEtlSourceNode
     | VisualEtlTransformNode
     | VisualEtlJoinNode
     | VisualEtlDerivedSourceNode
-    | VisualEtlDestinationNode;
+    | VisualEtlDestinationNode
+    | VisualEtlSubworkflowInputNode
+    | VisualEtlSubworkflowOutputNode;
 
 export interface VisualEtlEdge {
     id: string;
