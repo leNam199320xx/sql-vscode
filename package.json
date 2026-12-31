@@ -318,6 +318,11 @@
         "command": "sql-table-reader.openSqlScheduleConfig",
         "title": "SQL: Cấu hình Schedule",
         "icon": "$(calendar-cog)"
+      },
+      {
+        "command": "sql-table-reader.openSqlScheduleDashboard",
+        "title": "SQL: Schedule Dashboard",
+        "icon": "$(dashboard)"
       }
     ],
     "menus": {
@@ -413,6 +418,11 @@
           "command": "sql-table-reader.openSqlScheduleConfig",
           "when": "view == sqlConnectionsView",
           "group": "navigation@9"
+        },
+        {
+          "command": "sql-table-reader.openSqlScheduleDashboard",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@10"
         }
       ],
       "view/item/context": [
