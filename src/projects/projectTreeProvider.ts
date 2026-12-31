@@ -31,12 +31,14 @@ export class ProjectTreeItem extends vscode.TreeItem {
             this.iconPath = new vscode.ThemeIcon('table');
             this.contextValue = 'sqlProjectTable';
             const resource = payload as ProjectTableResource;
+            this.id = `sqlProjectTable:${resource.id}`;
             this.description = resource.connectionName;
             this.tooltip = `${resource.connectionName} • ${resource.table}`;
         } else if (kind === 'sqlFile') {
             this.iconPath = new vscode.ThemeIcon('file-code');
             this.contextValue = 'sqlProjectSqlFile';
             const resource = payload as ProjectSqlResource;
+            this.id = `sqlProjectSqlFile:${resource.id}`;
             this.description = resource.mode === 'copy' ? 'Project copy' : 'Linked file';
             this.tooltip = resource.path;
             if (manifestPath) {
@@ -129,7 +131,8 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
                     member.objectType === 'sqlFile' ? 'sqlFile' : 'table',
                     member.objectType === 'sqlFile'
                         ? { id: `legacy-${member.table}`, displayName: path.basename(member.table), path: member.table, mode: 'link' }
-                        : { id: `legacy-${member.connectionKey}-${member.table}`, connectionKey: member.connectionKey, connectionName: member.connectionName, table: member.table, objectType: member.objectType ?? 'table' }
+                        : { id: `legacy-${member.connectionKey}-${member.table}`, connectionKey: member.connectionKey, connectionName: member.connectionName, table: member.table, objectType: member.objectType ?? 'table' },
+                    active.manifestPath
                 )
             );
         }
