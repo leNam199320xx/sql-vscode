@@ -44,6 +44,8 @@
         state.workflow = JSON.parse(snapshot);
         state.historyFuture.push(current);
         state.historyCurrent = JSON.stringify(state.workflow);
+        state.selectedNodeIds = state.selectedNodeIds.filter(id => state.workflow.nodes.some(node => node.id === id));
+        state.selectedNodeIds = state.selectedNodeIds.filter(id => state.workflow.nodes.some(node => node.id === id));
         state.selectedNodeId = state.workflow.nodes.some(node => node.id === state.selectedNodeId) ? state.selectedNodeId : null;
         state.selectedEdgeId = state.workflow.edges.some(edge => edge.id === state.selectedEdgeId) ? state.selectedEdgeId : null;
         state.connectMode = false;
@@ -206,6 +208,7 @@
     }
     function snapValue(value) { return state.snapToGrid ? Math.round(value / state.gridSize) * state.gridSize : value; }
     function startGroupDrag(event, nodeId) {
+        state.suppressNodeClick = false;
         if (event.button !== 0 || state.connectMode || !state.selectedNodeIds.includes(nodeId) || event.target.closest('.node-port')) return;
         const positions = new Map(state.selectedNodeIds.map(id => {
             const node = state.workflow.nodes.find(item => item.id === id);
@@ -229,7 +232,12 @@
     function endGroupDrag(event) {
         const drag=state.groupDrag; if(!drag || drag.pointerId!==event.pointerId)return;
         state.groupDrag=null; if(!drag.moved)return;
-        state.workflow.nodes.forEach(node=>{if(drag.positions.has(node.id))node.position={x:Math.max(20,snapValue(node.position.x)),y:Math.max(20,snapValue(node.position.y))};});
+        const anchorId=drag.positions.keys().next().value;
+        const anchor=drag.positions.get(anchorId);
+        const rawDx=(event.clientX-drag.startX)/state.zoom, rawDy=(event.clientY-drag.startY)/state.zoom;
+        const dx=state.snapToGrid?snapValue(anchor.x+rawDx)-anchor.x:rawDx;
+        const dy=state.snapToGrid?snapValue(anchor.y+rawDy)-anchor.y:rawDy;
+        state.workflow.nodes.forEach(node=>{const original=drag.positions.get(node.id);if(original)node.position={x:Math.max(20,original.x+dx),y:Math.max(20,original.y+dy)};});
         state.suppressNodeClick=true; markDirty(); renderNodes();
     }
     function beginBoxSelect(event) {
