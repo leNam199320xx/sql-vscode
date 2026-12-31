@@ -330,6 +330,45 @@ export async function moveProjectSqlResource(resourceId: string, destinationRela
     await writeManifest(active.manifestPath, active.manifest);
 }
 
+export async function renameProjectSqlFolder(folderRelativePath: string, newName: string): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const projectRoot = path.resolve(path.dirname(active.manifestPath));
+    const sqlRoot = path.resolve(projectRoot, 'resources', 'sql');
+    const source = path.resolve(projectRoot, folderRelativePath);
+    const safeName = path.basename(newName.trim()).replace(/[<>:"/\\|?*]/g, '-').replace(/[. ]+$/g, '');
+    if (!safeName || safeName === '.' || safeName === '..') throw new Error('Tên thư mục không hợp lệ.');
+    if (source === sqlRoot || !source.startsWith(sqlRoot + path.sep)) throw new Error('Không thể đổi tên thư mục SQL gốc.');
+    const target = path.join(path.dirname(source), safeName);
+    try { await fs.access(target); throw new Error('Tên thư mục đã tồn tại.'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    await fs.rename(source, target);
+    const oldPrefix = path.relative(projectRoot, source).split(path.sep).join('/') + '/';
+    const newPrefix = path.relative(projectRoot, target).split(path.sep).join('/') + '/';
+    for (const resource of active.manifest.sqlFiles) if (resource.mode === 'copy' && resource.path.startsWith(oldPrefix)) resource.path = newPrefix + resource.path.slice(oldPrefix.length);
+    await writeManifest(active.manifestPath, active.manifest);
+}
+
+export async function moveProjectSqlFolder(folderRelativePath: string, destinationRelativePath: string): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const projectRoot = path.resolve(path.dirname(active.manifestPath));
+    const sqlRoot = path.resolve(projectRoot, 'resources', 'sql');
+    const source = path.resolve(projectRoot, folderRelativePath);
+    const destination = path.resolve(projectRoot, destinationRelativePath);
+    if (source === sqlRoot || !source.startsWith(sqlRoot + path.sep) || (destination !== sqlRoot && !destination.startsWith(sqlRoot + path.sep))) throw new Error('Đường dẫn phải nằm trong resources/sql.');
+    if (destination === source || destination.startsWith(source + path.sep)) throw new Error('Không thể di chuyển thư mục vào chính nó hoặc thư mục con.');
+    const target = path.join(destination, path.basename(source));
+    try { await fs.access(target); throw new Error('Thư mục đích đã tồn tại.'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    await fs.mkdir(destination, { recursive: true });
+    await fs.rename(source, target);
+    const oldPrefix = path.relative(projectRoot, source).split(path.sep).join('/') + '/';
+    const newPrefix = path.relative(projectRoot, target).split(path.sep).join('/') + '/';
+    for (const resource of active.manifest.sqlFiles) if (resource.mode === 'copy' && resource.path.startsWith(oldPrefix)) resource.path = newPrefix + resource.path.slice(oldPrefix.length);
+    await writeManifest(active.manifestPath, active.manifest);
+}
+
 export async function removeProjectSqlFolder(folderRelativePath: string): Promise<number> {
     const active = await getActiveProject();
     if (!active) throw new Error('Hãy mở một Project trước.');
