@@ -75,6 +75,76 @@ async function nextRow(cursor: SortCursor): Promise<boolean> {
     return true;
 }
 
+
+async function mergeSortedRunFiles(runPaths: string[], outputPath: string, keys: SortKey[]): Promise<void> {
+    const cursors: SortCursor[] = [];
+    const heap: SortCursor[] = [];
+    const less = (a: SortCursor, b: SortCursor): boolean => {
+        const result = compareRows(a.row ?? [], b.row ?? [], keys);
+        return result < 0 || (result === 0 && a.runIndex < b.runIndex);
+    };
+    const push = (cursor: SortCursor): void => {
+        heap.push(cursor);
+        let index = heap.length - 1;
+        while (index > 0) {
+            const parent = Math.floor((index - 1) / 2);
+            if (!less(heap[index], heap[parent])) break;
+            [heap[index], heap[parent]] = [heap[parent], heap[index]];
+            index = parent;
+        }
+    };
+    const pop = (): SortCursor | undefined => {
+        if (!heap.length) return undefined;
+        const first = heap[0];
+        const last = heap.pop()!;
+        if (heap.length) {
+            heap[0] = last;
+            let index = 0;
+            while (true) {
+                const left = index * 2 + 1;
+                const right = left + 1;
+                let smallest = index;
+                if (left < heap.length && less(heap[left], heap[smallest])) smallest = left;
+                if (right < heap.length && less(heap[right], heap[smallest])) smallest = right;
+                if (smallest === index) break;
+                [heap[index], heap[smallest]] = [heap[smallest], heap[index]];
+                index = smallest;
+            }
+        }
+        return first;
+    };
+
+    try {
+        for (let index = 0; index < runPaths.length; index++) {
+            const reader = createInterface({ input: createReadStream(runPaths[index]), crlfDelay: Infinity });
+            const cursor: SortCursor = {
+                runIndex: index,
+                iterator: reader[Symbol.asyncIterator](),
+                close: () => reader.close()
+            };
+            if (await nextRow(cursor)) {
+                cursors.push(cursor);
+                push(cursor);
+            } else cursor.close();
+        }
+        let buffer: string[] = [];
+        await fs.writeFile(outputPath, '', 'utf8');
+        while (heap.length) {
+            const cursor = pop()!;
+            buffer.push(JSON.stringify(cursor.row));
+            if (buffer.length >= 1024) {
+                await fs.appendFile(outputPath, buffer.join('\n') + '\n', 'utf8');
+                buffer = [];
+            }
+            if (await nextRow(cursor)) push(cursor);
+            else cursor.close();
+        }
+        if (buffer.length) await fs.appendFile(outputPath, buffer.join('\n') + '\n', 'utf8');
+    } finally {
+        for (const cursor of cursors) cursor.close();
+    }
+}
+
 /**
  * External merge sort:
  * - sorts one input block at a time and persists each sorted run as JSONL;
@@ -156,9 +226,24 @@ export async function executeVisualEtlExternalSort(
             });
         }
 
-        for (let index = 0; index < runNumber; index++) {
-            const filePath = path.join(sortFolder, 'run-' + String(index + 1).padStart(6, '0') + '.jsonl');
-            const reader = createInterface({ input: createReadStream(filePath), crlfDelay: Infinity });
+        let mergePaths = Array.from({ length: runNumber }, (_, index) =>
+            path.join(sortFolder, 'run-' + String(index + 1).padStart(6, '0') + '.jsonl'));
+        let mergePass = 0;
+        const mergeFanIn = 32;
+        while (mergePaths.length > mergeFanIn) {
+            const nextPaths: string[] = [];
+            for (let offset = 0; offset < mergePaths.length; offset += mergeFanIn) {
+                const group = mergePaths.slice(offset, offset + mergeFanIn);
+                const outputPath = path.join(sortFolder, 'merge-' + mergePass + '-' + nextPaths.length + '.jsonl');
+                await mergeSortedRunFiles(group, outputPath, keys);
+                nextPaths.push(outputPath);
+                for (const oldPath of group) await fs.rm(oldPath, { force: true });
+            }
+            mergePaths = nextPaths;
+            mergePass++;
+        }
+        for (let index = 0; index < mergePaths.length; index++) {
+            const reader = createInterface({ input: createReadStream(mergePaths[index]), crlfDelay: Infinity });
             const cursor: SortCursor = {
                 runIndex: index,
                 iterator: reader[Symbol.asyncIterator](),
