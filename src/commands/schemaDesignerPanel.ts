@@ -1,0 +1,106 @@
+import * as vscode from 'vscode';
+import { selectDatabaseConfig, fetchTableList, fetchTableSchema, fetchPrimaryKeys, fetchForeignKeys, fetchIndexObjects } from '../sqlService';
+import type { NamedSqlConfig } from '../database/types';
+
+interface DesignerTable {
+    name: string;
+    columns: Array<{ name: string; type: string; nullable: boolean; identity: boolean; primaryKey: boolean }>;
+    foreignKeys: Array<{ name: string; columns: string[]; referencedSchema?: string; referencedTable: string; referencedColumns: string[] }>;
+    indexes: Array<{ name: string; columns: string[]; unique: boolean; primary: boolean }>;
+}
+
+export async function openSchemaDesigner(): Promise<void> {
+    const cfg = await selectDatabaseConfig();
+    if (!cfg) return;
+    const panel = vscode.window.createWebviewPanel('sqlSchemaDesigner', 'Database Schema Designer', vscode.ViewColumn.Active, {
+        enableScripts: true, retainContextWhenHidden: true
+    });
+    const tableNames = await fetchTableList(cfg);
+    panel.webview.html = renderHtml(panel.webview, cfg, tableNames);
+    panel.webview.onDidReceiveMessage(async message => {
+        if (message.command !== 'loadSchema') return;
+        const names = Array.isArray(message.tables)
+            ? message.tables.filter((name: unknown): name is string => typeof name === 'string').slice(0, 40)
+            : [];
+        if (!names.length) {
+            void panel.webview.postMessage({ command: 'schemaLoaded', tables: [], error: 'Chọn ít nhất một bảng.' });
+            return;
+        }
+        try {
+            const tables = await Promise.all(names.map(name => loadDesignerTable(cfg, name)));
+            void panel.webview.postMessage({ command: 'schemaLoaded', tables });
+        } catch (error) {
+            void panel.webview.postMessage({ command: 'schemaLoaded', tables: [], error: error instanceof Error ? error.message : String(error) });
+        }
+    });
+}
+
+async function loadDesignerTable(cfg: NamedSqlConfig, name: string): Promise<DesignerTable> {
+    const [schema, primaryKeys, foreignKeys, indexes] = await Promise.all([
+        fetchTableSchema(cfg, name), fetchPrimaryKeys(cfg, name), fetchForeignKeys(cfg, name), fetchIndexObjects(cfg, name)
+    ]);
+    const pkColumns = new Set(primaryKeys.map(column => column.toLowerCase()));
+    return {
+        name,
+        columns: schema.map(column => ({
+            name: column.columnName, type: column.dataType, nullable: column.isNullable,
+            identity: column.isIdentity, primaryKey: pkColumns.has(column.columnName.toLowerCase())
+        })),
+        foreignKeys: foreignKeys.map(fk => ({
+            name: fk.name, columns: fk.columns, referencedSchema: fk.referencedSchema,
+            referencedTable: fk.referencedTable, referencedColumns: fk.referencedColumns
+        })),
+        indexes: indexes.map(index => ({
+            name: index.name, columns: index.columns, unique: index.isUnique, primary: Boolean(index.isPrimary)
+        }))
+    };
+}
+
+function renderHtml(webview: vscode.Webview, cfg: NamedSqlConfig, tableNames: string[]): string {
+    const nonce = getNonce();
+    const provider = escapeHtml(cfg.provider ?? 'mssql');
+    const connection = escapeHtml(cfg.name || cfg.server || cfg.database);
+    const csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-" + nonce + "';";
+    return '<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8">' +
+    '<meta http-equiv="Content-Security-Policy" content="' + csp + '">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Database Schema Designer</title>' +
+    '<style>' +
+    ':root{color-scheme:light dark;font-family:var(--vscode-font-family);color:var(--vscode-foreground);background:var(--vscode-editor-background)}' +
+    '*{box-sizing:border-box}body{margin:0;padding:22px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}' +
+    'h1{font-size:21px;margin:0 0 5px}.muted{color:var(--vscode-descriptionForeground);font-size:12px}' +
+    '.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:20px 0}input,button{font:inherit;border-radius:5px;padding:8px 11px;border:1px solid var(--vscode-input-border);background:var(--vscode-input-background);color:var(--vscode-input-foreground)}' +
+    'input{min-width:230px}button{cursor:pointer;background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:0}button.secondary{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}' +
+    '.layout{display:grid;grid-template-columns:minmax(230px,290px) 1fr;gap:18px;min-height:65vh}.sidebar,.canvas{border:1px solid var(--vscode-panel-border);border-radius:9px;background:var(--vscode-sideBar-background);padding:14px;min-width:0}' +
+    '.sidebar h2,.canvas h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:0 0 12px}.table-list{max-height:62vh;overflow:auto}.table-option{display:flex;gap:8px;padding:7px 5px;border-bottom:1px solid var(--vscode-panel-border);font-size:13px;align-items:center}.table-option input{min-width:0}' +
+    '.canvas{background:var(--vscode-editor-background);overflow:auto}.empty{display:grid;place-items:center;min-height:50vh;color:var(--vscode-descriptionForeground);text-align:center}.diagram{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;padding:8px 2px}' +
+    '.entity{width:265px;flex:0 0 265px;border:1px solid var(--vscode-panel-border);border-radius:8px;overflow:hidden;background:var(--vscode-editorWidget-background);box-shadow:0 3px 12px #0002}.entity-head{padding:10px 12px;background:var(--vscode-titleBar-activeBackground);border-bottom:1px solid var(--vscode-panel-border);font-weight:600;display:flex;justify-content:space-between;gap:8px}' +
+    '.pill{font-size:10px;color:var(--vscode-descriptionForeground);font-weight:400}.col{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:6px;padding:6px 10px;border-bottom:1px solid var(--vscode-panel-border);font-size:12px}.col:last-child{border:0}.key{color:var(--vscode-charts-yellow);font-weight:700}.type{color:var(--vscode-descriptionForeground);font-size:11px}' +
+    '.relations{margin-top:18px;padding:12px;border:1px solid var(--vscode-panel-border);border-radius:8px}.relation{font-size:12px;padding:7px 0;border-bottom:1px solid var(--vscode-panel-border)}.relation:last-child{border:0}.status{margin:10px 0;color:var(--vscode-descriptionForeground);font-size:12px}.error{color:var(--vscode-errorForeground)}' +
+    '@media(max-width:760px){.layout{grid-template-columns:1fr}.table-list{max-height:30vh}.entity{width:100%;flex-basis:100%}}' +
+    '</style></head><body>' +
+    '<header class="top"><div><h1>Database Schema Designer</h1><div class="muted">' + connection + ' · ' + provider + ' · Chế độ xem metadata (read-only)</div></div><div class="muted">Tối đa 40 bảng mỗi lần dựng sơ đồ</div></header>' +
+    '<div class="toolbar"><input id="search" type="search" placeholder="Tìm bảng..."><button id="selectVisible" class="secondary">Chọn kết quả</button><button id="clear" class="secondary">Bỏ chọn</button><button id="build">Dựng sơ đồ</button></div>' +
+    '<div class="layout"><aside class="sidebar"><h2>Tables</h2><div id="tableList" class="table-list"></div></aside><main class="canvas"><h2>Schema diagram</h2><div id="status" class="status">Chọn bảng bên trái rồi nhấn Dựng sơ đồ.</div><div id="diagram" class="empty">Sơ đồ quan hệ sẽ hiển thị tại đây.</div><div id="relations"></div></main></div>' +
+    '<script nonce="' + nonce + '">' +
+    'const vscode=acquireVsCodeApi();const tableNames=' + JSON.stringify(tableNames) + ';' +
+    'const list=document.getElementById("tableList"),search=document.getElementById("search"),statusEl=document.getElementById("status"),diagram=document.getElementById("diagram"),relations=document.getElementById("relations");' +
+    'function esc(v){return String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]));}' +
+    'function renderList(){const q=search.value.trim().toLowerCase(),visible=tableNames.filter(n=>n.toLowerCase().includes(q));list.innerHTML=visible.map(name=>"<label class=\\"table-option\\"><input type=\\"checkbox\\" value=\\""+esc(name)+"\\"><span>"+esc(name)+"</span></label>").join("")||"<div class=\\"status\\">Không tìm thấy bảng.</div>";}' +
+    'renderList();search.addEventListener("input",renderList);' +
+    'document.getElementById("selectVisible").addEventListener("click",()=>list.querySelectorAll("input[type=checkbox]").forEach(x=>x.checked=true));' +
+    'document.getElementById("clear").addEventListener("click",()=>list.querySelectorAll("input[type=checkbox]").forEach(x=>x.checked=false));' +
+    'document.getElementById("build").addEventListener("click",()=>{const tables=[...list.querySelectorAll("input:checked")].map(x=>x.value);if(!tables.length){statusEl.textContent="Hãy chọn ít nhất một bảng.";return;}statusEl.textContent="Đang tải columns, keys, foreign keys và indexes...";diagram.className="";diagram.innerHTML="";vscode.postMessage({command:"loadSchema",tables});});' +
+    'window.addEventListener("message",event=>{const m=event.data;if(m.command!=="schemaLoaded")return;if(m.error){statusEl.className="status error";statusEl.textContent=m.error;return;}const tables=m.tables||[];statusEl.className="status";statusEl.textContent=tables.length+" bảng · "+tables.reduce((n,t)=>n+t.columns.length,0)+" cột";diagram.className="diagram";' +
+    'diagram.innerHTML=tables.map(t=>"<section class=\\"entity\\"><div class=\\"entity-head\\"><span>"+esc(t.name)+"</span><span class=\\"pill\\">"+t.columns.length+" cols</span></div>"+t.columns.map(c=>"<div class=\\"col\\"><span class=\\"key\\">"+(c.primaryKey?"PK":c.identity?"ID":"")+"</span><span>"+esc(c.name)+(c.nullable?"":" <b>*</b>")+"</span><span class=\\"type\\">"+esc(c.type)+"</span></div>").join("")+"<div class=\\"muted\\" style=\\"padding:8px 10px\\">"+t.indexes.length+" indexes · "+t.foreignKeys.length+" foreign keys</div></section>").join("");' +
+    'const known=new Set(tables.map(t=>t.name.toLowerCase())),links=[];tables.forEach(t=>(t.foreignKeys||[]).forEach(f=>{const target=(f.referencedSchema?f.referencedSchema+".":"")+f.referencedTable;links.push({source:t.name,target,columns:f.columns,refs:f.referencedColumns,inside:known.has(target.toLowerCase())||known.has(f.referencedTable.toLowerCase())});}));' +
+    'relations.innerHTML="<section class=\\"relations\\"><h2>Relationships</h2>"+(links.length?links.map(r=>"<div class=\\"relation\\">"+esc(r.source)+" ("+esc(r.columns.join(", "))+") → "+esc(r.target)+" ("+esc(r.refs.join(", "))+")"+(r.inside?"":" <span class=\\"pill\\">ngoài sơ đồ</span>")+"</div>").join(""):"<div class=\\"muted\\">Không tìm thấy foreign key được khai báo cho các bảng đã chọn.</div>")+"</section>";});' +
+    '</script></body></html>';
+}
+
+function escapeHtml(value: string): string {
+    return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
+}
+function getNonce(): string {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    return Array.from({ length: 32 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+}
