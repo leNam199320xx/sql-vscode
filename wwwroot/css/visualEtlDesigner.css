@@ -172,3 +172,15 @@ h1 { font-size: 19px; margin: 3px 0 2px; font-weight: 650; }
 .alignment-guide { position: absolute; background: var(--vscode-charts-red); opacity: .9; pointer-events: none; }
 .alignment-guide.vertical { top: 0; bottom: 0; width: 1px; }
 .alignment-guide.horizontal { left: 0; right: 0; height: 1px; }
+
+
+/* Smart alignment snapping and live spacing measurements */
+.alignment-guide-label, .spacing-guide-label {
+    position: absolute; z-index: 6; transform: translate(0, 0);
+    padding: 2px 5px; border-radius: 3px; white-space: nowrap;
+    color: var(--vscode-editor-background); background: var(--vscode-charts-red);
+    font-size: 10px; line-height: 1.35; font-variant-numeric: tabular-nums;
+}
+.spacing-guide { position: absolute; z-index: 5; pointer-events: none; }
+.spacing-guide.horizontal { height: 1px; border-top: 1px dashed var(--vscode-charts-orange); }
+.spacing-guide.vertical { width: 1px; border-left: 1px dashed var(--vscode-charts-orange); }
