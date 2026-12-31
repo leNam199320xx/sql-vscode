@@ -1022,3 +1022,66 @@ tr.selected-row td {
         display: none;
     }
 }
+
+
+/* Compact CRUD toolbar anchored directly below the data grid. */
+.grid-actions-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-height: 34px;
+    margin-top: 6px;
+    padding: 5px 7px;
+    background: var(--vscode-sideBar-background, var(--vscode-editorGroupHeader-tabsBackground));
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 5px;
+}
+
+.grid-actions-bar button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 25px;
+    padding: 3px 8px;
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 4px;
+    background: var(--vscode-button-secondaryBackground, #3a3d41);
+    color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+    font-size: 11px;
+    line-height: 1.2;
+}
+
+.grid-actions-bar button:hover {
+    background: var(--vscode-button-secondaryHoverBackground, #45494e);
+}
+
+.grid-actions-bar .btn-create {
+    border-color: transparent;
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+}
+
+.grid-actions-bar .btn-create:hover {
+    background: var(--vscode-button-hoverBackground);
+}
+
+.grid-actions-bar .btn-save {
+    display: none;
+    border-color: transparent;
+    background: var(--vscode-testing-iconPassed, #16825d);
+    color: #fff;
+    font-weight: 600;
+}
+
+.grid-actions-bar .btn-save:hover {
+    filter: brightness(1.08);
+}
+
+@media (max-width: 520px) {
+    .grid-actions-bar {
+        justify-content: flex-start;
+    }
+}
