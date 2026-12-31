@@ -81,15 +81,22 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
         vscode.commands.registerCommand('sql-table-reader.syncProjectTableMetadata', async (treeItem?: any) => {
             const resource = treeItem?.payload;
             if (treeItem?.kind !== 'table' || !resource?.id) return;
-            await vscode.window.withProgress({
-                location: vscode.ProgressLocation.Notification,
-                title: `Đồng bộ metadata: ${resource.table}`,
-                cancellable: false
-            }, () => syncProjectTableResource(resource.id));
-            refresh();
-            const updated = (await import('./projectService')).getActiveProject;
-            void updated;
-            vscode.window.showInformationMessage(`Đã đồng bộ metadata cho ${resource.table}.`);
+            try {
+                const updated = await vscode.window.withProgress({
+                    location: vscode.ProgressLocation.Notification,
+                    title: `Đồng bộ metadata: ${resource.table}`,
+                    cancellable: false
+                }, () => syncProjectTableResource(resource.id));
+                refresh();
+                const status = updated.metadata?.status;
+                if (status === 'ok') {
+                    vscode.window.showInformationMessage(`Đã đồng bộ metadata cho ${resource.table}.`);
+                } else {
+                    vscode.window.showWarningMessage(`Metadata ${resource.table}: ${updated.metadata?.message ?? status ?? 'Không xác định'}`);
+                }
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            }
         }),
         vscode.commands.registerCommand('sql-table-reader.syncAllProjectMetadata', async () => {
             try {
