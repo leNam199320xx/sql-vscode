@@ -150,10 +150,69 @@
             list.append(empty);
         }
     }
+    function ensureWorkflowGroups() {
+        if (!Array.isArray(state.workflow.groups)) state.workflow.groups = [];
+        return state.workflow.groups;
+    }
+    function groupForNode(node) {
+        return ensureWorkflowGroups().find(group => group.id === node.groupId) || null;
+    }
+    function groupNodes(groupId) {
+        return state.workflow.nodes.filter(node => node.groupId === groupId);
+    }
+    function groupBounds(nodes) {
+        const entries = nodes.map(node => ({ node, size: { width: 228, height: 110 } }));
+        return {
+            left: Math.min(...entries.map(item => item.node.position?.x || 0)) - 22,
+            top: Math.min(...entries.map(item => item.node.position?.y || 0)) - 34,
+            right: Math.max(...entries.map(item => (item.node.position?.x || 0) + item.size.width)) + 22,
+            bottom: Math.max(...entries.map(item => (item.node.position?.y || 0) + item.size.height)) + 22
+        };
+    }
+    function collapsedGroupPosition(group) {
+        const nodes = groupNodes(group.id);
+        if (!nodes.length) return { x: 20, y: 20 };
+        return { x: Math.max(20, Math.min(...nodes.map(node => node.position?.x || 0)) - 10),
+            y: Math.max(20, Math.min(...nodes.map(node => node.position?.y || 0)) - 10) };
+    }
+    function renderGroupFrames(layer) {
+        const groups = ensureWorkflowGroups();
+        groups.forEach(group => {
+            const nodes = groupNodes(group.id);
+            if (!nodes.length) return;
+            if (group.collapsed) {
+                const position = collapsedGroupPosition(group);
+                const proxy = document.createElement('div');
+                proxy.className = 'node-group-proxy';
+                proxy.style.left = position.x + 'px';
+                proxy.style.top = position.y + 'px';
+                const title = document.createElement('strong'); title.textContent = group.name;
+                const count = document.createElement('small'); count.textContent = nodes.length + ' nodes';
+                const toggle = document.createElement('button'); toggle.type = 'button'; toggle.textContent = 'Expand';
+                toggle.addEventListener('pointerdown', event => event.stopPropagation());
+                toggle.addEventListener('click', event => { event.stopPropagation(); group.collapsed = false; markDirty(); render(); });
+                proxy.append(title, count, toggle);
+                proxy.addEventListener('pointerdown', event => startGroupDrag(event, nodes[0].id));
+                proxy.addEventListener('click', event => { event.stopPropagation(); state.selectedNodeIds = nodes.map(node => node.id); state.selectedNodeId = nodes[0].id; render(); });
+                layer.append(proxy);
+            } else {
+                const bounds = groupBounds(nodes);
+                const frame = document.createElement('div');
+                frame.className = 'node-group-frame';
+                frame.style.left = bounds.left + 'px'; frame.style.top = bounds.top + 'px';
+                frame.style.width = (bounds.right - bounds.left) + 'px'; frame.style.height = (bounds.bottom - bounds.top) + 'px';
+                const title = document.createElement('span'); title.className = 'node-group-title'; title.textContent = group.name;
+                frame.append(title); layer.append(frame);
+            }
+        });
+    }
     function renderNodes() {
         const layer = byId('nodeLayer');
         layer.replaceChildren();
+        renderGroupFrames(layer);
         state.workflow.nodes.forEach(node => {
+            const group = groupForNode(node);
+            if (group?.collapsed) return;
             const card = document.createElement('article');
             card.className = 'node-card' + (state.selectedNodeIds.includes(node.id) || node.id === state.selectedNodeId ? ' selected' : '') +
                 (state.connectFrom === node.id ? ' connect-source' : '');
@@ -206,14 +265,22 @@
         canvas.style.width = Math.max(1800, maxX + 80) + 'px';
         canvas.style.height = Math.max(1200, maxY + 80) + 'px';
         byId('emptyCanvas').classList.toggle('hidden', state.workflow.nodes.length > 0);
-        byId('nodeCount').textContent = state.workflow.nodes.length + ' nodes · ' + state.workflow.edges.length + ' edges';
+        byId('nodeCount').textContent = state.workflow.nodes.length + ' nodes · ' + state.workflow.edges.length + ' edges · ' + ensureWorkflowGroups().length + ' groups';
         renderEdges();
     }
     function snapValue(value) { return state.snapToGrid ? Math.round(value / state.gridSize) * state.gridSize : value; }
     function startGroupDrag(event, nodeId) {
         state.suppressNodeClick = false;
         if (event.button !== 0 || state.connectMode || !state.selectedNodeIds.includes(nodeId) || event.target.closest('.node-port')) return;
-        const positions = new Map(state.selectedNodeIds.map(id => {
+        const draggedNode = state.workflow.nodes.find(item => item.id === nodeId);
+        const group = draggedNode ? groupForNode(draggedNode) : null;
+        const movingIds = group ? groupNodes(group.id).map(node => node.id) :
+            (state.selectedNodeIds.includes(nodeId) ? state.selectedNodeIds : [nodeId]);
+        if (!state.selectedNodeIds.includes(nodeId)) {
+            state.selectedNodeIds = movingIds;
+            state.selectedNodeId = nodeId;
+        }
+        const positions = new Map(movingIds.map(id => {
             const node = state.workflow.nodes.find(item => item.id === id);
             return [id, { x: node.position?.x || 0, y: node.position?.y || 0 }];
         }));
@@ -306,10 +373,14 @@
             const source = state.workflow.nodes.find(node => node.id === edge.sourceNodeId);
             const target = state.workflow.nodes.find(node => node.id === edge.targetNodeId);
             if (!source || !target) return;
-            const sx = (source.position.x || 0) + 228;
-            const sy = (source.position.y || 0) + 47;
-            const tx = target.position.x || 0;
-            const ty = (target.position.y || 0) + 47;
+            const sourceGroup = groupForNode(source), targetGroup = groupForNode(target);
+            const sourceCollapsed = sourceGroup?.collapsed ? collapsedGroupPosition(sourceGroup) : null;
+            const targetCollapsed = targetGroup?.collapsed ? collapsedGroupPosition(targetGroup) : null;
+            if (sourceCollapsed && targetCollapsed && sourceGroup.id === targetGroup.id) return;
+            const sx = sourceCollapsed ? sourceCollapsed.x + 250 : (source.position.x || 0) + 228;
+            const sy = sourceCollapsed ? sourceCollapsed.y + 35 : (source.position.y || 0) + 47;
+            const tx = targetCollapsed ? targetCollapsed.x : target.position.x || 0;
+            const ty = targetCollapsed ? targetCollapsed.y + 35 : (target.position.y || 0) + 47;
             const bend = Math.max(55, Math.abs(tx - sx) * .45);
             const d = 'M ' + sx + ' ' + sy + ' C ' + (sx + bend) + ' ' + sy + ', ' + (tx - bend) + ' ' + ty + ', ' + tx + ' ' + ty;
             const visible = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -663,6 +734,10 @@
         byId('propertyEmpty').classList.toggle('hidden', Boolean(node));
         byId('propertyEditor').classList.toggle('hidden', !node);
         byId('deleteEdgeBtn').disabled = !state.selectedEdgeId;
+        const selectedGroup = node ? groupForNode(node) : null;
+        byId('toggleGroupBtn').disabled = !selectedGroup;
+        byId('toggleGroupBtn').textContent = selectedGroup?.collapsed ? 'Expand' : 'Collapse';
+        byId('ungroupBtn').disabled = !selectedGroup;
         if (!node) return;
         byId('nodeName').value = node.name || '';
         byId('nodeConfig').value = JSON.stringify(node.config || {}, null, 2);
@@ -1039,6 +1114,32 @@
     byId('fitCanvasBtn').addEventListener('click', fitCanvas);
     byId('autoLayoutBtn').addEventListener('click', autoLayout);
     byId('snapGridBtn').addEventListener('click', () => { state.snapToGrid=!state.snapToGrid; byId('snapGridBtn').classList.toggle('active',state.snapToGrid); byId('snapGridBtn').setAttribute('aria-pressed',String(state.snapToGrid)); });
+    byId('createGroupBtn').addEventListener('click', () => {
+        const selected = state.workflow.nodes.filter(node => state.selectedNodeIds.includes(node.id));
+        if (selected.length < 2) { vscode.postMessage({ command: 'error', message: 'Hãy chọn ít nhất hai node để tạo nhóm.' }); return; }
+        const name = window.prompt('Tên nhóm node:', 'Nhóm mới');
+        if (!name || !name.trim()) return;
+        const groups = ensureWorkflowGroups();
+        const group = { id: makeId(), name: name.trim().slice(0, 100), collapsed: false };
+        groups.push(group);
+        selected.forEach(node => { node.groupId = group.id; });
+        markDirty(); render();
+    });
+    byId('toggleGroupBtn').addEventListener('click', () => {
+        const node = state.workflow.nodes.find(item => item.id === state.selectedNodeId);
+        const group = node ? groupForNode(node) : null;
+        if (!group) return;
+        group.collapsed = !group.collapsed;
+        markDirty(); render();
+    });
+    byId('ungroupBtn').addEventListener('click', () => {
+        const node = state.workflow.nodes.find(item => item.id === state.selectedNodeId);
+        const group = node ? groupForNode(node) : null;
+        if (!group) return;
+        groupNodes(group.id).forEach(item => { delete item.groupId; });
+        state.workflow.groups = ensureWorkflowGroups().filter(item => item.id !== group.id);
+        markDirty(); render();
+    });
     byId('alignBtn').addEventListener('click', () => {
         const action = byId('alignAction').value;
         if (state.selectedNodeIds.length < 2) return;
@@ -1113,6 +1214,7 @@
         const message = event.data;
         if (message.command === 'init') {
             state.workflow = message.workflow;
+            ensureWorkflowGroups();
             state.resources = message.resources || [];
             state.connections = message.connections || [];
             state.metadataByNode = {};
