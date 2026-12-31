@@ -24,6 +24,8 @@ export interface VirtualJoinConfig {
     database?: string;
     column?: string;
     displayColumn?: string;
+    /** Stable connection key for a target provider connection. */
+    targetConnection?: string;
 }
 
 export interface ObjectDisplayLabel {
@@ -176,7 +178,7 @@ function parseColumnLabels(
             }
 
             const join = virtualJoin as Record<string, unknown>;
-            for (const property of ['table', 'database', 'column', 'displayColumn'] as const) {
+            for (const property of ['table', 'database', 'column', 'displayColumn', 'targetConnection'] as const) {
                 if (
                     join[property] !== undefined &&
                     (typeof join[property] !== 'string' || !join[property].trim())
@@ -203,6 +205,9 @@ function parseColumnLabels(
                     : undefined,
                 displayColumn: typeof join.displayColumn === 'string'
                     ? join.displayColumn.trim()
+                    : undefined,
+                targetConnection: typeof join.targetConnection === 'string'
+                    ? join.targetConnection.trim()
                     : undefined
             };
         }
