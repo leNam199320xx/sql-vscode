@@ -3,6 +3,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { GroupMember, getGroups } from '../database/tableGroups';
+import type { NamedSqlConfig } from '../database/types.js';
 
 export interface ProjectConnectionRef {
     id: string;
@@ -16,6 +17,15 @@ export interface ProjectTableResource {
     connectionName: string;
     table: string;
     objectType: 'table' | 'view' | 'procedure';
+    metadata?: {
+        status: 'ok' | 'missing-connection' | 'missing-object' | 'error';
+        syncedAt: string;
+        message?: string;
+        columns?: Array<{ columnName: string; dataType: string; isNullable: boolean; isIdentity: boolean; isComputed?: boolean; hasDefault?: boolean; isRowVersion?: boolean; maxLength?: number | null }>;
+        primaryKeys?: string[];
+        foreignKeys?: Array<{ name: string; columns: string[]; referencedSchema?: string; referencedTable?: string; referencedColumns?: string[] }>;
+        indexes?: Array<{ name: string; columns: string[]; isUnique: boolean; isPrimary: boolean }>;
+    };
 }
 
 export interface ProjectSqlResource {
@@ -282,4 +292,102 @@ export async function removeSqlFileResource(resourceId: string, deleteProjectCop
     }
     active.manifest.sqlFiles = active.manifest.sqlFiles.filter(item => item.id !== resourceId);
     await writeManifest(active.manifestPath, active.manifest);
+}
+
+
+/**
+ * Đối chiếu một resource với cấu hình kết nối hiện tại và đồng bộ metadata chỉ đọc.
+ * Không thực thi DDL/DML trên database.
+ */
+export async function syncProjectTableResource(resourceId: string): Promise<ProjectTableResource> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const resource = active.manifest.tables.find(item => item.id === resourceId);
+    if (!resource) throw new Error('Không tìm thấy tài nguyên trong Project.');
+
+    const [{ loadConfigsFromFile }, { getConnectionKey }, sqlService] = await Promise.all([
+        import('../database/configService.js'),
+        import('../database/connectionPool.js'),
+        import('../sqlService.js')
+    ]);
+    const cfg = (loadConfigsFromFile() as NamedSqlConfig[]).find(
+        item => getConnectionKey(item) === resource.connectionKey
+    );
+
+    const syncedAt = new Date().toISOString();
+    if (!cfg) {
+        resource.metadata = {
+            status: 'missing-connection',
+            syncedAt,
+            message: 'Không tìm thấy cấu hình kết nối tương ứng trong VS Code Settings.'
+        };
+        await writeManifest(active.manifestPath, active.manifest);
+        return resource;
+    }
+
+    try {
+        if (resource.objectType === 'table') {
+            const objects = await sqlService.fetchTableList(cfg);
+            const exists = objects.some(name => normalizeProjectObjectName(name) === normalizeProjectObjectName(resource.table));
+            if (!exists) {
+                resource.metadata = { status: 'missing-object', syncedAt, message: 'Table không còn tồn tại hoặc không có quyền xem.' };
+            } else {
+                const [columns, primaryKeys, foreignKeys, indexes] = await Promise.all([
+                    sqlService.fetchTableSchema(cfg, resource.table),
+                    sqlService.fetchPrimaryKeys(cfg, resource.table),
+                    sqlService.fetchForeignKeys(cfg, resource.table),
+                    sqlService.fetchIndexObjects(cfg, resource.table)
+                ]);
+                resource.metadata = {
+                    status: 'ok',
+                    syncedAt,
+                    columns,
+                    primaryKeys,
+                    foreignKeys: foreignKeys as ProjectTableResource['metadata'] extends infer M ? any[] : never,
+                    indexes
+                };
+            }
+        } else if (resource.objectType === 'view') {
+            const objects = await sqlService.fetchViewList(cfg);
+            const exists = objects.some(name => normalizeProjectObjectName(name) === normalizeProjectObjectName(resource.table));
+            resource.metadata = exists
+                ? { status: 'ok', syncedAt, message: 'View tồn tại. Metadata cột chi tiết chưa được lưu trong phiên bản này.' }
+                : { status: 'missing-object', syncedAt, message: 'View không còn tồn tại hoặc không có quyền xem.' };
+        } else {
+            const objects = await sqlService.fetchStoredProcedureList(cfg);
+            const exists = objects.some(name => normalizeProjectObjectName(name) === normalizeProjectObjectName(resource.table));
+            resource.metadata = exists
+                ? { status: 'ok', syncedAt, message: 'Stored Procedure tồn tại.' }
+                : { status: 'missing-object', syncedAt, message: 'Stored Procedure không còn tồn tại hoặc không có quyền xem.' };
+        }
+    } catch (error) {
+        resource.metadata = {
+            status: 'error',
+            syncedAt,
+            message: error instanceof Error ? error.message : String(error)
+        };
+    }
+
+    await writeManifest(active.manifestPath, active.manifest);
+    return resource;
+}
+
+function normalizeProjectObjectName(value: string): string {
+    return value.replace(/[\\[\\]`"]/g, '').replace(/\\s*\\.\\s*/g, '.').trim().toLowerCase();
+}
+
+export async function syncAllProjectTableResources(): Promise<{ total: number; ok: number; missing: number; errors: number }> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    let ok = 0;
+    let missing = 0;
+    let errors = 0;
+    for (const resource of active.manifest.tables) {
+        await syncProjectTableResource(resource.id);
+        const status = (await getActiveProject())?.manifest.tables.find(item => item.id === resource.id)?.metadata?.status;
+        if (status === 'ok') ok++;
+        else if (status === 'missing-connection' || status === 'missing-object') missing++;
+        else errors++;
+    }
+    return { total: active.manifest.tables.length, ok, missing, errors };
 }
