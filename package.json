@@ -172,6 +172,11 @@
         "icon": "$(gear)"
       },
       {
+        "command": "sql-table-reader.openExtensionSettings",
+        "title": "SQL: Extension Settings",
+        "icon": "$(settings-gear)"
+      },
+      {
         "command": "sql-table-reader.openDisplayLabels",
         "title": "SQL Server: Cấu hình nhãn cột và giá trị",
         "icon": "$(symbol-string)"
