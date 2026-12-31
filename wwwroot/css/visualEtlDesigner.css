@@ -138,3 +138,11 @@ h1 { font-size: 19px; margin: 3px 0 2px; font-weight: 650; }
     .workspace { grid-template-columns: 190px minmax(360px, 1fr); }
     .properties { grid-column: 1 / -1; min-height: 260px; }
 }
+
+.structured-config { border-bottom: 1px solid var(--vscode-panel-border); margin-bottom: 14px; padding-bottom: 8px; }
+.subsection-title { font-size: 11px; font-weight: 700; margin: 12px 0 8px; color: var(--vscode-foreground); }
+.repeat-list { display: flex; flex-direction: column; gap: 7px; margin-bottom: 8px; }
+.repeat-card { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 6px; padding: 8px; border: 1px solid var(--vscode-panel-border); border-radius: 6px; }
+.repeat-card .button { grid-column: 1 / -1; justify-self: end; padding: 4px 9px; }
+.structured-textarea { min-height: 68px; resize: vertical; font-family: var(--vscode-editor-font-family); font-size: 11px; }
+.structured-error { color: var(--vscode-errorForeground); font-size: 11px; padding: 6px 0; }
