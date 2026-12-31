@@ -6,7 +6,6 @@ import {
     getSqlSchedules,
     runSqlScheduleNow,
     updateSqlSchedule,
-    type SqlSchedule,
     type SqlScheduleRun
 } from './sqlScheduler';
 
@@ -18,13 +17,6 @@ function escapeHtml(value: string): string {
 
 function safeJson(value: unknown): string {
     return (JSON.stringify(value) ?? 'null').replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
-}
-
-function scheduleLabel(item: SqlSchedule): string {
-    if (item.kind === 'interval') return `Mỗi ${item.intervalMinutes ?? 5} phút`;
-    if (item.kind === 'daily') return `Hằng ngày · ${item.time ?? '09:00'}`;
-    if (item.kind === 'weekly') return `Hằng tuần · ${item.time ?? '09:00'}`;
-    return `Một lần · ${item.runAt ? new Date(item.runAt).toLocaleString() : 'Chưa đặt giờ'}`;
 }
 
 function renderHtml(nonce: string, schedules: SqlSchedule[], history: SqlScheduleRun[]): string {
