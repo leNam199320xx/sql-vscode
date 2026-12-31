@@ -17,7 +17,7 @@ function escapeHtml(value: string): string {
 }
 
 function safeJson(value: unknown): string {
-    return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+    return (JSON.stringify(value) ?? 'null').replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 }
 
 function scheduleLabel(item: SqlSchedule): string {
@@ -87,6 +87,7 @@ $('clearHistory').onclick=()=>{if(confirm('Xóa toàn bộ lịch sử thực th
 $('historyFilter').onchange=render;
 window.addEventListener('message',event=>{if(event.data.type==='data'){schedules=event.data.schedules;history=event.data.history;render()}});
 render();
+setInterval(()=>vscode.postMessage({type:'refresh'}),15000);
 </script></body></html>`;
 }
 
