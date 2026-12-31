@@ -4,7 +4,7 @@ import { getVisualEtlRunDetails, listVisualEtlRuns } from './executionLogService
 import { executeVisualEtlWorkflow } from './executionEngine.js';
 import { openVisualEtlDesigner } from './visualEtlDesignerPanel.js';
 import type { VisualEtlDestinationNode } from './types.js';
-import { createVisualEtlSubworkflow, deleteVisualEtlSubworkflow, getVisualEtlSubworkflow, listVisualEtlSubworkflows, renameVisualEtlSubworkflow } from './subworkflowService.js';
+import { createVisualEtlSubworkflow, deleteVisualEtlSubworkflow, getVisualEtlSubworkflow, listVisualEtlSubworkflows, renameVisualEtlSubworkflow, validateVisualEtlSubworkflow } from './subworkflowService.js';
 
 export function registerVisualEtlCommands(context: vscode.ExtensionContext, refresh: () => void): void {
     context.subscriptions.push(
@@ -37,6 +37,35 @@ export function registerVisualEtlCommands(context: vscode.ExtensionContext, refr
                 const file = await getVisualEtlSubworkflow(id);
                 await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file.filePath));
             } catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.validateVisualEtlSubworkflow', async (treeItem?: any) => {
+            try {
+                let subworkflowId = treeItem?.payload?.id as string | undefined;
+                if (!subworkflowId) {
+                    const items = await listVisualEtlSubworkflows();
+                    const picked = await vscode.window.showQuickPick(
+                        items.map(item => ({ label: item.name, description: 'v' + item.version, value: item.id })),
+                        { placeHolder: 'Chọn Subworkflow cần kiểm tra' }
+                    );
+                    subworkflowId = picked?.value;
+                }
+                if (!subworkflowId) return;
+                const { subworkflow } = await getVisualEtlSubworkflow(subworkflowId);
+                const issues = await validateVisualEtlSubworkflow(subworkflow);
+                if (!issues.length) {
+                    vscode.window.showInformationMessage('Subworkflow contract và Workflow snapshot hợp lệ về cấu trúc. Execution binding chưa được bật.');
+                    return;
+                }
+                const rows = issues.map(issue => ({
+                    label: '$(warning) ' + issue.message,
+                    description: issue.portId || issue.nodeId || issue.code
+                }));
+                await vscode.window.showQuickPick(rows, {
+                    title: 'Subworkflow validation: ' + issues.length + ' vấn đề'
+                });
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            }
         }),
         vscode.commands.registerCommand('sql-table-reader.renameVisualEtlSubworkflow', async (treeItem?: any) => {
             const item = treeItem?.payload;
