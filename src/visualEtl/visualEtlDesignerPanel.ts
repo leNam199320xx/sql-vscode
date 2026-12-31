@@ -3,7 +3,9 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { getActiveProject } from '../projects/projectService.js';
 import { loadConfigsFromFile } from '../database/configService.js';
-import { getConnectionKey } from '../database/connectionPool.js';
+import { getConnectionKey, withDatabase } from '../database/connectionPool.js';
+import { createProvider } from '../database/providers/ProviderFactory.js';
+import { resolveProviderType, toProviderConfig } from '../database/providerAdapters.js';
 import { getVisualEtlWorkflow, saveVisualEtlWorkflow, validateVisualEtlWorkflow } from './visualEtlService.js';
 import { executeVisualEtlWorkflow } from './executionEngine.js';
 import type { VisualEtlWorkflow } from './types.js';
@@ -51,6 +53,60 @@ function getDesignerConnections(project: NonNullable<Awaited<ReturnType<typeof g
             database: config.database ?? ''
         } : undefined;
     }).filter((item): item is NonNullable<typeof item> => Boolean(item));
+}
+
+
+async function getDesignerNodeMetadata(
+    project: NonNullable<Awaited<ReturnType<typeof getActiveProject>>>,
+    workflow: VisualEtlWorkflow,
+    nodeId: string
+): Promise<{ columns: Array<{ name: string; dataType: string; isNullable: boolean; isPrimaryKey: boolean }>; primaryKeys: string[][]; uniqueIndexes: Array<{ name: string; columns: string[] }> }> {
+    const node = workflow.nodes.find(item => item.id === nodeId);
+    if (!node) throw new Error('Không tìm thấy node cần đọc metadata.');
+    let connectionKey = '';
+    let tableName = '';
+    let schema = '';
+    if (node.type === 'source') {
+        const resource = project.manifest.tables.find(item => item.id === node.config.resourceId);
+        if (!resource || resource.objectType !== 'table') throw new Error('Source chưa tham chiếu Table Resource hợp lệ.');
+        connectionKey = resource.connectionKey;
+        const parts = resource.table.split('.');
+        tableName = parts.pop() || '';
+        schema = parts.pop() || '';
+    } else if (node.type === 'destination') {
+        connectionKey = node.config.connectionKey || '';
+        tableName = node.config.table || '';
+        schema = node.config.schema || '';
+    } else {
+        throw new Error('Metadata trực tiếp chỉ hỗ trợ Source và Destination.');
+    }
+    if (!connectionKey || !tableName) throw new Error('Cần chọn Connection và Table trước khi đọc metadata.');
+    if (!project.manifest.connections.some(item => item.connectionKey === connectionKey)) {
+        throw new Error('Connection chưa được thêm vào Project.');
+    }
+    const raw = loadConfigsFromFile().find(item => getConnectionKey(item) === connectionKey);
+    if (!raw) throw new Error('Không tìm thấy cấu hình Connection.');
+    const config = await withDatabase(raw, raw.database || '');
+    const providerType = resolveProviderType(config);
+    const provider = createProvider(toProviderConfig(config) as any);
+    try {
+        await provider.connect();
+        const [columns, primaryKeys, indexes] = await Promise.all([
+            provider.getColumns(tableName, schema || undefined),
+            provider.getPrimaryKeys(tableName, schema || undefined),
+            provider.getIndexes(tableName, schema || undefined)
+        ]);
+        return {
+            columns: columns.map(column => ({
+                name: column.name, dataType: column.dataType,
+                isNullable: column.isNullable, isPrimaryKey: column.isPrimaryKey
+            })),
+            primaryKeys: primaryKeys.map(item => item.columns),
+            uniqueIndexes: indexes.filter(item => item.isUnique && !item.isPartial).map(item => ({ name: item.name, columns: item.columns }))
+        };
+    } finally {
+        if (providerType !== 'mssql') await provider.disconnect().catch(() => undefined);
+    }
 }
 
 function getReplaceTargets(workflow: VisualEtlWorkflow): string[] {
@@ -102,6 +158,15 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
             const workflowPayload = message.workflow;
             if (!workflowPayload || workflowPayload.id !== workflowId) {
                 throw new Error('Workflow payload không hợp lệ.');
+            }
+            if (message.command === 'getMetadata') {
+                const currentProject = await getActiveProject();
+                if (!currentProject || path.resolve(currentProject.manifestPath) !== path.resolve(project.manifestPath)) {
+                    throw new Error('Project hiện tại đã thay đổi.');
+                }
+                const metadata = await getDesignerNodeMetadata(currentProject, workflowPayload, String(message.nodeId || ''));
+                await panel.webview.postMessage({ command: 'metadataResult', nodeId: message.nodeId, metadata });
+                return;
             }
             if (message.command === 'save') {
                 await saveVisualEtlWorkflow(workflowPayload);
