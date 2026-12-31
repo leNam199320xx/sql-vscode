@@ -39,7 +39,9 @@ export interface VisualEtlExecutionEvent {
     eventType:
         | 'run.started' | 'run.completed' | 'run.failed' | 'run.cancelled'
         | 'node.started' | 'node.completed' | 'node.failed' | 'node.skipped'
-        | 'node.progress' | 'node.log';
+        | 'node.progress' | 'node.log'
+        | 'block.created' | 'block.read' | 'block.spilled'
+        | 'block.consumer.acknowledged' | 'block.released' | 'block.run.cleanup';
     level: VisualEtlLogLevel;
     message: string;
     nodeId?: string;
