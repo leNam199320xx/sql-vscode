@@ -9,6 +9,7 @@ export class VisualEtlPartitionManager {
     private rows: unknown[][] = [];
     private partitionNumber = 0;
     private totalRows = 0;
+    private readonly createdBlocks: VisualEtlDataBlock[] = [];
 
     constructor(
         private readonly blocks: VisualEtlBlockManager,
@@ -36,7 +37,7 @@ export class VisualEtlPartitionManager {
         const rows = this.rows;
         this.rows = [];
         this.partitionNumber++;
-        return this.blocks.createBlock({
+        const block = await this.blocks.createBlock({
             workflowId: this.workflowId,
             runId: this.runId,
             producerNodeId: this.producerNodeId,
@@ -45,6 +46,8 @@ export class VisualEtlPartitionManager {
             rows,
             consumerNodeIds: this.consumerNodeIds
         });
+        this.createdBlocks.push(block);
+        return block;
     }
 
     getRowsRead(): number {
@@ -53,5 +56,13 @@ export class VisualEtlPartitionManager {
 
     getBlockCount(): number {
         return this.partitionNumber;
+    }
+
+    getCreatedBlocks(): VisualEtlDataBlock[] {
+        return this.createdBlocks.map(block => ({
+            ...block,
+            schema: block.schema.map(column => ({ ...column })),
+            consumers: block.consumers.map(consumer => ({ ...consumer }))
+        }));
     }
 }
