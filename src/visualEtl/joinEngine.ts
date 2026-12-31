@@ -235,8 +235,15 @@ export async function executeVisualEtlJoin(
         const root = await partitionInputs(leftBlocks, rightBlocks, blockManager, node.id, folder, 0, leftIndexes, rightIndexes);
         const processPartition = async (partition: JoinPartition): Promise<void> => {
             const rightRows: unknown[][] = [];
-            for await (const row of readRows(partition.rightPath)) rightRows.push(row);
-            if (rightRows.length > maxRows) {
+            let overflow = false;
+            for await (const row of readRows(partition.rightPath)) {
+                if (rightRows.length >= maxRows) {
+                    overflow = true;
+                    break;
+                }
+                rightRows.push(row);
+            }
+            if (overflow) {
                 if (partition.depth >= 8) {
                     throw new Error('Join bị skew: một key/partition quá lớn sau 8 lần chia. Cần xử lý skew key hoặc tăng giới hạn RAM có kiểm soát.');
                 }
