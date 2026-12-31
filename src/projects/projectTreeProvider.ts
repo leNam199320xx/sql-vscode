@@ -1,0 +1,128 @@
+import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
+import {
+    getActiveProject,
+    getRecentProjects,
+    getLegacyGroupMembers,
+    resolveSqlResourcePath,
+    ProjectTableResource,
+    ProjectSqlResource
+} from './projectService';
+
+export class ProjectTreeItem extends vscode.TreeItem {
+    constructor(
+        label: string,
+        collapsibleState: vscode.TreeItemCollapsibleState,
+        public readonly kind: 'project' | 'category' | 'table' | 'sqlFile' | 'legacyGroup' | 'recent',
+        public readonly payload?: ProjectTableResource | ProjectSqlResource | string,
+        public readonly manifestPath?: string
+    ) {
+        super(label, collapsibleState);
+        if (kind === 'project' || kind === 'recent') {
+            this.iconPath = new vscode.ThemeIcon('project');
+            this.contextValue = kind === 'project' ? 'sqlProjectActive' : 'sqlProjectRecent';
+        } else if (kind === 'category') {
+            this.iconPath = new vscode.ThemeIcon('folder');
+            this.contextValue = 'sqlProjectCategory';
+        } else if (kind === 'table') {
+            this.iconPath = new vscode.ThemeIcon('table');
+            this.contextValue = 'sqlProjectTable';
+            const resource = payload as ProjectTableResource;
+            this.description = resource.connectionName;
+            this.tooltip = `${resource.connectionName} • ${resource.table}`;
+        } else if (kind === 'sqlFile') {
+            this.iconPath = new vscode.ThemeIcon('file-code');
+            this.contextValue = 'sqlProjectSqlFile';
+            const resource = payload as ProjectSqlResource;
+            this.description = resource.mode === 'copy' ? 'Project copy' : 'Linked file';
+            this.tooltip = resource.path;
+            if (manifestPath) {
+                const target = resolveSqlResourcePath(manifestPath, resource);
+                this.command = {
+                    command: 'vscode.open',
+                    title: 'Open SQL Script',
+                    arguments: [vscode.Uri.file(target)]
+                };
+            }
+        } else {
+            this.iconPath = new vscode.ThemeIcon('folder');
+            this.contextValue = 'sqlProjectLegacyGroup';
+            this.description = `${getLegacyGroupMembers(String(payload)).length} đối tượng`;
+        }
+    }
+}
+
+export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeItem> {
+    private readonly emitter = new vscode.EventEmitter<ProjectTreeItem | undefined | void>();
+    readonly onDidChangeTreeData = this.emitter.event;
+
+    refresh(): void { this.emitter.fire(); }
+    getTreeItem(element: ProjectTreeItem): vscode.TreeItem { return element; }
+
+    async getChildren(element?: ProjectTreeItem): Promise<ProjectTreeItem[]> {
+        if (!element) {
+            const active = await getActiveProject();
+            if (active) {
+                return [new ProjectTreeItem(active.manifest.name, vscode.TreeItemCollapsibleState.Expanded, 'project', undefined, active.manifestPath)];
+            }
+            return getRecentProjects().map(item =>
+                new ProjectTreeItem(item.name, vscode.TreeItemCollapsibleState.None, 'recent', item.manifestPath)
+            ).concat(getRecentProjects().length ? [] : [
+                new ProjectTreeItem('Chưa có Project. Chọn Create Project để bắt đầu.', vscode.TreeItemCollapsibleState.None, 'category')
+            ]);
+        }
+
+        if (element.kind === 'project') {
+            const active = await getActiveProject();
+            if (!active) return [];
+            const m = active.manifest;
+            const tablesLabel = `Tables (${m.tables.length})`;
+            const sqlLabel = `SQL Scripts (${m.sqlFiles.length})`;
+            const groupCount = m.legacyGroups.length;
+            return [
+                new ProjectTreeItem(`Connections (${m.connections.length})`, vscode.TreeItemCollapsibleState.None, 'category'),
+                new ProjectTreeItem(tablesLabel, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'tables', active.manifestPath),
+                new ProjectTreeItem(sqlLabel, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'sql', active.manifestPath),
+                new ProjectTreeItem(`Business Groups (${groupCount})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'groups', active.manifestPath),
+                new ProjectTreeItem('Visual ETL', vscode.TreeItemCollapsibleState.None, 'category'),
+                new ProjectTreeItem('Schedules', vscode.TreeItemCollapsibleState.None, 'category'),
+                new ProjectTreeItem('Documentation', vscode.TreeItemCollapsibleState.None, 'category')
+            ];
+        }
+
+        if (element.kind === 'category') {
+            const active = await getActiveProject();
+            if (!active) return [];
+            if (element.payload === 'tables') {
+                return active.manifest.tables.map(resource =>
+                    new ProjectTreeItem(resource.table, vscode.TreeItemCollapsibleState.None, 'table', resource, active.manifestPath)
+                );
+            }
+            if (element.payload === 'sql') {
+                return active.manifest.sqlFiles.map(resource =>
+                    new ProjectTreeItem(resource.displayName, vscode.TreeItemCollapsibleState.None, 'sqlFile', resource, active.manifestPath)
+                );
+            }
+            if (element.payload === 'groups') {
+                return active.manifest.legacyGroups.map(name =>
+                    new ProjectTreeItem(name, vscode.TreeItemCollapsibleState.Collapsed, 'legacyGroup', name, active.manifestPath)
+                );
+            }
+        }
+
+        if (element.kind === 'legacyGroup') {
+            return getLegacyGroupMembers(String(element.payload)).map(member =>
+                new ProjectTreeItem(
+                    member.objectType === 'sqlFile' ? path.basename(member.table) : member.table,
+                    vscode.TreeItemCollapsibleState.None,
+                    member.objectType === 'sqlFile' ? 'sqlFile' : 'table',
+                    member.objectType === 'sqlFile'
+                        ? { id: `legacy-${member.table}`, displayName: path.basename(member.table), path: member.table, mode: 'link' }
+                        : { id: `legacy-${member.connectionKey}-${member.table}`, connectionKey: member.connectionKey, connectionName: member.connectionName, table: member.table, objectType: member.objectType ?? 'table' }
+                )
+            );
+        }
+        return [];
+    }
+}
