@@ -567,6 +567,10 @@
         "title": "Visual ETL: Open Subworkflow JSON"
       },
       {
+        "command": "sql-table-reader.validateVisualEtlSubworkflow",
+        "title": "Visual ETL: Validate Subworkflow"
+      },
+      {
         "command": "sql-table-reader.renameVisualEtlSubworkflow",
         "title": "Visual ETL: Rename Subworkflow"
       },
@@ -1035,6 +1039,11 @@
           "command": "sql-table-reader.openVisualEtlSubworkflowJson",
           "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlSubworkflow",
           "group": "inline@0"
+        },
+        {
+          "command": "sql-table-reader.validateVisualEtlSubworkflow",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlSubworkflow",
+          "group": "inline@1"
         },
         {
           "command": "sql-table-reader.renameVisualEtlSubworkflow",
