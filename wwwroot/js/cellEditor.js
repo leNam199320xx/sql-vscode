@@ -71,11 +71,20 @@
     });
 
     document.addEventListener('copy', event => {
-        if (selectedCells.length < 2) return;
+        // Click một ô: copy một giá trị. Kéo chuột: copy toàn bộ dải cùng cột.
+        const cells = selectedCells.length
+            ? selectedCells
+            : [getCell(event.target)].filter(Boolean);
+        if (!cells.length || !event.clipboardData) return;
+
+        const columnName = cells[0].dataset.col;
+        const sameColumn = cells.every(cell => cell.dataset.col === columnName);
+        if (!sameColumn) return;
+
         event.preventDefault();
-        event.clipboardData.setData('text/plain', selectedCells.map(cell => {
+        event.clipboardData.setData('text/plain', cells.map(cell => {
             const value = getCellRawValue(cell);
-            return value === null || value === undefined ? '' : getRawCellText(value);
+            return value === null || value === undefined ? 'NULL' : getRawCellText(value);
         }).join('\n'));
     });
 
@@ -98,28 +107,75 @@
         return match ? match.value : text;
     }
 
+    function applyPastedValue(cell, columnName, value) {
+        const rowIndex = Number(cell.dataset.row);
+        const newRowIndex = Number(cell.dataset.newRow);
+
+        cell.classList.remove('null-val', 'getdate-val', 'modified');
+
+        if (cell.dataset.newRow !== undefined && Number.isInteger(newRowIndex)) {
+            if (!newRows[newRowIndex]) return;
+            newRows[newRowIndex][columnName] = value;
+            if (value === null) {
+                cell.textContent = 'NULL';
+                cell.classList.add('null-val');
+            } else if (value === '__GETDATE__') {
+                cell.textContent = 'GETDATE()';
+                cell.classList.add('getdate-val');
+            } else {
+                setCellDisplayContent(cell, columnName, value);
+            }
+            return;
+        }
+
+        if (!Number.isInteger(rowIndex) || !originalRows[rowIndex]) return;
+        const original = originalRows[rowIndex]?.[columnName];
+        const originalComparable = original === null || original === undefined ? null : String(original);
+        const changed = value === '__GETDATE__' ||
+            (value === null ? originalComparable !== null : originalComparable !== String(value));
+
+        if (value === null) {
+            cell.textContent = 'NULL';
+            cell.classList.add('null-val');
+        } else if (value === '__GETDATE__') {
+            cell.textContent = 'GETDATE()';
+            cell.classList.add('getdate-val');
+        } else {
+            setCellDisplayContent(cell, columnName, value);
+        }
+
+        if (changed) {
+            cell.classList.add('modified');
+            if (!pendingEdits[rowIndex]) pendingEdits[rowIndex] = {};
+            pendingEdits[rowIndex][columnName] = value;
+        } else if (pendingEdits[rowIndex]) {
+            delete pendingEdits[rowIndex][columnName];
+            if (Object.keys(pendingEdits[rowIndex]).length === 0) delete pendingEdits[rowIndex];
+        }
+    }
+
     document.addEventListener('paste', event => {
         const target = getCell(event.target);
         if (!target) return;
-        const text = event.clipboardData?.getData('text/plain');
-        if (typeof text !== 'string' || !/[\r\n]/.test(text)) return;
 
-        event.preventDefault();
-        const values = text.replace(/\r/g, '').split('\n');
-        if (values.length && values[values.length - 1] === '') values.pop();
+        const text = event.clipboardData?.getData('text/plain');
+        if (typeof text !== 'string') return;
+
+        // Hỗ trợ cả một giá trị đơn lẻ và danh sách nhiều dòng.
+        const normalized = text.replace(/\r/g, '');
+        const values = normalized.split('\n');
+        if (values.length > 1 && values[values.length - 1] === '') values.pop();
         if (!values.length) return;
 
+        event.preventDefault();
         const columnName = target.dataset.col;
         const startIndex = Number(target.dataset.row);
-        if (!Number.isInteger(startIndex)) return;
+        const isNewRowTarget = target.dataset.newRow !== undefined;
+        const startNewIndex = Number(target.dataset.newRow);
 
-        const root = target.closest('.result-grid-panel') || target.closest('.table-container');
-        const rows = Array.from(root.querySelectorAll(`td[data-col="${CSS.escape(columnName)}"][data-locked="false"]`));
-        const byIndex = new Map(rows.map(cell => [Number(cell.dataset.row), cell]));
-        const targets = values.map((_, offset) => byIndex.get(startIndex + offset));
-
-        if (targets.some(cell => !cell)) {
-            if (typeof showToast === 'function') showToast('Danh sách dán vượt quá số dòng hiện có hoặc gặp ô không thể chỉnh sửa.', 'error');
+        const columnSchema = schemaMap?.[columnName.toLowerCase()];
+        if (columnSchema?.isComputed || columnSchema?.isRowVersion || columnSchema?.isIdentity) {
+            if (typeof showToast === 'function') showToast('Không thể dán vào cột Identity/Computed/RowVersion.', 'error');
             return;
         }
 
@@ -131,43 +187,47 @@
             return;
         }
 
-        const columnSchema = schemaMap?.[columnName.toLowerCase()];
-        if (columnSchema?.isComputed || columnSchema?.isRowVersion || columnSchema?.isIdentity) {
-            if (typeof showToast === 'function') showToast('Không thể dán vào cột Identity/Computed/RowVersion.', 'error');
-            return;
+        let targets;
+        if (isNewRowTarget) {
+            // Dòng mới chỉ nhận paste vào chính dòng đó; không tự suy đoán thứ tự hiển thị.
+            if (parsed.length > 1) {
+                if (typeof showToast === 'function') showToast('Chỉ có thể dán một giá trị vào dòng mới.', 'error');
+                return;
+            }
+            targets = [target];
+        } else {
+            if (!Number.isInteger(startIndex)) return;
+            const root = target.closest('.result-grid-panel') || target.closest('.table-container');
+            const rows = Array.from(root.querySelectorAll('td[data-col]')).filter(cell =>
+                cell.dataset.col === columnName && cell.dataset.locked !== 'true' &&
+                cell.dataset.row !== undefined
+            );
+            const byIndex = new Map(rows.map(cell => [Number(cell.dataset.row), cell]));
+            targets = parsed.map((_, offset) => byIndex.get(startIndex + offset));
+
+            if (targets.some(cell => !cell)) {
+                if (typeof showToast === 'function') showToast('Danh sách dán vượt quá số dòng hiện có hoặc gặp ô không thể chỉnh sửa.', 'error');
+                return;
+            }
         }
 
-        targets.forEach((cell, offset) => {
-            const rowIndex = Number(cell.dataset.row);
-            const value = parsed[offset];
-            const original = originalRows[rowIndex]?.[columnName];
-            const originalComparable = original === null || original === undefined ? null : String(original);
-            const changed = value === null
-                ? originalComparable !== null
-                : originalComparable !== String(value);
-
-            cell.classList.remove('null-val', 'getdate-val', 'modified');
-            if (value === null) {
-                cell.textContent = 'NULL';
-                cell.classList.add('null-val');
-            } else {
-                setCellDisplayContent(cell, columnName, value);
-            }
-
-            if (changed) {
-                cell.classList.add('modified');
-                if (!pendingEdits[rowIndex]) pendingEdits[rowIndex] = {};
-                pendingEdits[rowIndex][columnName] = value;
-            } else if (pendingEdits[rowIndex]) {
-                delete pendingEdits[rowIndex][columnName];
-                if (Object.keys(pendingEdits[rowIndex]).length === 0) delete pendingEdits[rowIndex];
-            }
-        });
+        targets.forEach((cell, offset) => applyPastedValue(cell, columnName, parsed[offset]));
 
         clearSelection();
-        selectRange(targets[0], targets[targets.length - 1]);
+        if (targets.length > 1) selectRange(targets[0], targets[targets.length - 1]);
+        else {
+            selectedCells = [targets[0]];
+            targets[0].classList.add('column-range-selected');
+        }
         updateSaveButton();
-        if (typeof showToast === 'function') showToast(`Đã áp dụng ${values.length} giá trị vào cột "${columnName}". Nhấn Lưu thay đổi để ghi xuống database.`, 'success');
+        if (typeof showToast === 'function') {
+            showToast(
+                parsed.length === 1
+                    ? `Đã dán giá trị vào cột "${columnName}". Nhấn Lưu thay đổi để ghi xuống database.`
+                    : `Đã áp dụng ${parsed.length} giá trị vào cột "${columnName}". Nhấn Lưu thay đổi để ghi xuống database.`,
+                'success'
+            );
+        }
     });
 })();
 
