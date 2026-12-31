@@ -285,7 +285,7 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
             if (!picked) return;
             const schema = await vscode.window.showInputBox({ prompt: 'Schema cho SQL Script (để trống sẽ dùng Schema mặc định của Project)', value: resource.schema || '', placeHolder: active.manifest.defaultSchema || 'dbo' });
             if (schema === undefined) return;
-            try { await setProjectSqlExecutionOptions(resource.id, getConnectionKey(picked.config), schema); refresh(); vscode.window.showInformationMessage(`Đã lưu cấu hình thực thi cho ${resource.displayName}.`); }
+            try { await setProjectSqlExecutionOptions(resource.id, picked.config, schema); refresh(); vscode.window.showInformationMessage(`Đã lưu cấu hình thực thi cho ${resource.displayName}.`); }
             catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
         }),
         vscode.commands.registerCommand('sql-table-reader.runProjectSqlFile', async (treeItem?: any) => {
