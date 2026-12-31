@@ -30,6 +30,7 @@ export class DbTreeItem extends vscode.TreeItem {
             | 'table'
             | 'view'
             | 'procedure'
+            | 'sqlFile'
             | 'category'
             | 'message'
             | 'group',
@@ -63,6 +64,12 @@ export class DbTreeItem extends vscode.TreeItem {
                 title: 'Mở View',
                 arguments: [this.dbConfig, this.tableName]
             };
+        } else if (itemType === 'sqlFile') {
+            this.iconPath = new vscode.ThemeIcon('file-code');
+            this.contextValue = 'sqlFileGroupMemberItem';
+            if (tableName) {
+                this.command = { command: 'vscode.open', title: 'Mở SQL Script', arguments: [vscode.Uri.file(tableName)] };
+            }
         } else if (itemType === 'procedure') {
             this.iconPath = new vscode.ThemeIcon('symbol-function');
             this.contextValue = 'procedureItem';
@@ -199,7 +206,7 @@ export class SqlTreeDataProvider implements vscode.TreeDataProvider<DbTreeItem> 
         const items: DbTreeItem[] = [];
 
         for (const [name, members] of Object.entries(getGroups())) {
-            const matching = members.filter(member => this.tableMatchesFilter(member.table));
+            const matching = members.filter(member => this.tableMatchesFilter(member.objectType === 'sqlFile' ? member.table.split(/[\\/]/).pop() ?? member.table : member.table));
 
             if (this.filterText && matching.length === 0) {
                 continue;
@@ -228,6 +235,15 @@ export class SqlTreeDataProvider implements vscode.TreeDataProvider<DbTreeItem> 
         const configs = loadConfigsFromFile();
 
         return (group.members ?? []).map(member => {
+            if ((member.objectType ?? 'table') === 'sqlFile') {
+                const fileName = member.table.split(/[\\/]/).pop() ?? member.table;
+                const item = new DbTreeItem(fileName, vscode.TreeItemCollapsibleState.None, 'sqlFile', undefined, member.table);
+                item.description = member.connectionName;
+                item.tooltip = member.table;
+                item.groupName = group.groupName;
+                item.groupMember = member;
+                return item;
+            }
             const cfg = configs.find(c => getConnectionKey(c) === member.connectionKey);
 
             if (!cfg) {
