@@ -90,6 +90,10 @@ export interface VisualEtlDestinationNode extends VisualEtlNodeBase {
         schema?: string;
         table?: string;
         writeMode: 'append' | 'replace' | 'upsert';
+        /** Upsert key must exactly match a primary or non-partial unique index. */
+        keyColumns?: string[];
+        /** Number of rows per bounded SQL batch. Defaults to 500. */
+        batchSize?: number;
     };
 }
 
