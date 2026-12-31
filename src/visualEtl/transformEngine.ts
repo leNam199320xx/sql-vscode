@@ -134,7 +134,7 @@ function evaluateArithmeticExpression(expression: string, row: unknown[], schema
         const match = pattern.exec(expression);
         if (!match) {
             if (!expression.slice(position).trim()) break;
-            throw new Error(\`Biểu thức tính toán chứa ký tự không hỗ trợ tại vị trí \${position + 1}.\`);
+            throw new Error(`Biểu thức tính toán chứa ký tự không hỗ trợ tại vị trí ${position + 1}.`);
         }
         tokens.push(match[1]);
         position = pattern.lastIndex;
@@ -185,11 +185,11 @@ function evaluateArithmeticExpression(expression: string, row: unknown[], schema
         if (/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(token)) return decimalParts(token);
         const columnName = token.startsWith('[') ? token.slice(1, -1) : token;
         const index = schema.findIndex(column => column.name === columnName);
-        if (index < 0) throw new Error(\`Biểu thức tham chiếu cột không tồn tại: \${columnName}\`);
+        if (index < 0) throw new Error(`Biểu thức tham chiếu cột không tồn tại: ${columnName}`);
         const raw = row[index];
         if (raw === null || raw === undefined) return null;
         const value = decimalParts(raw);
-        if (!value) throw new Error(\`Giá trị cột "\${columnName}" không phải số.\`);
+        if (!value) throw new Error(`Giá trị cột "${columnName}" không phải số.`);
         return value;
     };
     const multiplicative = (): DecimalValue | null => {
