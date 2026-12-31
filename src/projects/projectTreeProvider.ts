@@ -18,7 +18,7 @@ export class ProjectTreeItem extends vscode.TreeItem {
     constructor(
         label: string,
         collapsibleState: vscode.TreeItemCollapsibleState,
-        public readonly kind: 'project' | 'category' | 'table' | 'sqlFile' | 'sqlFolder' | 'legacyGroup' | 'recent',
+        public readonly kind: 'project' | 'category' | 'table' | 'sqlFile' | 'sqlFolder' | 'legacyGroup' | 'recent' | 'documentation',
         public readonly payload?: ProjectTableResource | ProjectSqlResource | string,
         public readonly manifestPath?: string
     ) {
@@ -84,6 +84,11 @@ export class ProjectTreeItem extends vscode.TreeItem {
             this.contextValue = 'sqlProjectSqlFolder';
             this.id = `sqlProjectSqlFolder:${String(payload)}`;
             this.tooltip = String(payload);
+        } else if (kind === 'documentation') {
+            this.iconPath = new vscode.ThemeIcon('book');
+            this.contextValue = 'sqlProjectDocumentationResource';
+            const resource = payload as ProjectTableResource | ProjectSqlResource;
+            this.id = `sqlProjectDocumentation:${resource.id}`;
         } else {
             this.iconPath = new vscode.ThemeIcon('folder');
             this.contextValue = 'sqlProjectLegacyGroup';
@@ -135,13 +140,30 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
                 new ProjectTreeItem(`Business Groups (${groupCount})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'groups', active.manifestPath),
                 new ProjectTreeItem('Visual ETL', vscode.TreeItemCollapsibleState.None, 'category'),
                 new ProjectTreeItem('Schedules', vscode.TreeItemCollapsibleState.None, 'category'),
-                new ProjectTreeItem('Documentation', vscode.TreeItemCollapsibleState.None, 'category')
+                new ProjectTreeItem('Documentation', vscode.TreeItemCollapsibleState.Collapsed, 'category', 'documentation', active.manifestPath)
             ];
         }
 
         if (element.kind === 'category') {
             const active = await getActiveProject();
             if (!active) return [];
+            if (element.payload === 'documentation') {
+                const overview = new ProjectTreeItem('Project Overview', vscode.TreeItemCollapsibleState.None, 'category', 'documentation-overview', active.manifestPath);
+                overview.contextValue = 'sqlProjectDocumentationOverview';
+                overview.iconPath = new vscode.ThemeIcon('book');
+                overview.description = active.manifest.documentation?.overview ? 'Description available' : 'Not documented';
+                const resourceItems = [
+                    ...active.manifest.tables.map(resource => ({ resource, label: resource.table })),
+                    ...active.manifest.sqlFiles.map(resource => ({ resource, label: resource.displayName }))
+                ].map(({ resource, label }) => {
+                    const doc = active.manifest.documentation?.resources?.[resource.id];
+                    const item = new ProjectTreeItem(label, vscode.TreeItemCollapsibleState.None, 'documentation', resource, active.manifestPath);
+                    item.description = doc?.description ? doc.description : 'No description';
+                    item.tooltip = [doc?.description, doc?.notes, doc?.tags?.length ? `Tags: ${doc.tags.join(', ')}` : ''].filter(Boolean).join('\\n\\n') || 'Chưa có tài liệu nghiệp vụ.';
+                    return item;
+                });
+                return [overview, ...resourceItems];
+            }
             if (element.payload === 'connections') {
                 return active.manifest.connections.map(connection => {
                     const item = new ProjectTreeItem(connection.name, vscode.TreeItemCollapsibleState.None, 'category');
