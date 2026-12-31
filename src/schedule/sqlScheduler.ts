@@ -1,5 +1,7 @@
 import * as vscode from 'vscode';
-import { executeCustomSql, loadConfigsFromFile } from '../sqlService';
+import { loadConfigsFromFile } from '../sqlService';
+import { getOrCreatePool } from '../database/connectionPool';
+import { validateScheduleSelect } from './scheduleSqlSafety';
 import { getConnectionKey } from '../database/connectionPool';
 import type { NamedSqlConfig } from '../database/types';
 
@@ -18,11 +20,20 @@ export interface SqlScheduleRun {
     error?: string;
 }
 
+export interface SqlScheduleVariable {
+    name: string;
+    source: 'static' | 'query';
+    value?: string;
+    query?: string;
+    defaultValue?: string;
+}
+
 export interface SqlSchedule {
     id: string;
     name: string;
     connectionKey: string;
     sql: string;
+    variables?: SqlScheduleVariable[];
     kind: SqlScheduleKind;
     intervalMinutes?: number;
     time?: string;
@@ -91,11 +102,100 @@ export async function clearSqlScheduleHistory(): Promise<void> {
     await state?.update(HISTORY_KEY, []);
 }
 
+function sqlLiteral(value: unknown): string {
+    if (value === null || value === undefined) return 'NULL';
+    if (value instanceof Date) return `'${value.toISOString().replace(/'/g, "''")}'`;
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    if (typeof value === 'boolean') return value ? '1' : '0';
+    return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+function replaceScheduleVariables(sql: string, values: Record<string, unknown>): string {
+    return sql.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, rawName: string) => {
+        const name = rawName.toUpperCase();
+        if (!Object.prototype.hasOwnProperty.call(values, name)) {
+            throw new Error(`Schedule variable "${rawName}" chưa được định nghĩa hoặc chưa resolve.`);
+        }
+        return sqlLiteral(values[name]);
+    });
+}
+
+function systemVariables(item: SqlSchedule, runId: string, now = new Date()): Record<string, unknown> {
+    const date = (value: Date) => {
+        const year = value.getFullYear();
+        const month = String(value.getMonth() + 1).padStart(2, '0');
+        const day = String(value.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    };
+    const yesterday = new Date(now); yesterday.setDate(yesterday.getDate() - 1);
+    const tomorrow = new Date(now); tomorrow.setDate(tomorrow.getDate() + 1);
+    return {
+        CURRENT_DATE: date(now),
+        CURRENT_DATETIME: now.toISOString(),
+        CURRENT_TIME: now.toTimeString().slice(0, 8),
+        YESTERDAY: date(yesterday),
+        TOMORROW: date(tomorrow),
+        CURRENT_YEAR: now.getFullYear(),
+        CURRENT_MONTH: String(now.getMonth() + 1).padStart(2, '0'),
+        CURRENT_DAY: String(now.getDate()).padStart(2, '0'),
+        SCHEDULE_ID: item.id,
+        SCHEDULE_NAME: item.name,
+        RUN_ID: runId
+    };
+}
+
+async function executeReadOnlySelect(cfg: NamedSqlConfig, sql: string): Promise<any[]> {
+    if (cfg.provider && cfg.provider !== 'mssql') {
+        throw new Error('SQL Schedule hiện chỉ hỗ trợ thực thi read-only an toàn trên SQL Server (MSSQL).');
+    }
+    const safeSql = validateScheduleSelect(sql);
+    const pool = await getOrCreatePool(cfg);
+    // READ UNCOMMITTED avoids ordinary shared data locks. Reset the pooled
+    // session isolation level on both success and failure.
+    const batch = `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+BEGIN TRY
+${safeSql}
+END TRY
+BEGIN CATCH
+    SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+    THROW;
+END CATCH;
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;`;
+    const result = await pool.request().query(batch);
+    return result.recordset ?? [];
+}
+
 async function execute(item: SqlSchedule): Promise<void> {
     const cfg = loadConfigsFromFile().find(c => getConnectionKey(c) === item.connectionKey);
     if (!cfg) throw new Error('Không tìm thấy connection đã lưu. Hãy kiểm tra Settings > sql-table-reader.connections.');
 
-    await executeCustomSql(cfg, item.sql, 1, 100);
+    const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const values = systemVariables(item, runId);
+    for (const variable of item.variables ?? []) {
+        const name = variable.name.trim().toUpperCase();
+        if (!/^[A-Z_][A-Z0-9_]*$/.test(name) || name in values) {
+            throw new Error(`Tên biến Schedule không hợp lệ hoặc trùng biến hệ thống: "${variable.name}".`);
+        }
+        if (variable.source === 'static') {
+            values[name] = variable.value ?? variable.defaultValue ?? '';
+            continue;
+        }
+        if (variable.source !== 'query') throw new Error(`Nguồn biến "${name}" không được hỗ trợ.`);
+        const variableSql = replaceScheduleVariables(validateScheduleSelect(variable.query ?? ''), values);
+        const rows = await executeReadOnlySelect(cfg, variableSql);
+        const firstRow = rows[0];
+        const firstColumn = firstRow ? Object.keys(firstRow)[0] : undefined;
+        const value = firstColumn ? firstRow[firstColumn] : undefined;
+        if (value === null || value === undefined) {
+            if (variable.defaultValue !== undefined) values[name] = variable.defaultValue;
+            else throw new Error(`Dynamic Variable "${name}" không trả về giá trị (dòng đầu/cột đầu).`);
+        } else {
+            values[name] = value;
+        }
+    }
+
+    const resolvedSql = replaceScheduleVariables(validateScheduleSelect(item.sql), values);
+    await executeReadOnlySelect(cfg, resolvedSql);
 }
 
 async function tick(): Promise<void> {
