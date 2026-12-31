@@ -78,6 +78,8 @@ export interface QueryResultSet {
     // Source metadata.
     sourceTable?: string;
     primaryKeys: string[];
+    /** PK nếu có; nếu không, unique key dùng để định danh dòng khi CRUD. */
+    editKeys?: string[];
     schema: ColumnSchema[];
 
     // Edit capability.
