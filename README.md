@@ -431,3 +431,7 @@ Nên sử dụng lệnh **SQL Server: Đặt mật khẩu kết nối** để l�
 
 - Visual Studio Code `1.103.0` trở lên.
 - Có thể kết nối tới SQL Server và tài khoản có quyền cần thiết cho các đối tượng/thao tác sử dụng.
+
+### Cross-provider Virtual Join
+
+Virtual Join có thể lấy nhãn từ một connection khác với connection nguồn, kể cả khi hai bên sử dụng provider khác nhau (SQL Server, SQLite, MySQL, PostgreSQL). Wizard cho phép chọn Target Connection, database, table, key column và display column. Cấu hình lưu định danh connection đích (targetConnection) thay vì thông tin đăng nhập; mật khẩu được lấy từ VS Code SecretStorage. Các cấu hình Virtual Join cũ không có targetConnection tiếp tục sử dụng connection nguồn. Lookup được thực hiện tại Extension Host theo từng batch và cache được phân vùng theo cả source/target connection.
