@@ -229,7 +229,7 @@
         const key = node.id + ':' + JSON.stringify(node.config || {});
         if (state.metadataByNode[node.id]?.requestKey === key || state.metadataPending[node.id] === key) return;
         state.metadataPending[node.id] = key;
-        vscode.postMessage({ command: 'getMetadata', nodeId: node.id, workflow: clone(state.workflow) });
+        vscode.postMessage({ command: 'getMetadata', nodeId: node.id, requestKey: key, workflow: clone(state.workflow) });
     }
     function upstreamNodes(node) {
         return state.workflow.edges.filter(edge => edge.targetNodeId === node.id)
@@ -445,18 +445,19 @@
             const destinationMeta=state.metadataByNode[node.id];
             const targetColumns=(destinationMeta?.columns||[]).map(column=>column.name);
             if(config.writeMode==='upsert'){
-                const keys=document.createElement('select');keys.className='input';keys.multiple=true;keys.size=Math.min(6,Math.max(3,targetColumns.length||3));
-                targetColumns.forEach(name=>{const option=document.createElement('option');option.value=name;option.textContent=name;option.selected=(config.keyColumns||[]).includes(name);keys.append(option);});
-                keys.addEventListener('change',()=>{config.keyColumns=Array.from(keys.selectedOptions).map(option=>option.value);commitStructured(node);});
-                host.append(makeField('Key columns (Primary / Unique)',keys));
-                if(destinationMeta?.uniqueIndexes?.length){
-                    const note=document.createElement('div');note.className='field-hint';note.textContent='Unique indexes: '+destinationMeta.uniqueIndexes.map(item=>item.name+' ('+item.columns.join(', ')+')').join('; ');host.append(note);
-                }
+                const keyChoices=[];
+                (destinationMeta?.primaryKeys||[]).forEach(columns=>keyChoices.push({label:'PRIMARY KEY ('+columns.join(', ')+')',columns}));
+                (destinationMeta?.uniqueIndexes||[]).forEach(index=>keyChoices.push({label:index.name+' ('+index.columns.join(', ')+')',columns:index.columns}));
+                const currentKey=JSON.stringify(config.keyColumns||[]);
+                const keys=makeSelect(currentKey,[['','Chọn Primary Key / Unique Index'],...keyChoices.map(item=>[JSON.stringify(item.columns),item.label])],value=>{config.keyColumns=value?JSON.parse(value):[];commitStructured(node);});
+                if(keyChoices.some(item=>JSON.stringify(item.columns)===currentKey)) keys.value=currentKey;
+                host.append(makeField('Upsert key (chọn đúng một khóa duy nhất)',keys));
+                if(!keyChoices.length){const note=document.createElement('div');note.className='field-hint';note.textContent='Không tìm thấy Primary Key hoặc Unique Index hợp lệ trong bảng đích.';host.append(note);}
             }
             const parents=upstreamNodes(node);
             parents.forEach(parent=>requestNodeMetadata(parent));
             const sourceColumns=parents.flatMap(parent=>nodeColumns(parent.id));
-            host.append(makeField('Column mappings',document.createElement('div')));
+            const mappingTitle=document.createElement('div');mappingTitle.className='subsection-title';mappingTitle.textContent='Column mappings';host.append(mappingTitle);
             addMappingEditor(host, node, sourceColumns, targetColumns);
             if(!destinationMeta || !sourceColumns.length){const note=document.createElement('div');note.className='field-hint';note.textContent='Chọn bảng đích và nối node nguồn để tải metadata cột. Khi metadata chưa có, ánh xạ sẽ chưa thể chọn từ danh sách.';host.append(note);}
         }
@@ -672,7 +673,15 @@
         } else if (message.command === 'metadataResult') {
             state.metadataPending[message.nodeId] = null;
             const currentNode=state.workflow.nodes.find(item=>item.id===message.nodeId);
-            if(currentNode){state.metadataByNode[message.nodeId]={...message.metadata,requestKey:message.nodeId+':'+JSON.stringify(currentNode.config||{})};if(state.selectedNodeId===message.nodeId)renderProperties();else {const joinNode=state.workflow.nodes.find(item=>item.type==='join'&&upstreamNodes(item).some(parent=>parent.id===message.nodeId));if(joinNode&&state.selectedNodeId===joinNode.id)renderProperties();}}
+            const currentKey=currentNode?currentNode.id+':'+JSON.stringify(currentNode.config||{}):'';
+            if(currentNode && message.requestKey===currentKey){
+                state.metadataByNode[message.nodeId]={...message.metadata,requestKey:currentKey};
+                if(state.selectedNodeId===message.nodeId)renderProperties();
+                else {const dependent=state.workflow.nodes.find(item=>['join','destination'].includes(item.type)&&upstreamNodes(item).some(parent=>parent.id===message.nodeId));if(dependent&&state.selectedNodeId===dependent.id)renderProperties();}
+            } else if(currentNode) requestNodeMetadata(currentNode);
+        } else if (message.command === 'metadataError') {
+            state.metadataPending[message.nodeId]=null;
+            const host=byId('structuredConfig');showStructuredError(host,message.message||'Không thể tải metadata.');
         } else if (message.command === 'saved') {
             clearDirty();
             byId('workflowMeta').textContent = state.workflow.nodes.length + ' nodes · ' + state.workflow.edges.length + ' edges · Saved';
