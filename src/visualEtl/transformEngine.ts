@@ -7,6 +7,7 @@ import { getActiveProject } from '../projects/projectService.js';
 import type { VisualEtlBlockManager } from './blockManager.js';
 import type { VisualEtlDataBlock, VisualEtlDataColumn } from './blockTypes.js';
 import type { VisualEtlTransformNode, VisualEtlWorkflow, VisualEtlSourceFilter } from './types.js';
+import { executeVisualEtlExternalSort } from './externalSortEngine.js';
 import {
     startVisualEtlNode,
     finishVisualEtlNode,
@@ -334,6 +335,7 @@ export async function executeVisualEtlTransform(
     let outputSchema: VisualEtlDataColumn[] = [];
     let outputRows: unknown[][] = [];
     const outputBlocks: VisualEtlDataBlock[] = [];
+    let aggregateTempFolder: string | undefined;
 
     const emit = async (force = false): Promise<void> => {
         while (outputRows.length >= batchSize || (force && outputRows.length > 0)) {
@@ -351,6 +353,10 @@ export async function executeVisualEtlTransform(
             rowsWritten += rows.length;
         }
     };
+
+    if (node.config.operation === 'sort') {
+        return executeVisualEtlExternalSort(workflow, node, inputBlocks, blockManager, runId, options);
+    }
 
     await startVisualEtlNode(workflow.id, runId, node);
     try {
@@ -381,6 +387,7 @@ export async function executeVisualEtlTransform(
                 path.dirname(active.manifestPath), 'etl', 'temp', workflow.id, runId,
                 'aggregate-' + node.id.replace(/[^a-zA-Z0-9_-]/g, '_') + '-' + randomUUID()
             );
+            aggregateTempFolder = aggregateFolder;
             await fs.mkdir(aggregateFolder, { recursive: true });
             const keyForRow = (row: unknown[]): string => JSON.stringify(
                 groupIndexes.map(index => row[index]),
@@ -538,5 +545,7 @@ export async function executeVisualEtlTransform(
             errorMessage: error instanceof Error ? error.message : String(error)
         });
         throw error;
+    } finally {
+        if (aggregateTempFolder) await fs.rm(aggregateTempFolder, { recursive: true, force: true });
     }
 }
