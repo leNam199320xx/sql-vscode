@@ -124,8 +124,10 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
         }
 
         if (element.kind === 'legacyGroup') {
-            return getLegacyGroupMembers(String(element.payload)).map(member =>
-                new ProjectTreeItem(
+            const active = await getActiveProject();
+            if (!active) return [];
+            return getLegacyGroupMembers(String(element.payload)).map(member => {
+                const item = new ProjectTreeItem(
                     member.objectType === 'sqlFile' ? path.basename(member.table) : member.table,
                     vscode.TreeItemCollapsibleState.None,
                     member.objectType === 'sqlFile' ? 'sqlFile' : 'table',
@@ -133,8 +135,12 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
                         ? { id: `legacy-${member.table}`, displayName: path.basename(member.table), path: member.table, mode: 'link' }
                         : { id: `legacy-${member.connectionKey}-${member.table}`, connectionKey: member.connectionKey, connectionName: member.connectionName, table: member.table, objectType: member.objectType ?? 'table' },
                     active.manifestPath
-                )
-            );
+                );
+                // Legacy group members are references owned by the old grouping feature,
+                // not direct resources in this Project manifest.
+                item.contextValue = 'sqlProjectLegacyMember';
+                return item;
+            });
         }
         return [];
     }
