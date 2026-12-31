@@ -7,6 +7,7 @@ import type {
 } from '../types';
 
 import { getOrCreatePool } from '../connectionPool';
+import { recordSqlExecution } from '../../sqlMonitor/sqlExecutionMonitor';
 
 import {
     normalizeQuery,
@@ -80,7 +81,7 @@ async function executeGoBatches(
  * - INSERT/UPDATE/DELETE: thực thi trực tiếp.
  * - Không thay đổi cơ chế cache của Data Grid.
  */
-export async function executeCustomSql(
+async function executeCustomSqlInternal(
     cfg: NamedSqlConfig,
     rawQuery: string,
     page: number = 1,
@@ -211,4 +212,42 @@ export async function executeCustomSql(
         pageSize: lastRecordset.length,
         totalRows: lastRecordset.length
     };
+}
+
+
+/** Ghi nhận toàn bộ lần chạy SQL từ Query Editor (bao gồm lỗi). */
+export async function executeCustomSql(
+    cfg: NamedSqlConfig,
+    rawQuery: string,
+    page: number = 1,
+    pageSize: number = 100,
+    control?: QueryControl
+): Promise<PaginatedQueryResult> {
+    const startedAt = Date.now();
+    try {
+        const result = await executeCustomSqlInternal(cfg, rawQuery, page, pageSize, control);
+        recordSqlExecution({
+            connection: String(cfg.name || cfg.server || 'Database'),
+            database: String(cfg.database || ''),
+            provider: String(cfg.provider || 'mssql'),
+            source: 'Query Editor',
+            sql: rawQuery,
+            durationMs: Date.now() - startedAt,
+            status: 'success',
+            rowsAffected: result.rowsAffected
+        });
+        return result;
+    } catch (error) {
+        recordSqlExecution({
+            connection: String(cfg.name || cfg.server || 'Database'),
+            database: String(cfg.database || ''),
+            provider: String(cfg.provider || 'mssql'),
+            source: 'Query Editor',
+            sql: rawQuery,
+            durationMs: Date.now() - startedAt,
+            status: 'error',
+            error: error instanceof Error ? error.message : String(error)
+        });
+        throw error;
+    }
 }
