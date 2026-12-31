@@ -3,7 +3,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { deflateRawSync, inflateRawSync } from 'zlib';
 import { randomUUID } from 'crypto';
-import { GroupMember, getGroups, createGroup, addMember } from '../database/tableGroups.js';
+import { GroupMember, getGroups, createGroup, addMember, removeMember } from '../database/tableGroups.js';
 import type { NamedSqlConfig } from '../database/types.js';
 
 export interface ProjectConnectionRef {
@@ -401,6 +401,36 @@ export async function createProjectSqlFolder(folderName: string, parentRelativeP
     return path.relative(projectRoot, target).split(path.sep).join('/');
 }
 
+
+async function syncBusinessGroupSqlPaths(oldPath: string, newPath?: string): Promise<void> {
+    const oldNormalized = path.resolve(oldPath);
+    const groups = getGroups();
+    for (const [groupName, members] of Object.entries(groups)) {
+        for (const member of members) {
+            if (member.objectType !== 'sqlFile' || path.resolve(member.table) !== oldNormalized) continue;
+            await removeMember(groupName, member);
+            if (newPath) await addMember(groupName, { ...member, table: path.resolve(newPath) });
+        }
+    }
+}
+
+async function syncBusinessGroupSqlFolderPaths(oldPrefix: string, newPrefix?: string): Promise<void> {
+    const oldRoot = path.resolve(oldPrefix);
+    const groups = getGroups();
+    for (const [groupName, members] of Object.entries(groups)) {
+        for (const member of members) {
+            if (member.objectType !== 'sqlFile') continue;
+            const memberPath = path.resolve(member.table);
+            if (memberPath !== oldRoot && !memberPath.startsWith(oldRoot + path.sep)) continue;
+            await removeMember(groupName, member);
+            if (newPrefix) {
+                const suffix = path.relative(oldRoot, memberPath);
+                await addMember(groupName, { ...member, table: path.join(newPrefix, suffix) });
+            }
+        }
+    }
+}
+
 export async function renameProjectSqlResource(resourceId: string, newName: string): Promise<void> {
     const active = await getActiveProject();
     if (!active) throw new Error('Hãy mở một Project trước.');
@@ -418,6 +448,7 @@ export async function renameProjectSqlResource(resourceId: string, newName: stri
     try { await fs.access(newPath); throw new Error('Tên file đã tồn tại.'); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     await fs.rename(oldPath, newPath);
+    await syncBusinessGroupSqlPaths(oldPath, newPath);
     resource.path = path.relative(projectRoot, newPath).split(path.sep).join('/');
     resource.displayName = path.basename(newPath);
     await writeManifest(active.manifestPath, active.manifest);
@@ -440,6 +471,7 @@ export async function moveProjectSqlResource(resourceId: string, destinationRela
     try { await fs.access(target); throw new Error('File đích đã tồn tại.'); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     await fs.rename(source, target);
+    await syncBusinessGroupSqlPaths(source, target);
     resource.path = path.relative(projectRoot, target).split(path.sep).join('/');
     await writeManifest(active.manifestPath, active.manifest);
 }
@@ -457,6 +489,7 @@ export async function renameProjectSqlFolder(folderRelativePath: string, newName
     try { await fs.access(target); throw new Error('Tên thư mục đã tồn tại.'); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     await fs.rename(source, target);
+    await syncBusinessGroupSqlFolderPaths(source, target);
     const oldPrefix = path.relative(projectRoot, source).split(path.sep).join('/') + '/';
     const newPrefix = path.relative(projectRoot, target).split(path.sep).join('/') + '/';
     for (const resource of active.manifest.sqlFiles) if (resource.mode === 'copy' && resource.path.startsWith(oldPrefix)) resource.path = newPrefix + resource.path.slice(oldPrefix.length);
@@ -477,6 +510,7 @@ export async function moveProjectSqlFolder(folderRelativePath: string, destinati
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     await fs.mkdir(destination, { recursive: true });
     await fs.rename(source, target);
+    await syncBusinessGroupSqlFolderPaths(source, target);
     const oldPrefix = path.relative(projectRoot, source).split(path.sep).join('/') + '/';
     const newPrefix = path.relative(projectRoot, target).split(path.sep).join('/') + '/';
     for (const resource of active.manifest.sqlFiles) if (resource.mode === 'copy' && resource.path.startsWith(oldPrefix)) resource.path = newPrefix + resource.path.slice(oldPrefix.length);
@@ -493,6 +527,7 @@ export async function removeProjectSqlFolder(folderRelativePath: string): Promis
     const relativePrefix = path.relative(projectRoot, target).split(path.sep).join('/') + '/';
     const removed = active.manifest.sqlFiles.filter(item => item.mode === 'copy' && item.path.startsWith(relativePrefix));
     await fs.rm(target, { recursive: true, force: false });
+    await syncBusinessGroupSqlFolderPaths(target);
     active.manifest.sqlFiles = active.manifest.sqlFiles.filter(item => !removed.some(entry => entry.id === item.id));
     await writeManifest(active.manifestPath, active.manifest);
     return removed.length;
