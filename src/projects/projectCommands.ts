@@ -10,6 +10,8 @@ import {
     addLegacyGroupToProject,
     removeTableResource,
     removeSqlFileResource,
+    syncProjectTableResource,
+    syncAllProjectTableResources,
     getRecentProjects
 } from './projectService';
 import { ProjectTreeProvider } from './projectTreeProvider';
@@ -76,6 +78,34 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
             refresh();
         }),
         vscode.commands.registerCommand('sql-table-reader.refreshProjects', refresh),
+        vscode.commands.registerCommand('sql-table-reader.syncProjectTableMetadata', async (treeItem?: any) => {
+            const resource = treeItem?.payload;
+            if (treeItem?.kind !== 'table' || !resource?.id) return;
+            await vscode.window.withProgress({
+                location: vscode.ProgressLocation.Notification,
+                title: `Đồng bộ metadata: ${resource.table}`,
+                cancellable: false
+            }, () => syncProjectTableResource(resource.id));
+            refresh();
+            const updated = (await import('./projectService')).getActiveProject;
+            void updated;
+            vscode.window.showInformationMessage(`Đã đồng bộ metadata cho ${resource.table}.`);
+        }),
+        vscode.commands.registerCommand('sql-table-reader.syncAllProjectMetadata', async () => {
+            try {
+                const result = await vscode.window.withProgress({
+                    location: vscode.ProgressLocation.Notification,
+                    title: 'Đang kiểm tra và đồng bộ metadata Project',
+                    cancellable: false
+                }, () => syncAllProjectTableResources());
+                refresh();
+                vscode.window.showInformationMessage(
+                    `Metadata Project: ${result.ok}/${result.total} hợp lệ, ${result.missing} thiếu kết nối/đối tượng, ${result.errors} lỗi.`
+                );
+            } catch (error) {
+                vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+            }
+        }),
         vscode.commands.registerCommand('sql-table-reader.removeTableFromProject', async (treeItem?: any) => {
             const resource = treeItem?.payload;
             if (treeItem?.kind !== 'table' || !resource?.id) return;
