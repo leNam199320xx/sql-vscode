@@ -52,6 +52,7 @@ export interface VisualEtlTransformNode extends VisualEtlNodeBase {
         filters?: VisualEtlSourceFilter[];
         filterLogic?: 'and' | 'or';
         derivedColumns?: Array<{ outputColumn: string; expression: string }>;
+        sortBy?: Array<{ column: string; direction: 'asc' | 'desc' }>;
     };
 }
 
