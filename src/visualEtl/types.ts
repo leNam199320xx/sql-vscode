@@ -19,6 +19,8 @@ export interface VisualEtlNodeBase {
     type: VisualEtlNodeType;
     name: string;
     position: { x: number; y: number };
+    /** Optional visual grouping metadata; does not alter execution dependencies. */
+    groupId?: string;
 }
 
 /** Reads exactly one physical Table Resource. It never joins, transforms, or writes. */
@@ -114,6 +116,12 @@ export interface VisualEtlEdge {
     targetPort?: string;
 }
 
+export interface VisualEtlNodeGroup {
+    id: string;
+    name: string;
+    collapsed?: boolean;
+}
+
 export interface VisualEtlWorkflow {
     formatVersion: 1;
     id: string;
@@ -123,6 +131,8 @@ export interface VisualEtlWorkflow {
     updatedAt: string;
     nodes: VisualEtlNode[];
     edges: VisualEtlEdge[];
+    /** Optional canvas organization; absent in legacy workflows. */
+    groups?: VisualEtlNodeGroup[];
 }
 
 export interface VisualEtlValidationIssue {
