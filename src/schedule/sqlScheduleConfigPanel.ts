@@ -62,7 +62,8 @@ button.primary{background:var(--vscode-button-background);color:var(--vscode-but
 <div class="field"><label for="name">Tên lịch</label><input id="name" required maxlength="100" placeholder="Ví dụ: Đồng bộ dữ liệu mỗi sáng"></div>
 <div class="field"><label for="connection">Connection</label><select id="connection">${connectionOptions}</select></div>
 <div class="field wide"><label for="sql">SQL command</label><textarea id="sql" spellcheck="false" required placeholder="SELECT ..."></textarea><span class="hint">SQL được lưu nguyên văn và thực thi bằng connection đã chọn.</span></div>
-<div class="field wide"><label for="variables">Variables (JSON)</label><textarea id="variables" style="min-height:130px" spellcheck="false" placeholder="[ { &quot;name&quot;: &quot;BATCH_DATE&quot;, &quot;source&quot;: &quot;query&quot;, &quot;query&quot;: &quot;SELECT TOP 1 BatchDate FROM dbo.BatchControl ORDER BY CreatedDate DESC&quot; } ]"></textarea><span class="hint">source: static hoặc query. Query chỉ được SELECT; lấy giá trị dòng đầu tiên, cột đầu tiên. Có thể dùng biến đã khai báo trước đó.</span></div>\n<div class="field"><label for="kind">Kiểu lịch</label><select id="kind"><option value="interval">Theo khoảng thời gian</option><option value="daily">Hằng ngày</option><option value="weekly">Hằng tuần</option><option value="once">Một lần</option></select></div>
+<div class="field wide"><label for="variables">Variables (JSON)</label><textarea id="variables" style="min-height:130px" spellcheck="false" placeholder="[ { &quot;name&quot;: &quot;BATCH_DATE&quot;, &quot;source&quot;: &quot;query&quot;, &quot;query&quot;: &quot;SELECT TOP 1 BatchDate FROM dbo.BatchControl ORDER BY CreatedDate DESC&quot; } ]"></textarea><span class="hint">source: static hoặc query. Query chỉ được SELECT; lấy giá trị dòng đầu tiên, cột đầu tiên. Có thể dùng biến đã khai báo trước đó.</span></div>
+<div class="field"><label for="kind">Kiểu lịch</label><select id="kind"><option value="interval">Theo khoảng thời gian</option><option value="daily">Hằng ngày</option><option value="weekly">Hằng tuần</option><option value="once">Một lần</option></select></div>
 <div class="field" id="intervalField"><label for="interval">Lặp lại mỗi (phút)</label><input id="interval" type="number" min="1" max="525600" value="15"></div>
 <div class="field hidden" id="timeField"><label for="time">Giờ chạy</label><input id="time" type="time" value="09:00"></div>
 <div class="field hidden" id="weekdayField"><label for="weekday">Ngày trong tuần</label><select id="weekday"><option value="1">Thứ 2</option><option value="2">Thứ 3</option><option value="3">Thứ 4</option><option value="4">Thứ 5</option><option value="5">Thứ 6</option><option value="6">Thứ 7</option><option value="0">Chủ nhật</option></select></div>
@@ -93,7 +94,12 @@ if(${JSON.stringify(scheduleId ?? '')}) load(${JSON.stringify(scheduleId ?? '')}
             };
             const config = configs[data.connectionIndex];
             if (!config || !data.name || !data.sql) throw new Error('Tên lịch, connection và SQL là bắt buộc.');
-            validateScheduleSelect(data.sql);\n            if (data.variables !== undefined && (!Array.isArray(data.variables) || data.variables.length > 100)) throw new Error('Variables phải là danh sách tối đa 100 biến.');\n            for (const variable of data.variables ?? []) {\n                if (!variable || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(variable.name) || !['static', 'query'].includes(variable.source)) throw new Error('Cấu hình Dynamic Variable không hợp lệ.');\n                if (variable.source === 'query') validateScheduleSelect(variable.query ?? '');\n            }
+            validateScheduleSelect(data.sql);
+            if (data.variables !== undefined && (!Array.isArray(data.variables) || data.variables.length > 100)) throw new Error('Variables phải là danh sách tối đa 100 biến.');
+            for (const variable of data.variables ?? []) {
+                if (!variable || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(variable.name) || !['static', 'query'].includes(variable.source)) throw new Error('Cấu hình Dynamic Variable không hợp lệ.');
+                if (variable.source === 'query') validateScheduleSelect(variable.query ?? '');
+            }
             if (data.kind === 'interval' && (!Number.isInteger(data.intervalMinutes) || (data.intervalMinutes ?? 0) < 1)) throw new Error('Khoảng lặp phải lớn hơn hoặc bằng 1 phút.');
             if ((data.kind === 'daily' || data.kind === 'weekly') && !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(data.time ?? '')) throw new Error('Giờ chạy không hợp lệ.');
             if (data.kind === 'once' && (!data.runAt || data.runAt <= Date.now())) throw new Error('Thời điểm chạy một lần phải nằm trong tương lai.');
