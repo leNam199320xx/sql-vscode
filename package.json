@@ -508,6 +508,14 @@
       {
         "command": "sql-table-reader.browseProjectResourceCatalog",
         "title": "Project: Browse Resource Catalog"
+      },
+      {
+        "command": "sql-table-reader.renameProjectBusinessGroup",
+        "title": "Project: Rename Business Group"
+      },
+      {
+        "command": "sql-table-reader.moveProjectBusinessGroupMember",
+        "title": "Project: Move Group Member"
       }
     ],
     "menus": {
@@ -895,6 +903,16 @@
           "command": "sql-table-reader.removeTableFromGroup",
           "when": "view == sqlProjectsView && viewItem == sqlProjectLegacyMember",
           "group": "inline@1"
+        },
+        {
+          "command": "sql-table-reader.renameProjectBusinessGroup",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectLegacyGroup",
+          "group": "inline@1"
+        },
+        {
+          "command": "sql-table-reader.moveProjectBusinessGroupMember",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectLegacyMember",
+          "group": "inline@2"
         }
       ]
     }
