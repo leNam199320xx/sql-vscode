@@ -7,7 +7,8 @@ import {
     getLegacyGroupMembers,
     resolveSqlResourcePath,
     ProjectTableResource,
-    ProjectSqlResource
+    ProjectSqlResource,
+    ProjectManifest
 } from './projectService.js';
 
 export class ProjectTreeItem extends vscode.TreeItem {
@@ -173,7 +174,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
     }
     private async getSqlChildren(
         manifestPath: string,
-        manifest: Awaited<ReturnType<typeof getActiveProject>> extends infer T ? NonNullable<T>['manifest'] : never,
+        manifest: ProjectManifest,
         relativeFolder: string
     ): Promise<ProjectTreeItem[]> {
         const projectRoot = path.dirname(manifestPath);
