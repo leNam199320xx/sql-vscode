@@ -26,7 +26,18 @@ function decimalParts(value: unknown): { integer: bigint; scale: number } | unde
     if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) return undefined;
     const number = Number(text);
     if (!Number.isFinite(number)) return undefined;
-    if (/e/i.test(text)) text = number.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
+    if (/e/i.test(text)) {
+        const [mantissa, exponentText] = text.toLowerCase().split('e');
+        const exponent = Number(exponentText);
+        const sign = mantissa.startsWith('-') ? '-' : mantissa.startsWith('+') ? '+' : '';
+        const unsigned = mantissa.replace(/^[+-]/, '');
+        const [whole, fraction = ''] = unsigned.split('.');
+        const digits = whole + fraction;
+        const decimalPosition = whole.length + exponent;
+        if (decimalPosition <= 0) text = sign + '0.' + '0'.repeat(-decimalPosition) + digits;
+        else if (decimalPosition >= digits.length) text = sign + digits + '0'.repeat(decimalPosition - digits.length);
+        else text = sign + digits.slice(0, decimalPosition) + '.' + digits.slice(decimalPosition);
+    }
     const match = text.match(/^([+-]?)(\d*)(?:\.(\d*))?$/);
     if (!match) return undefined;
     const fraction = match[3] ?? '';
