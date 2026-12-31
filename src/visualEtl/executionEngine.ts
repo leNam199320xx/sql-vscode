@@ -147,8 +147,6 @@ export async function executeVisualEtlWorkflow(
                     run.runId,
                     { cancellationToken: options.cancellationToken }
                 );
-            } else {
-                throw new Error('Visual ETL node type không được hỗ trợ: ' + node.type);
             }
 
             outputs.set(node.id, result.blocks ?? []);
