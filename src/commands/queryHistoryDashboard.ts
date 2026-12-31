@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import {
+    clearQueryHistory,
     deleteQueryHistoryEntry,
     getQueryHistory,
     setQueryFavorite,
@@ -59,7 +60,7 @@ export function openQueryHistoryDashboard(context: vscode.ExtensionContext): voi
             if(message.type==='refresh'){refresh();return}
             if(message.type==='clear'){
                 const answer=await vscode.window.showWarningMessage('Xóa toàn bộ Query History?',{modal:true},'Xóa');
-                if(answer==='Xóa'){const {clearQueryHistory}=await import('../database/queryHistory');await clearQueryHistory()}
+                if(answer==='Xóa'){await clearQueryHistory()}
                 refresh();return;
             }
             if(message.type!=='action'||!message.target)return;
