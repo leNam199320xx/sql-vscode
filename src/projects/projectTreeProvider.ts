@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs/promises';
-import { onDidChangeTableGroups, GroupMember } from '../database/tableGroups.js';
+import { onDidChangeTableGroups } from '../database/tableGroups.js';
 import { loadConfigsFromFile } from '../database/configService.js';
 import { getConnectionKey } from '../database/connectionPool.js';
 import {
