@@ -10,6 +10,7 @@ import type { ProjectTableResource } from '../projects/projectService.js';
 import { getActiveProject } from '../projects/projectService.js';
 import type { VisualEtlWorkflow, VisualEtlSourceNode } from './types.js';
 import { VisualEtlBlockManager } from './blockManager.js';
+import type { VisualEtlDataBlock } from './blockTypes.js';
 import { VisualEtlPartitionManager } from './partitionManager.js';
 import { logVisualEtlNodeProgress } from './executionLogService.js';
 
@@ -151,8 +152,8 @@ export async function readPhysicalSourceToBlocks(
     workflow: VisualEtlWorkflow,
     node: VisualEtlSourceNode,
     runId: string,
-    options: { cancellationToken?: vscode.CancellationToken; memoryThresholdBytes?: number } = {}
-): Promise<{ rowsRead: number; blocksCreated: number }> {
+    options: { cancellationToken?: vscode.CancellationToken; memoryThresholdBytes?: number; blockManager?: VisualEtlBlockManager } = {}
+): Promise<{ rowsRead: number; blocksCreated: number; blocks: VisualEtlDataBlock[]; blockManager: VisualEtlBlockManager }> {
     if (node.type !== 'source') throw new Error('Node không phải Physical Source.');
     const active = await getActiveProject();
     if (!active) throw new Error('Hãy mở một Project trước.');
@@ -162,7 +163,7 @@ export async function readPhysicalSourceToBlocks(
     const provider = resolveProviderType(cfg);
     const consumers = workflow.edges.filter(edge => edge.sourceNodeId === node.id).map(edge => edge.targetNodeId);
     const batchSize = Math.min(100000, Math.max(1, node.config.batchSize ?? 10000));
-    const blockManager = new VisualEtlBlockManager(workflow.id, runId, { memoryThresholdBytes: options.memoryThresholdBytes });
+    const blockManager = options.blockManager ?? new VisualEtlBlockManager(workflow.id, runId, { memoryThresholdBytes: options.memoryThresholdBytes });
     let partitionManager: VisualEtlPartitionManager | undefined;
     let columns: string[] = node.config.selectedColumns?.length
         ? node.config.selectedColumns
@@ -225,9 +226,9 @@ export async function readPhysicalSourceToBlocks(
             rowsRead, rowsWritten: rowsRead,
             details: { blocksCreated: manager.getBlockCount(), batchSize, provider }
         });
-        return { rowsRead, blocksCreated: manager.getBlockCount() };
+        return { rowsRead, blocksCreated: manager.getBlockCount(), blocks: manager.getCreatedBlocks(), blockManager };
     } catch (error) {
-        await blockManager.cleanup();
+        if (!options.blockManager) await blockManager.cleanup();
         throw error;
     }
 }
