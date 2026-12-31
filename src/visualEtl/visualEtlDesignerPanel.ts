@@ -212,7 +212,7 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
         } catch (error) {
             const text = error instanceof Error ? error.message : String(error);
             if (message.command === 'getMetadata') {
-                await panel.webview.postMessage({ command: 'metadataError', nodeId: message.nodeId, message: text });
+                await panel.webview.postMessage({ command: 'metadataError', nodeId: message.nodeId, requestKey: message.requestKey, message: text });
                 return;
             }
             await panel.webview.postMessage({ command: 'error', message: text });
