@@ -141,3 +141,34 @@ export interface VisualEtlValidationIssue {
     nodeId?: string;
     edgeId?: string;
 }
+
+
+/** Public port contract for a reusable Visual ETL Subworkflow. */
+export interface VisualEtlSubworkflowPort {
+    id: string;
+    name: string;
+    dataType: string;
+    required?: boolean;
+    description?: string;
+    /** Optional design-time binding to a node in the embedded workflow. */
+    nodeId?: string;
+    column?: string;
+}
+
+/**
+ * Reusable workflow template stored independently from ordinary workflows.
+ * The embedded graph is a snapshot so later edits to the source workflow do not mutate it.
+ */
+export interface VisualEtlSubworkflow {
+    formatVersion: 1;
+    id: string;
+    name: string;
+    description?: string;
+    version: number;
+    createdAt: string;
+    updatedAt: string;
+    sourceWorkflowId: string;
+    inputs: VisualEtlSubworkflowPort[];
+    outputs: VisualEtlSubworkflowPort[];
+    workflow: VisualEtlWorkflow;
+}
