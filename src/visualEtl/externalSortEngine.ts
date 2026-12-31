@@ -192,6 +192,10 @@ export async function executeVisualEtlExternalSort(
             });
             outputBlocks.push(block);
             rowsWritten += rows.length;
+            await logVisualEtlNodeProgress(workflow.id, runId, node, 'External Sort output block persisted.', {
+                rowsRead, rowsWritten,
+                details: { outputBlockId: block.blockId, blockRows: rows.length, storageType: block.storageType }
+            });
         }
     };
 
@@ -240,6 +244,10 @@ export async function executeVisualEtlExternalSort(
                 for (const oldPath of group) await fs.rm(oldPath, { force: true });
             }
             mergePaths = nextPaths;
+            await logVisualEtlNodeProgress(workflow.id, runId, node, 'External Sort merge pass completed.', {
+                rowsRead, rowsWritten,
+                details: { mergePass, inputRunCount: mergePaths.length, mergeFanIn }
+            });
             mergePass++;
         }
         for (let index = 0; index < mergePaths.length; index++) {
