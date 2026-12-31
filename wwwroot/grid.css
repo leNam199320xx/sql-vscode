@@ -802,3 +802,223 @@ tr.selected-row td {
 .result-data-table tr.new-row {
     background: var(--vscode-diffEditor-insertedTextBackground);
 }
+
+/* SQL editor toolbar: clear hierarchy, compact actions and responsive layout. */
+.sql-editor-box {
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 7px;
+    overflow: visible;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.sql-editor-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    min-height: 48px;
+    padding: 7px 10px 7px 13px;
+    background: var(--vscode-sideBar-background, var(--vscode-editorGroupHeader-tabsBackground));
+    border-bottom: 1px solid var(--vscode-panel-border);
+    border-radius: 7px 7px 0 0;
+    font-size: 12px;
+}
+
+.sql-editor-heading {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-width: 170px;
+}
+
+.sql-editor-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--vscode-foreground);
+    font-size: 12px;
+    letter-spacing: 0.1px;
+}
+
+.sql-editor-title-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    background: var(--vscode-badge-background);
+    color: var(--vscode-badge-foreground);
+    font-size: 13px;
+}
+
+.sql-editor-language {
+    padding: 1px 6px;
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 4px;
+    color: var(--vscode-descriptionForeground);
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+}
+
+.sql-editor-shortcuts {
+    color: var(--vscode-descriptionForeground);
+    font-size: 10px;
+    white-space: nowrap;
+}
+
+.sql-editor-shortcuts kbd {
+    padding: 1px 4px;
+    border: 1px solid var(--vscode-panel-border);
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-foreground);
+    font-family: var(--vscode-font-family);
+    font-size: 9px;
+}
+
+.shortcut-separator {
+    padding: 0 4px;
+    opacity: 0.65;
+}
+
+.sql-editor-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.sql-editor-actions .sql-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 4px 10px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    font-family: var(--vscode-font-family);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.sql-editor-actions .sql-action-btn:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
+}
+
+.sql-editor-actions .sql-action-utility {
+    background: transparent;
+    border-color: var(--vscode-panel-border);
+    color: var(--vscode-foreground);
+}
+
+.sql-editor-actions .sql-action-utility:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+}
+
+.sql-editor-actions .sql-action-cancel {
+    background: transparent;
+    border-color: transparent;
+    color: var(--vscode-descriptionForeground);
+}
+
+.sql-editor-actions .sql-action-cancel:hover {
+    background: var(--vscode-inputValidation-errorBackground, rgba(220, 70, 70, 0.12));
+    color: var(--vscode-errorForeground, #f48771);
+}
+
+.sql-editor-actions .sql-action-secondary {
+    background: var(--vscode-button-secondaryBackground, #3a3d41);
+    color: var(--vscode-button-secondaryForeground, #fff);
+}
+
+.sql-editor-actions .sql-action-secondary:hover {
+    background: var(--vscode-button-secondaryHoverBackground, #45494e);
+}
+
+.sql-editor-actions .sql-action-primary {
+    padding-left: 12px;
+    padding-right: 12px;
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    font-weight: 600;
+}
+
+.sql-editor-actions .sql-action-primary:hover {
+    background: var(--vscode-button-hoverBackground);
+}
+
+.sql-action-divider {
+    width: 1px;
+    height: 19px;
+    margin: 0 2px;
+    background: var(--vscode-panel-border);
+}
+
+.sql-highlight-wrapper {
+    background: var(--vscode-editor-background);
+}
+
+.sql-textarea {
+    padding: 12px 14px;
+    line-height: 1.55;
+    tab-size: 4;
+}
+
+.sql-backdrop {
+    padding: 12px 14px;
+    line-height: 1.55;
+}
+
+.sql-resizer {
+    height: 7px;
+    border-radius: 0 0 7px 7px;
+}
+
+.sql-resizer:hover::after,
+.sql-resizer.resizing::after {
+    background: var(--vscode-editor-background);
+    opacity: 0.9;
+}
+
+@media (max-width: 760px) {
+    .sql-editor-header {
+        align-items: stretch;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .sql-editor-actions {
+        justify-content: flex-start;
+    }
+
+    .sql-editor-shortcuts {
+        white-space: normal;
+    }
+}
+
+@media (max-width: 440px) {
+    .sql-editor-actions {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .sql-editor-actions .sql-action-btn {
+        width: 100%;
+        padding-left: 6px;
+        padding-right: 6px;
+    }
+
+    .sql-action-divider {
+        display: none;
+    }
+}
