@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { deflateRawSync, inflateRawSync } from 'zlib';
 import { randomUUID } from 'crypto';
 import { GroupMember, getGroups } from '../database/tableGroups.js';
 import type { NamedSqlConfig } from '../database/types.js';
@@ -646,4 +647,94 @@ export async function syncAllProjectTableResources(): Promise<{ total: number; o
         else errors++;
     }
     return { total: active.manifest.tables.length, ok, missing, errors };
+}
+
+export interface ProjectPortabilityIssue { kind: 'missing-connection' | 'missing-sql-file' | 'missing-object' | 'unverified'; resource: string; message: string; }
+
+function projectCrc32(data: Buffer): number {
+    let crc = 0xffffffff;
+    for (const byte of data) { crc ^= byte; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1)); }
+    return (crc ^ 0xffffffff) >>> 0;
+}
+function projectZip(entries: Array<{name:string;data:Buffer}>): Buffer {
+    const locals: Buffer[]=[]; const centrals: Buffer[]=[]; let offset=0;
+    const now=new Date(); const date=((Math.max(1980,now.getFullYear())-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate();
+    const time=(now.getHours()<<11)|(now.getMinutes()<<5)|Math.floor(now.getSeconds()/2);
+    for(const entry of entries){
+        const name=Buffer.from(entry.name.replace(/\\/g,'/'),'utf8'); const compressed=deflateRawSync(entry.data); const crc=projectCrc32(entry.data);
+        const local=Buffer.alloc(30); local.writeUInt32LE(0x04034b50,0); local.writeUInt16LE(20,4); local.writeUInt16LE(0x0800,6); local.writeUInt16LE(8,8); local.writeUInt16LE(time,10); local.writeUInt16LE(date,12); local.writeUInt32LE(crc,14); local.writeUInt32LE(compressed.length,18); local.writeUInt32LE(entry.data.length,22); local.writeUInt16LE(name.length,26);
+        locals.push(local,name,compressed);
+        const central=Buffer.alloc(46); central.writeUInt32LE(0x02014b50,0); central.writeUInt16LE(20,4); central.writeUInt16LE(20,6); central.writeUInt16LE(0x0800,8); central.writeUInt16LE(8,10); central.writeUInt16LE(time,12); central.writeUInt16LE(date,14); central.writeUInt32LE(crc,16); central.writeUInt32LE(compressed.length,20); central.writeUInt32LE(entry.data.length,24); central.writeUInt16LE(name.length,28); central.writeUInt32LE(offset,42);
+        centrals.push(central,name); offset+=local.length+name.length+compressed.length;
+    }
+    const directory=Buffer.concat(centrals); const end=Buffer.alloc(22); end.writeUInt32LE(0x06054b50,0); end.writeUInt16LE(entries.length,8); end.writeUInt16LE(entries.length,10); end.writeUInt32LE(directory.length,12); end.writeUInt32LE(offset,16);
+    return Buffer.concat([...locals,directory,end]);
+}
+function readProjectZip(data:Buffer):Array<{name:string;data:Buffer}>{
+    const end=data.lastIndexOf(Buffer.from([0x50,0x4b,0x05,0x06])); if(end<0||end+22>data.length) throw new Error('File ZIP không hợp lệ.');
+    const count=data.readUInt16LE(end+10); const size=data.readUInt32LE(end+12); let cursor=data.readUInt32LE(end+16); if(count>5000||cursor+size>data.length) throw new Error('ZIP vượt giới hạn hoặc bị hỏng.');
+    const output:Array<{name:string;data:Buffer}>=[]; let total=0;
+    for(let i=0;i<count;i++){
+        if(data.readUInt32LE(cursor)!==0x02014b50) throw new Error('ZIP central directory không hợp lệ.');
+        const method=data.readUInt16LE(cursor+10), crc=data.readUInt32LE(cursor+16), compressedSize=data.readUInt32LE(cursor+20), rawSize=data.readUInt32LE(cursor+24);
+        const nl=data.readUInt16LE(cursor+28), el=data.readUInt16LE(cursor+30), cl=data.readUInt16LE(cursor+32), localOffset=data.readUInt32LE(cursor+42);
+        const name=data.subarray(cursor+46,cursor+46+nl).toString('utf8'); cursor+=46+nl+el+cl;
+        if(!name||name.startsWith('/')||/^[a-zA-Z]:/.test(name)||name.split(/[\\/]/).includes('..')) throw new Error('ZIP chứa đường dẫn không an toàn.');
+        if(name.endsWith('/')) continue; if(rawSize>100*1024*1024||(total+=rawSize)>500*1024*1024) throw new Error('ZIP vượt giới hạn giải nén 500 MB.');
+        if(data.readUInt32LE(localOffset)!==0x04034b50) throw new Error('ZIP local header không hợp lệ.');
+        const start=localOffset+30+data.readUInt16LE(localOffset+26)+data.readUInt16LE(localOffset+28); const packed=data.subarray(start,start+compressedSize);
+        const content=method===0?Buffer.from(packed):method===8?inflateRawSync(packed,{maxOutputLength:100*1024*1024}):(()=>{throw new Error('ZIP compression không được hỗ trợ.');})();
+        if(content.length!==rawSize||projectCrc32(content)!==crc) throw new Error('ZIP checksum không hợp lệ: '+name);
+        output.push({name,data:content});
+    } return output;
+}
+export async function exportActiveProjectZip(destination:string):Promise<{fileCount:number;omittedLinks:number}>{
+    const active=await getActiveProject(); if(!active) throw new Error('Hãy mở một Project trước.');
+    const root=path.resolve(path.dirname(active.manifestPath)); const entries:Array<{name:string;data:Buffer}>=[];
+    entries.push({name:'project.json',data:Buffer.from(JSON.stringify(active.manifest,null,2)+'\n','utf8')});
+    const seen=new Set<string>(['project.json']); let omittedLinks=0;
+    const walk=async(folder:string):Promise<void>=>{
+        for(const item of await fs.readdir(folder,{withFileTypes:true})){
+            const full=path.join(folder,item.name); if(item.isSymbolicLink()) continue;
+            if(item.isDirectory()) await walk(full);
+            else if(item.isFile()){
+                const rel=path.relative(root,full).split(path.sep).join('/'); if(seen.has(rel)) continue; seen.add(rel);
+                entries.push({name:rel,data:await fs.readFile(full)});
+            }
+        }
+    };
+    await walk(root);
+    for(const resource of active.manifest.sqlFiles){
+        if(resource.mode==='link'){omittedLinks++;continue;}
+        const full=path.resolve(root,resource.path);
+        if(full!==root&&!full.startsWith(root+path.sep)) throw new Error('SQL resource nằm ngoài Project: '+resource.displayName);
+        if(!seen.has(resource.path)){seen.add(resource.path);entries.push({name:resource.path,data:await fs.readFile(full)});}
+    }
+    await fs.mkdir(path.dirname(destination),{recursive:true}); await fs.writeFile(destination,projectZip(entries));
+    return {fileCount:entries.length,omittedLinks};
+}
+export async function importProjectZip(zipPath:string,destinationFolder:string):Promise<string>{
+    const entries=readProjectZip(await fs.readFile(zipPath)); const manifestEntry=entries.find(e=>e.name==='project.json');
+    if(!manifestEntry) throw new Error('ZIP không chứa project.json.');
+    const manifest=JSON.parse(manifestEntry.data.toString('utf8')) as ProjectManifest;
+    if(manifest.version!==1||!manifest.id||!manifest.name||!Array.isArray(manifest.connections)||!Array.isArray(manifest.tables)||!Array.isArray(manifest.sqlFiles)||!Array.isArray(manifest.legacyGroups)) throw new Error('project.json không đúng định dạng.');
+    const root=path.resolve(destinationFolder);
+    try{await fs.access(root);throw new Error('Thư mục đích đã tồn tại.');}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+    for(const resource of manifest.sqlFiles) if(resource.mode==='copy'&&(path.isAbsolute(resource.path)||resource.path.replace(/\\/g,'/').split('/').includes('..'))) throw new Error('SQL resource path không an toàn.');
+    await fs.mkdir(root,{recursive:true});
+    try{
+        for(const entry of entries){const target=path.resolve(root,entry.name);if(target!==root&&!target.startsWith(root+path.sep))throw new Error('ZIP path vượt khỏi Project.');await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,entry.data,{flag:'wx'});}
+        manifest.id=randomUUID();manifest.name=path.basename(root);manifest.updatedAt=new Date().toISOString();
+        await fs.writeFile(getProjectManifestPath(root),JSON.stringify(manifest,null,2)+'\n','utf8');await registerProject(getProjectManifestPath(root),manifest);
+    }catch(error){await fs.rm(root,{recursive:true,force:true});throw error;}
+    return getProjectManifestPath(root);
+}
+export async function validateActiveProjectPortability():Promise<ProjectPortabilityIssue[]>{
+    const active=await getActiveProject();if(!active)throw new Error('Hãy mở một Project trước.');
+    const issues:ProjectPortabilityIssue[]=[];const configs=(await import('../database/configService.js')).loadConfigsFromFile() as NamedSqlConfig[];
+    const {getConnectionKey}=await import('../database/connectionPool.js');const keys=new Set(configs.map(c=>getConnectionKey(c)));
+    for(const ref of active.manifest.connections)if(!keys.has(ref.connectionKey))issues.push({kind:'missing-connection',resource:ref.name,message:'Không tìm thấy Connection trong VS Code Settings.'});
+    for(const script of active.manifest.sqlFiles){try{await fs.access(resolveSqlResourcePath(active.manifestPath,script));}catch{issues.push({kind:'missing-sql-file',resource:script.displayName,message:'Không tìm thấy SQL file: '+script.path});}}
+    for(const table of active.manifest.tables){if(!keys.has(table.connectionKey))continue;if(table.metadata?.status==='missing-object')issues.push({kind:'missing-object',resource:table.table,message:table.metadata.message||'Database object không tồn tại.'});else if(!table.metadata||table.metadata.status!=='ok')issues.push({kind:'unverified',resource:table.table,message:'Chưa xác minh; hãy đồng bộ metadata.'});}
+    return issues;
 }
