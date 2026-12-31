@@ -161,6 +161,10 @@ export async function readPhysicalSourceToBlocks(
     if (!table || table.objectType !== 'table') throw new Error('Physical Source chỉ được đọc Table Resource trong Project.');
     const cfg = getConnectionConfig(table.connectionKey);
     const provider = resolveProviderType(cfg);
+    const partitionStrategy = node.config.partition?.strategy ?? 'auto';
+    if (!['auto', 'sequential'].includes(partitionStrategy)) {
+        throw new Error(`Partition strategy "${partitionStrategy}" chưa được triển khai. Hiện tại Source Reader dùng streaming tuần tự; keyset/range/hash sẽ được bổ sung ở bước tiếp theo.`);
+    }
     const consumers = workflow.edges.filter(edge => edge.sourceNodeId === node.id).map(edge => edge.targetNodeId);
     const batchSize = Math.min(100000, Math.max(1, node.config.batchSize ?? 10000));
     const blockManager = options.blockManager ?? new VisualEtlBlockManager(workflow.id, runId, { memoryThresholdBytes: options.memoryThresholdBytes });
