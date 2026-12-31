@@ -231,10 +231,13 @@
             if(card){card.style.left=node.position.x+'px';card.style.top=node.position.y+'px';}
         });
         renderEdges();
+        renderAlignmentGuides();
     }
     function endGroupDrag(event) {
         const drag=state.groupDrag; if(!drag || drag.pointerId!==event.pointerId)return;
-        state.groupDrag=null; if(!drag.moved)return;
+        state.groupDrag=null;
+        const guides = byId('alignmentGuides'); if (guides) guides.replaceChildren();
+        if(!drag.moved)return;
         const anchorId=drag.positions.keys().next().value;
         const anchor=drag.positions.get(anchorId);
         const rawDx=(event.clientX-drag.startX)/state.zoom, rawDy=(event.clientY-drag.startY)/state.zoom;
@@ -801,6 +804,76 @@
         renderNodes();
         fitCanvas();
     }
+    function nodeSize(node) {
+        const card = byId('nodeLayer').querySelector('[data-node-id="' + node.id + '"]');
+        return { width: card ? card.offsetWidth : 228, height: card ? card.offsetHeight : 110 };
+    }
+    function alignSelectedNodes(action) {
+        const selected = state.workflow.nodes.filter(node => state.selectedNodeIds.includes(node.id));
+        if (selected.length < 2) return;
+        const entries = selected.map(node => {
+            const size = nodeSize(node);
+            return { node, x: node.position?.x || 0, y: node.position?.y || 0, width: size.width, height: size.height };
+        });
+        const minX = Math.min(...entries.map(item => item.x));
+        const maxX = Math.max(...entries.map(item => item.x + item.width));
+        const minY = Math.min(...entries.map(item => item.y));
+        const maxY = Math.max(...entries.map(item => item.y + item.height));
+        const centerX = entries.reduce((sum, item) => sum + item.x + item.width / 2, 0) / entries.length;
+        const centerY = entries.reduce((sum, item) => sum + item.y + item.height / 2, 0) / entries.length;
+        if (action === 'left') entries.forEach(item => item.node.position.x = minX);
+        else if (action === 'right') entries.forEach(item => item.node.position.x = maxX - item.width);
+        else if (action === 'top') entries.forEach(item => item.node.position.y = minY);
+        else if (action === 'bottom') entries.forEach(item => item.node.position.y = maxY - item.height);
+        else if (action === 'center-x') entries.forEach(item => item.node.position.x = centerX - item.width / 2);
+        else if (action === 'center-y') entries.forEach(item => item.node.position.y = centerY - item.height / 2);
+        else if (action === 'distribute-x' || action === 'distribute-y') {
+            const horizontal = action === 'distribute-x';
+            const sorted = [...entries].sort((a, b) => horizontal ? a.x - b.x : a.y - b.y);
+            const start = horizontal ? sorted[0].x : sorted[0].y;
+            const end = horizontal ? sorted[sorted.length - 1].x + sorted[sorted.length - 1].width : sorted[sorted.length - 1].y + sorted[sorted.length - 1].height;
+            const total = sorted.reduce((sum, item) => sum + (horizontal ? item.width : item.height), 0);
+            const gap = (end - start - total) / (sorted.length - 1);
+            let cursor = start;
+            sorted.forEach(item => {
+                if (horizontal) { item.node.position.x = cursor; cursor += item.width + gap; }
+                else { item.node.position.y = cursor; cursor += item.height + gap; }
+            });
+        }
+        markDirty();
+        renderNodes();
+    }
+    function renderAlignmentGuides() {
+        const layer = byId('alignmentGuides');
+        if (!layer || !state.groupDrag?.moved) return;
+        layer.replaceChildren();
+        const selected = new Set(state.selectedNodeIds);
+        const moving = state.workflow.nodes.filter(node => selected.has(node.id));
+        const stationary = state.workflow.nodes.filter(node => !selected.has(node.id));
+        const vertical = new Set(), horizontal = new Set(), tolerance = 6;
+        moving.forEach(node => {
+            const size = nodeSize(node), x = node.position?.x || 0, y = node.position?.y || 0;
+            const xs = [x, x + size.width / 2, x + size.width];
+            const ys = [y, y + size.height / 2, y + size.height];
+            stationary.forEach(other => {
+                const otherSize = nodeSize(other), ox = other.position?.x || 0, oy = other.position?.y || 0;
+                [ox, ox + otherSize.width / 2, ox + otherSize.width].forEach(value => xs.forEach(candidate => {
+                    if (Math.abs(value - candidate) <= tolerance) vertical.add(Math.round(value));
+                }));
+                [oy, oy + otherSize.height / 2, oy + otherSize.height].forEach(value => ys.forEach(candidate => {
+                    if (Math.abs(value - candidate) <= tolerance) horizontal.add(Math.round(value));
+                }));
+            });
+        });
+        vertical.forEach(x => {
+            const line = document.createElement('div'); line.className = 'alignment-guide vertical';
+            line.style.left = x + 'px'; layer.append(line);
+        });
+        horizontal.forEach(y => {
+            const line = document.createElement('div'); line.className = 'alignment-guide horizontal';
+            line.style.top = y + 'px'; layer.append(line);
+        });
+    }
     function save() {
         if (!applySelectedConfig()) return;
         vscode.postMessage({ command: 'save', workflow: clone(state.workflow) });
@@ -885,6 +958,11 @@
     byId('fitCanvasBtn').addEventListener('click', fitCanvas);
     byId('autoLayoutBtn').addEventListener('click', autoLayout);
     byId('snapGridBtn').addEventListener('click', () => { state.snapToGrid=!state.snapToGrid; byId('snapGridBtn').classList.toggle('active',state.snapToGrid); byId('snapGridBtn').setAttribute('aria-pressed',String(state.snapToGrid)); });
+    byId('alignBtn').addEventListener('click', () => {
+        const action = byId('alignAction').value;
+        if (state.selectedNodeIds.length < 2) return;
+        alignSelectedNodes(action);
+    });
     byId('undoBtn').addEventListener('click', undo);
     byId('redoBtn').addEventListener('click', redo);
     window.addEventListener('keydown', event => {
