@@ -50,6 +50,7 @@
             <div class="sql-editor-actions">
                 <button class="sql-action-btn sql-action-utility" onclick="formatSqlEditor()" title="Format SQL (Ctrl + Shift + F)">⇄ <span>Format</span></button>
                 <button class="sql-action-btn sql-action-utility" onclick="saveSqlFile()" title="Lưu nội dung SQL thành file .sql (Ctrl + S)">💾 <span>Lưu SQL</span></button>
+                {{scheduleButtonHtml}}
                 <span class="sql-action-divider"></span>
                 <button class="sql-action-btn sql-action-cancel" onclick="cancelSqlCommand()" title="Hủy truy vấn đang chạy">✕ <span>Hủy</span></button>
                 <button class="sql-action-btn sql-action-secondary" onclick="runSqlCommand(true)" title="Chạy trực tiếp và bỏ qua cache dữ liệu của bảng">⚡ <span>No Cache</span></button>
