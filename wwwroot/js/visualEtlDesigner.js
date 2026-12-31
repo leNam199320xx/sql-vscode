@@ -743,6 +743,7 @@
         byId('toggleGroupBtn').disabled = !selectedGroup;
         byId('toggleGroupBtn').textContent = selectedGroup?.collapsed ? 'Expand' : 'Collapse';
         byId('ungroupBtn').disabled = !selectedGroup;
+        byId('renameGroupBtn').disabled = !selectedGroup;
         if (!node) return;
         byId('nodeName').value = node.name || '';
         byId('nodeConfig').value = JSON.stringify(node.config || {}, null, 2);
@@ -1122,14 +1123,23 @@
     byId('createGroupBtn').addEventListener('click', () => {
         const selected = state.workflow.nodes.filter(node => state.selectedNodeIds.includes(node.id));
         if (selected.length < 2) { vscode.postMessage({ command: 'error', message: 'Hãy chọn ít nhất hai node để tạo nhóm.' }); return; }
-        const name = window.prompt('Tên nhóm node:', 'Nhóm mới');
-        if (!name || !name.trim()) return;
+        const name = byId('groupNameInput').value;
+        if (!name || !name.trim()) { byId('groupNameInput').focus(); return; }
         const groups = ensureWorkflowGroups();
         const previousGroupIds = new Set(selected.map(node => node.groupId).filter(Boolean));
         const group = { id: makeId(), name: name.trim().slice(0, 100), collapsed: false };
         groups.push(group);
+        byId('groupNameInput').value = 'Nhóm mới';
         selected.forEach(node => { node.groupId = group.id; });
         state.workflow.groups = groups.filter(item => !previousGroupIds.has(item.id) || state.workflow.nodes.some(node => node.groupId === item.id));
+        markDirty(); render();
+    });
+    byId('renameGroupBtn').addEventListener('click', () => {
+        const node = state.workflow.nodes.find(item => item.id === state.selectedNodeId);
+        const group = node ? groupForNode(node) : null;
+        const name = byId('groupNameInput').value.trim();
+        if (!group || !name) return;
+        group.name = name.slice(0, 100);
         markDirty(); render();
     });
     byId('toggleGroupBtn').addEventListener('click', () => {
