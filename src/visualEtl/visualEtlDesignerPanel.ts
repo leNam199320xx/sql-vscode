@@ -165,7 +165,7 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
                     throw new Error('Project hiện tại đã thay đổi.');
                 }
                 const metadata = await getDesignerNodeMetadata(currentProject, workflowPayload, String(message.nodeId || ''));
-                await panel.webview.postMessage({ command: 'metadataResult', nodeId: message.nodeId, metadata });
+                await panel.webview.postMessage({ command: 'metadataResult', nodeId: message.nodeId, requestKey: message.requestKey, metadata });
                 return;
             }
             if (message.command === 'save') {
@@ -211,6 +211,10 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
             }
         } catch (error) {
             const text = error instanceof Error ? error.message : String(error);
+            if (message.command === 'getMetadata') {
+                await panel.webview.postMessage({ command: 'metadataError', nodeId: message.nodeId, message: text });
+                return;
+            }
             await panel.webview.postMessage({ command: 'error', message: text });
             vscode.window.showErrorMessage(text);
         }
