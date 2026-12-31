@@ -30,14 +30,30 @@ interface JoinPartition {
     depth: number;
 }
 
-function encodeKey(row: unknown[], indexes: number[]): string | undefined {
-    const values = indexes.map(index => row[index]);
-    if (values.some(value => value === null || value === undefined)) return undefined;
-    return JSON.stringify(values, (_key, value: unknown) => {
+function normalizeNumericKey(value: unknown): string {
+    const text = String(value).trim();
+    const match = text.match(/^([+-]?)(\\d+)(?:\\.(\\d*))?$/);
+    if (!match) return text;
+    const whole = match[2].replace(/^0+(?=\\d)/, '');
+    const fraction = (match[3] ?? '').replace(/0+$/, '');
+    const isZero = /^0+$/.test(whole) && !fraction;
+    return (match[1] === '-' && !isZero ? '-' : '') + whole + (fraction ? '.' + fraction : '');
+}
+
+function encodeKey(row: unknown[], indexes: number[], schema: VisualEtlDataColumn[]): string | undefined {
+    const values = indexes.map(index => {
+        const value = row[index];
+        if (value === null || value === undefined) return null;
+        const type = (schema[index]?.dataType ?? '').toLowerCase();
+        if (/int|decimal|numeric|money|float|real|number/.test(type)) {
+            return { __type: 'numeric', value: normalizeNumericKey(value) };
+        }
         if (typeof value === 'bigint') return { __type: 'bigint', value: value.toString() };
         if (value instanceof Date) return { __type: 'date', value: value.toISOString() };
         return value;
     });
+    if (values.some(value => value === null)) return undefined;
+    return JSON.stringify(values);
 }
 
 function hashKey(key: string, depth: number): number {
@@ -107,7 +123,7 @@ async function partitionInputs(
     for (const block of leftBlocks) {
         throwIfCancelled(token);
         const rows = await manager.readBlock(block.blockId, nodeId);
-        await appendPartitionRows(rows, folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes), token);
+        await appendPartitionRows(rows, folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes, leftBlocks[0].schema), token);
         await manager.acknowledge(block.blockId, nodeId);
         await logVisualEtlNodeProgress(workflowId, runId, node, 'Join Left input block partitioned.', {
             rowsRead: block.rowCount, details: { side: 'left', inputBlockId: block.blockId, partitionDepth: depth }
@@ -116,7 +132,7 @@ async function partitionInputs(
     for (const block of rightBlocks) {
         throwIfCancelled(token);
         const rows = await manager.readBlock(block.blockId, nodeId);
-        await appendPartitionRows(rows, folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes), token);
+        await appendPartitionRows(rows, folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes, rightBlocks[0].schema), token);
         await manager.acknowledge(block.blockId, nodeId);
         await logVisualEtlNodeProgress(workflowId, runId, node, 'Join Right input block partitioned.', {
             rowsRead: block.rowCount, details: { side: 'right', inputBlockId: block.blockId, partitionDepth: depth }
@@ -152,7 +168,7 @@ async function repartition(
         throwIfCancelled(token);
         leftBuffer.push(row);
         if (leftBuffer.length >= 512) {
-            await appendPartitionRows(leftBuffer.splice(0), folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes), token);
+            await appendPartitionRows(leftBuffer.splice(0), folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes, leftSchema), token);
         }
     }
     if (leftBuffer.length) await appendPartitionRows(leftBuffer, folder, prefix + '-l', depth, row => encodeKey(row, leftIndexes), token);
@@ -160,7 +176,7 @@ async function repartition(
         throwIfCancelled(token);
         rightBuffer.push(row);
         if (rightBuffer.length >= 512) {
-            await appendPartitionRows(rightBuffer.splice(0), folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes), token);
+            await appendPartitionRows(rightBuffer.splice(0), folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes, rightSchema), token);
         }
     }
     if (rightBuffer.length) await appendPartitionRows(rightBuffer, folder, prefix + '-r', depth, row => encodeKey(row, rightIndexes), token);
@@ -283,7 +299,7 @@ export async function executeVisualEtlJoin(
             }
             for await (const leftRow of readRows(partition.leftPath)) {
                 throwIfCancelled(options.cancellationToken);
-                const key = encodeKey(leftRow, leftIndexes);
+                const key = encodeKey(leftRow, leftIndexes, leftSchema);
                 const matches = key === undefined ? undefined : hash.get(key);
                 if (matches?.length) {
                     for (const match of matches) {
