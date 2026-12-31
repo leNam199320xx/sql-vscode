@@ -47,7 +47,7 @@ export class ProjectTreeItem extends vscode.TreeItem {
                 resource.metadata?.message ?? '',
                 resource.metadata?.columns ? `Columns: ${resource.metadata.columns.length}` : '',
                 resource.metadata?.primaryKeys?.length ? `Primary key: ${resource.metadata.primaryKeys.join(', ')}` : ''
-            ].filter(Boolean).join('\\n\\n'));
+            ].filter(Boolean).join('\n\n'));
             this.iconPath = new vscode.ThemeIcon(
                 status === 'ok' ? 'table' : status ? 'warning' : 'table'
             );
