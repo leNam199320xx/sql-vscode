@@ -241,9 +241,14 @@
         if(node.type==='join')return [...(parentColumns[0]||[]).map(name=>'left.'+name),...(parentColumns[1]||[]).map(name=>'right.'+name)];
         return [];
     }
+    function metadataIdentity(node) {
+        if(node.type==='source')return node.id+':source:'+String(node.config.resourceId||'');
+        return node.id+':destination:'+String(node.config.connectionKey||'')+':'+String(node.config.schema||'')+':'+String(node.config.table||'');
+    }
     function requestNodeMetadata(node) {
         if (!node || !['source','destination'].includes(node.type)) return;
-        const key = node.id + ':' + JSON.stringify(node.config || {});
+        if(node.type==='destination' && (!node.config.connectionKey || !node.config.table))return;
+        const key = metadataIdentity(node);
         if (state.metadataByNode[node.id]?.requestKey === key || state.metadataPending[node.id] === key) return;
         state.metadataPending[node.id] = key;
         vscode.postMessage({ command: 'getMetadata', nodeId: node.id, requestKey: key, workflow: clone(state.workflow) });
@@ -366,7 +371,7 @@
         };
         if (node.type === 'source') {
             host.append(makeField('Table Resource', makeSelect(config.resourceId, state.resources.map(item => [item.id, item.connectionName + ' / ' + item.table]), value => {
-                config.resourceId = value; commitStructured(node);
+                config.resourceId = value; state.metadataByNode[node.id]=null; commitStructured(node); requestNodeMetadata(node);
             })));
             const sourceCols = nodeColumns(node.id);
             if (sourceCols.length) {
@@ -690,7 +695,7 @@
         } else if (message.command === 'metadataResult') {
             state.metadataPending[message.nodeId] = null;
             const currentNode=state.workflow.nodes.find(item=>item.id===message.nodeId);
-            const currentKey=currentNode?currentNode.id+':'+JSON.stringify(currentNode.config||{}):'';
+            const currentKey=currentNode?metadataIdentity(currentNode):'';
             if(currentNode && message.requestKey===currentKey){
                 state.metadataByNode[message.nodeId]={...message.metadata,requestKey:currentKey};
                 if(state.selectedNodeId===message.nodeId)renderProperties();
