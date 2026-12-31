@@ -49,7 +49,7 @@ tr:last-child td{border-bottom:0}.name{font-weight:600}.small{font-size:11px;col
 @media(max-width:700px){body{padding:16px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.top{align-items:flex-start;flex-direction:column}}
 </style></head><body><main>
 <header class="top"><div><h1>SQL Schedule Dashboard</h1><div class="sub muted">Theo dõi lịch chạy SQL và lịch sử thực thi trong VS Code.</div></div>
-<div class="toolbar"><button id="refresh">↻ Làm mới</button><button class="primary" id="create">＋ Tạo Schedule</button></div></header>
+<div class="toolbar"><button id="settings">⚙ Settings</button><button id="refresh">↻ Làm mới</button><button class="primary" id="create">＋ Tạo Schedule</button></div></header>
 <div class="metrics" id="metrics"></div>
 <section class="section"><div class="section-head"><h2>Danh sách Schedule</h2><span class="muted" id="scheduleCount"></span></div><div class="section-body" id="scheduleTable"></div></section>
 <section class="section"><div class="section-head"><h2>Lịch sử thực thi</h2><div class="toolbar"><select id="historyFilter"><option value="all">Tất cả trạng thái</option><option value="success">Thành công</option><option value="error">Thất bại</option></select><button class="danger" id="clearHistory">Xóa lịch sử</button></div></div><div class="section-body" id="historyTable"></div></section>
@@ -76,7 +76,7 @@ $('historyTable').innerHTML=rows.length?'<table><thead><tr><th>Schedule</th><th>
 }
 $('scheduleTable').addEventListener('click',event=>{const button=event.target.closest('button[data-action]');if(button)vscode.postMessage({type:'action',action:button.dataset.action,id:button.dataset.id})});
 $('historyTable').addEventListener('click',event=>{const button=event.target.closest('button[data-action="result"]');if(button)vscode.postMessage({type:'action',action:'result',id:button.dataset.id,file:button.dataset.file})});
-$('refresh').onclick=()=>vscode.postMessage({type:'refresh'});
+$('settings').onclick=()=>vscode.postMessage({type:'settings'});\n$('refresh').onclick=()=>vscode.postMessage({type:'refresh'});
 $('create').onclick=()=>vscode.postMessage({type:'create'});
 $('clearHistory').onclick=()=>{if(confirm('Xóa toàn bộ lịch sử thực thi Schedule?'))vscode.postMessage({type:'clearHistory'})};
 $('historyFilter').onchange=render;
@@ -102,7 +102,7 @@ export function openSqlScheduleDashboard(context: vscode.ExtensionContext): void
     panel.webview.html = renderHtml(nonce, getSqlSchedules(), getSqlScheduleHistory());
     panel.webview.onDidReceiveMessage(async message => {
         try {
-            if (message.type === 'refresh') { refresh(); return; }
+            if (message.type === 'refresh') { refresh(); return; }\n            if (message.type === 'settings') { await vscode.commands.executeCommand('sql-table-reader.openExtensionSettings'); return; }
             if (message.type === 'create') {
                 await vscode.commands.executeCommand('sql-table-reader.openSqlScheduleConfig');
                 return;
