@@ -556,10 +556,16 @@
             const name = byId('nodeName').value.trim();
             if (!name) throw new Error('Tên node không được để trống.');
             node.name = name;
+            const previousMetadataKey = ['source','destination'].includes(node.type) ? metadataIdentity(node) : '';
             node.config = config;
+            if (['source','destination'].includes(node.type) && metadataIdentity(node) !== previousMetadataKey) {
+                state.metadataByNode[node.id] = null;
+                requestNodeMetadata(node);
+            }
             markDirty();
             byId('propertyError').classList.add('hidden');
             renderNodes();
+            renderStructuredConfig(node);
             return true;
         } catch (error) {
             byId('propertyError').textContent = error.message;
