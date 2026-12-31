@@ -32,6 +32,7 @@ import { hydrateVirtualJoins } from '../database/virtualJoins';
 import { resolveVirtualJoinTargetConfig } from '../database/virtualJoinConnections';
 import { configureVirtualJoin } from '../database/virtualJoinWizard';
 import { invalidateTableCache } from '../database/queryCache';
+import { openSqlScheduleConfig } from '../schedule/sqlScheduleConfigPanel';
 
 function normalizeTableName(tableName: string): string {
     return tableName
@@ -155,6 +156,8 @@ export async function openTableGrid(
                             } catch (err: any) {
                                 postWebviewToast(panel, 'error', `Lỗi làm mới: ${err.message}`);
                             }
+                        } else if (message.command === 'addSqlSchedule') {
+                            await openSqlScheduleConfig(context, undefined, { sql: typeof message.query === 'string' ? message.query : defaultQuery, connectionKey: (await import('../database/connectionPool')).getConnectionKey(selectedConfig), name: `Schedule - ${tableName}` });
                         } else if (message.command === 'saveAll') {
                             try {
                                 let inserted = 0;
