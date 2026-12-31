@@ -139,7 +139,7 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
     openPanels.set(key, panel);
     context.subscriptions.push(panel);
     panel.onDidDispose(() => openPanels.delete(key));
-    panel.webview.onDidReceiveMessage(async (message: { command?: string; workflow?: VisualEtlWorkflow }) => {
+    panel.webview.onDidReceiveMessage(async (message: { command?: string; workflow?: VisualEtlWorkflow; nodeId?: string; requestKey?: string }) => {
         try {
             if (message.command === 'ready') {
                 const currentProject = await getActiveProject();
