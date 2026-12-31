@@ -117,7 +117,7 @@ export async function openVisualEtlDesigner(context: vscode.ExtensionContext, wo
                 return;
             }
             if (message.command === 'run') {
-                const issues = await validateVisualEtlWorkflow(message.workflow);
+                const issues = await validateVisualEtlWorkflow(workflowPayload);
                 await panel.webview.postMessage({ command: 'validation', issues });
                 if (issues.length) return;
                 const replaceTargets = getReplaceTargets(workflowPayload);
