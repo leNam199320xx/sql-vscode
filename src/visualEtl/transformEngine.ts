@@ -134,6 +134,7 @@ export async function executeVisualEtlTransform(
     node: VisualEtlTransformNode,
     inputBlocks: VisualEtlDataBlock[],
     blockManager: VisualEtlBlockManager,
+    runId: string,
     options: { outputBatchSize?: number } = {}
 ): Promise<{ rowsRead: number; rowsWritten: number; blocksCreated: number }> {
     const startedAt = Date.now();
@@ -153,7 +154,7 @@ export async function executeVisualEtlTransform(
             const rows = outputRows.splice(0, batchSize);
             const block = await blockManager.createBlock({
                 workflowId: workflow.id,
-                runId: inputBlocks[0]?.runId ?? '',
+                runId,
                 producerNodeId: node.id,
                 partitionId: `transform-${String(++blocksCreated).padStart(6, '0')}`,
                 schema: outputSchema,
@@ -165,7 +166,7 @@ export async function executeVisualEtlTransform(
         }
     };
 
-    await startVisualEtlNode(workflow.id, inputBlocks[0]?.runId ?? '', node);
+    await startVisualEtlNode(workflow.id, runId, node);
     try {
         if (node.config.operation === 'aggregate') {
             const firstSchema = inputBlocks[0]?.schema ?? [];
@@ -213,7 +214,6 @@ export async function executeVisualEtlTransform(
                         }
                     });
                 }
-                await blockManager.acknowledge(block.blockId, node.id);
                 await logVisualEtlNodeProgress(workflow.id, block.runId, node, 'Aggregate input block processed.', {
                     rowsRead, details: { inputBlockId: block.blockId, groupCount: groups.size }
                 });
@@ -270,12 +270,16 @@ export async function executeVisualEtlTransform(
         }
 
         await emit(true);
-        await finishVisualEtlNode(workflow.id, inputBlocks[0]?.runId ?? '', node, 'succeeded', {
+        // Aggregate inputs remain available until all output blocks have been persisted.
+        if (node.config.operation === 'aggregate') {
+            for (const block of inputBlocks) await blockManager.acknowledge(block.blockId, node.id);
+        }
+        await finishVisualEtlNode(workflow.id, runId, node, 'succeeded', {
             rowsRead, rowsWritten, durationMs: Date.now() - startedAt
         });
         return { rowsRead, rowsWritten, blocksCreated };
     } catch (error) {
-        await finishVisualEtlNode(workflow.id, inputBlocks[0]?.runId ?? '', node, 'failed', {
+        await finishVisualEtlNode(workflow.id, runId, node, 'failed', {
             rowsRead, rowsWritten, durationMs: Date.now() - startedAt,
             errorMessage: error instanceof Error ? error.message : String(error)
         });
