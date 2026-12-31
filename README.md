@@ -470,4 +470,45 @@ SQL Schedule cho phép lưu và tự động thực thi SQL theo lịch trong VS
 - Cấu hình lịch được lưu trong VS Code `globalState`; thông tin đăng nhập tiếp tục được lấy từ cấu hình/SecretStorage hiện có.
 - Lịch chạy bằng provider hiện tại, hỗ trợ SQL Server, SQLite, MySQL và PostgreSQL.
 
+### Schedule Variables và Read-only SQL
+
+Schedule hỗ trợ biến hệ thống và biến do người dùng cấu hình:
+
+- Biến hệ thống: `CURRENT_DATE`, `CURRENT_DATETIME`, `CURRENT_TIME`, `YESTERDAY`, `TOMORROW`, `CURRENT_YEAR`, `CURRENT_MONTH`, `CURRENT_DAY`, `SCHEDULE_ID`, `SCHEDULE_NAME`, `RUN_ID`.
+- Biến tĩnh: khai báo `source: "static"` cùng `value`.
+- Dynamic Variable: khai báo `source: "query"` cùng một câu SELECT. Extension lấy giá trị ở dòng đầu tiên/cột đầu tiên; có thể dùng các biến đã resolve trước đó.
+- Nếu kết quả query là NULL/không có dòng, Schedule dùng `defaultValue` nếu được cấu hình; nếu không sẽ dừng lần chạy.
+- Biến được thay thế thành SQL literal đã escape; phiên bản hiện tại dành cho giá trị dữ liệu, không dùng để thay tên schema/table/identifier.
+
+Ví dụ cấu hình Variables:
+
+```json
+[
+  {
+    "name": "BATCH_DATE",
+    "source": "query",
+    "query": "SELECT TOP 1 BatchDate FROM dbo.BatchControl WHERE Status = 'READY' ORDER BY CreatedDate DESC"
+  },
+  {
+    "name": "SOURCE_SYSTEM",
+    "source": "static",
+    "value": "CORE_BANKING"
+  }
+]
+```
+
+SQL chính:
+
+```sql
+SELECT *
+FROM dbo.Transactions
+WHERE CAST(TransactionDate AS date) = ${BATCH_DATE}
+  AND SourceSystem = ${SOURCE_SYSTEM}
+  AND CAST(CreatedDate AS date) = ${CURRENT_DATE};
+```
+
+**Read-only:** SQL chính và SQL lấy biến đều chỉ chấp nhận một câu `SELECT` hoặc `WITH ... SELECT`. Các lệnh ghi, DDL, procedure execution, nhiều câu lệnh, sequence mutation và locking hints bị chặn trước khi chạy. SQL Server chạy với isolation level `READ UNCOMMITTED` và reset về `READ COMMITTED` sau mỗi lần chạy để tránh shared data locks thông thường. PostgreSQL/MySQL sử dụng SELECT thông thường theo cơ chế MVCC của engine; SQLite vẫn có thể giữ read lock ngắn trong lúc statement chạy tùy journal mode. Không có cách nào bảo đảm tuyệt đối không phát sinh mọi loại lock ở mọi database.
+
+Bộ kiểm tra SQL là lớp bảo vệ bổ sung, không thay thế quyền database. Nên cấu hình connection Schedule bằng tài khoản chỉ có quyền SELECT trên các bảng/view cần thiết. Các biến chỉ thay thế giá trị dữ liệu, không thay thế identifier.
+
 **Giới hạn:** scheduler chạy trong tiến trình extension. VS Code phải đang mở để lịch được thực thi; lịch không phải dịch vụ chạy nền của hệ điều hành hoặc máy chủ. Lịch bị trễ khi VS Code đóng/máy ngủ sẽ được kiểm tra khi extension hoạt động trở lại. Câu lệnh được thực thi tự động theo đúng SQL đã lưu, vì vậy chỉ bật lịch tự động cho câu lệnh đáng tin cậy.
