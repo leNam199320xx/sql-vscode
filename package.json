@@ -338,6 +338,15 @@
         "command": "sql-table-reader.openDataImportWizard",
         "title": "SQL: Data Import Wizard",
         "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "sql-table-reader.openSqlExecutionMonitor",
+        "title": "SQL: Execution Monitor",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "sql-table-reader.clearSqlExecutionLogs",
+        "title": "SQL: Clear Execution Logs"
       }
     ],
     "menus": {
@@ -453,6 +462,11 @@
           "command": "sql-table-reader.openDataImportWizard",
           "when": "view == sqlConnectionsView",
           "group": "navigation@13"
+        },
+        {
+          "command": "sql-table-reader.openSqlExecutionMonitor",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@14"
         }
       ],
       "view/item/context": [
