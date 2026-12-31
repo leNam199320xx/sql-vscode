@@ -6,7 +6,8 @@ import {
     fetchTableListInDatabase,
     fetchTableSchema
 } from '../sqlService';
-import { withDatabase } from './connectionPool';
+import { getConnectionKey, withDatabase } from './connectionPool';
+import { loadConfigsFromFile } from './configService';
 import {
     loadDisplayLabels,
     resolveDisplayLabels,
@@ -31,21 +32,37 @@ export async function configureVirtualJoin(
         sourceTable
     ).columns[sourceColumn.toLowerCase()]?.virtualJoin;
 
-    const databases = await fetchDatabaseList(config);
-    const database = await vscode.window.showQuickPick(databases, {
+    const availableConnections = [config, ...loadConfigsFromFile()];
+    const uniqueConnections = [...new Map(availableConnections.map(connection => [getConnectionKey(connection), connection])).values()];
+    const selectedConnection = await vscode.window.showQuickPick(uniqueConnections.map(connection => ({
+        label: `$(database) ${connection.name || connection.database || connection.server}`,
+        description: `${connection.provider ?? 'mssql'} · ${connection.server ?? connection.database ?? ''} · ${connection.database ?? ''}`,
+        detail: connection.user ? `User: ${connection.user}` : 'Local database',
+        connection
+    })), {
         title: `Cấu hình join ảo cho ${sourceTable}.${sourceColumn}`,
-        placeHolder: '1/4: Chọn database chứa bảng đích',
+        placeHolder: '1/5: Chọn connection chứa bảng đích',
         matchOnDescription: true
     });
-    if (!database) {
-        return undefined;
-    }
+    if (!selectedConnection) return undefined;
 
-    const targetConfig = database === config.database ? config : await withDatabase(config, database);
+    const selectedTargetBase = selectedConnection.connection;
+    const selectedTargetConnection = await withDatabase(selectedTargetBase, selectedTargetBase.database ?? '');
+    const databases = await fetchDatabaseList(selectedTargetConnection);
+    const databaseOptions = databases.length > 0 ? databases : (selectedTargetConnection.database ? [selectedTargetConnection.database] : []);
+    const database = await vscode.window.showQuickPick(databaseOptions, {
+        title: `Target: ${selectedTargetConnection.name || selectedTargetConnection.database}`,
+        placeHolder: '2/5: Chọn database chứa bảng đích',
+        matchOnDescription: true
+    });
+    if (!database) return undefined;
+
+    const targetConnection = getConnectionKey(selectedTargetBase);
+    const targetConfig = await withDatabase(selectedTargetBase, database);
     const tables = await fetchTableListInDatabase(targetConfig, database);
     const table = await vscode.window.showQuickPick(tables, {
         title: `Join ${sourceColumn} đến database ${database}`,
-        placeHolder: '2/4: Chọn bảng đích',
+        placeHolder: '3/5: Chọn bảng đích',
         matchOnDescription: true
     });
     if (!table) {
@@ -64,7 +81,7 @@ export async function configureVirtualJoin(
         {
             title: `${database}.${table}`,
             placeHolder:
-                `3/4: Chọn cột khóa nối với ${sourceColumn}`
+                `4/5: Chọn cột khóa nối với ${sourceColumn}`
         }
     );
     if (!joinColumn) {
@@ -89,7 +106,7 @@ export async function configureVirtualJoin(
         {
             title: `Nhãn hiển thị cho ${sourceColumn}`,
             placeHolder:
-                '4/4: Chọn cột dùng làm tên hiển thị'
+                '5/5: Chọn cột dùng làm tên hiển thị'
         }
     );
     if (!displayColumn) {
@@ -100,7 +117,8 @@ export async function configureVirtualJoin(
         table,
         database,
         column: joinColumn.value,
-        displayColumn: displayColumn.value
+        displayColumn: displayColumn.value,
+        targetConnection
     };
 
     await setColumnVirtualJoin(
