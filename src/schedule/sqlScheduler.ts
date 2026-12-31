@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { loadConfigsFromFile } from '../sqlService';
 import { getOrCreatePool } from '../database/connectionPool';
 import { validateScheduleSelect } from './scheduleSqlSafety';
+import { providerExecuteCustomSql } from '../database/providerService';
 import { getConnectionKey } from '../database/connectionPool';
 import type { NamedSqlConfig } from '../database/types';
 
@@ -145,10 +146,11 @@ function systemVariables(item: SqlSchedule, runId: string, now = new Date()): Re
 }
 
 async function executeReadOnlySelect(cfg: NamedSqlConfig, sql: string): Promise<any[]> {
-    if (cfg.provider && cfg.provider !== 'mssql') {
-        throw new Error('SQL Schedule hiện chỉ hỗ trợ thực thi read-only an toàn trên SQL Server (MSSQL).');
-    }
     const safeSql = validateScheduleSelect(sql);
+    if (cfg.provider && cfg.provider !== 'mssql') {
+        const result = await providerExecuteCustomSql(cfg, safeSql, 1, 100000);
+        return result.rows ?? [];
+    }
     const pool = await getOrCreatePool(cfg);
     // READ UNCOMMITTED avoids ordinary shared data locks. Reset the pooled
     // session isolation level on both success and failure.
