@@ -397,6 +397,16 @@
         "command": "sql-table-reader.addLegacyGroupToProject",
         "title": "SQL: Link Existing Business Group",
         "icon": "$(references)"
+      },
+      {
+        "command": "sql-table-reader.removeTableFromProject",
+        "title": "SQL Project: Remove Table",
+        "icon": "$(remove)"
+      },
+      {
+        "command": "sql-table-reader.removeSqlFileFromProject",
+        "title": "SQL Project: Remove SQL Script",
+        "icon": "$(remove)"
       }
     ],
     "menus": {
@@ -649,6 +659,16 @@
           "command": "sql-table-reader.addSqlFileToProject",
           "when": "view == sqlFilesView && viewItem == fileItem",
           "group": "inline@7"
+        },
+        {
+          "command": "sql-table-reader.removeTableFromProject",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectTable",
+          "group": "inline@1"
+        },
+        {
+          "command": "sql-table-reader.removeSqlFileFromProject",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFile",
+          "group": "inline@1"
         }
       ]
     }
