@@ -32,9 +32,9 @@ interface JoinPartition {
 
 function normalizeNumericKey(value: unknown): string {
     const text = String(value).trim();
-    const match = text.match(/^([+-]?)(\\d+)(?:\\.(\\d*))?$/);
+    const match = text.match(/^([+-]?)(\d+)(?:\.(\d*))?$/);
     if (!match) return text;
-    const whole = match[2].replace(/^0+(?=\\d)/, '');
+    const whole = match[2].replace(/^0+(?=\d)/, '');
     const fraction = (match[3] ?? '').replace(/0+$/, '');
     const isZero = /^0+$/.test(whole) && !fraction;
     return (match[1] === '-' && !isZero ? '-' : '') + whole + (fraction ? '.' + fraction : '');
