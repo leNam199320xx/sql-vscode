@@ -982,24 +982,29 @@
           "group": "inline@0"
         },
         {
-          "command": "sql-table-reader.validateVisualEtlWorkflow",
+          "command": "sql-table-reader.runVisualEtlWorkflow",
           "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlWorkflow",
           "group": "inline@1"
         },
         {
-          "command": "sql-table-reader.renameVisualEtlWorkflow",
+          "command": "sql-table-reader.validateVisualEtlWorkflow",
           "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlWorkflow",
           "group": "inline@2"
         },
         {
-          "command": "sql-table-reader.deleteVisualEtlWorkflow",
+          "command": "sql-table-reader.renameVisualEtlWorkflow",
           "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlWorkflow",
           "group": "inline@3"
         },
         {
-          "command": "sql-table-reader.showVisualEtlRunHistory",
+          "command": "sql-table-reader.deleteVisualEtlWorkflow",
           "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlWorkflow",
           "group": "inline@4"
+        },
+        {
+          "command": "sql-table-reader.showVisualEtlRunHistory",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectVisualEtlWorkflow",
+          "group": "inline@5"
         }
       ]
     }
