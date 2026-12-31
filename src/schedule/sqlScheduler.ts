@@ -5,6 +5,19 @@ import type { NamedSqlConfig } from '../database/types';
 
 export type SqlScheduleKind = 'interval' | 'daily' | 'weekly' | 'once';
 
+export interface SqlScheduleRun {
+    id: string;
+    scheduleId: string;
+    scheduleName: string;
+    connectionKey: string;
+    startedAt: number;
+    completedAt: number;
+    durationMs: number;
+    status: 'success' | 'error';
+    trigger: 'scheduled' | 'manual';
+    error?: string;
+}
+
 export interface SqlSchedule {
     id: string;
     name: string;
@@ -23,6 +36,8 @@ export interface SqlSchedule {
 }
 
 const STORAGE_KEY = 'sql-table-reader.schedules.v1';
+const HISTORY_KEY = 'sql-table-reader.scheduleHistory.v1';
+const MAX_HISTORY = 200;
 const POLL_MS = 15_000;
 let state: vscode.Memento | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -63,6 +78,19 @@ export function calculateNextRun(item: Pick<SqlSchedule, 'kind' | 'intervalMinut
     }
 }
 
+async function appendRun(run: SqlScheduleRun): Promise<void> {
+    const history = state?.get<SqlScheduleRun[]>(HISTORY_KEY, []) ?? [];
+    await state?.update(HISTORY_KEY, [run, ...history].slice(0, MAX_HISTORY));
+}
+
+export function getSqlScheduleHistory(): SqlScheduleRun[] {
+    return state?.get<SqlScheduleRun[]>(HISTORY_KEY, []) ?? [];
+}
+
+export async function clearSqlScheduleHistory(): Promise<void> {
+    await state?.update(HISTORY_KEY, []);
+}
+
 async function execute(item: SqlSchedule): Promise<void> {
     const cfg = loadConfigsFromFile().find(c => getConnectionKey(c) === item.connectionKey);
     if (!cfg) throw new Error('Không tìm thấy connection đã lưu. Hãy kiểm tra Settings > sql-table-reader.connections.');
@@ -79,17 +107,32 @@ async function tick(): Promise<void> {
         let changed = false;
         for (const item of items) {
             if (!item.enabled || !item.nextRunAt || item.nextRunAt > now) continue;
+            const startedAt = Date.now();
+            let runError: string | undefined;
             try {
                 await execute(item);
                 item.lastStatus = 'success';
                 item.lastError = undefined;
                 vscode.window.showInformationMessage(`SQL Schedule "${item.name}" đã chạy thành công.`);
             } catch (error) {
+                runError = error instanceof Error ? error.message : String(error);
                 item.lastStatus = 'error';
-                item.lastError = error instanceof Error ? error.message : String(error);
+                item.lastError = runError;
                 vscode.window.showErrorMessage(`SQL Schedule "${item.name}" lỗi: ${item.lastError}`);
             }
             item.lastRunAt = Date.now();
+            await appendRun({
+                id: `run-${startedAt}-${Math.random().toString(36).slice(2, 7)}`,
+                scheduleId: item.id,
+                scheduleName: item.name,
+                connectionKey: item.connectionKey,
+                startedAt,
+                completedAt: item.lastRunAt,
+                durationMs: item.lastRunAt - startedAt,
+                status: runError ? 'error' : 'success',
+                trigger: 'scheduled',
+                error: runError
+            });
             if (item.kind === 'once') {
                 item.enabled = false;
                 item.nextRunAt = 0;
@@ -130,12 +173,34 @@ export async function addSqlSchedule(item: Omit<SqlSchedule, 'id' | 'nextRunAt' 
 export async function runSqlScheduleNow(id: string): Promise<void> {
     const item = schedules().find(x => x.id === id);
     if (!item) throw new Error('Không tìm thấy lịch chạy.');
-    await execute(item);
-    item.lastRunAt = Date.now();
-    item.lastStatus = 'success';
-    item.lastError = undefined;
-    if (item.kind !== 'once' && item.enabled) item.nextRunAt = calculateNextRun(item, item.lastRunAt);
-    await save(schedules());
+    const startedAt = Date.now();
+    let runError: string | undefined;
+    try {
+        await execute(item);
+        item.lastStatus = 'success';
+        item.lastError = undefined;
+    } catch (error) {
+        runError = error instanceof Error ? error.message : String(error);
+        item.lastStatus = 'error';
+        item.lastError = runError;
+        throw error;
+    } finally {
+        item.lastRunAt = Date.now();
+        await appendRun({
+            id: `run-${startedAt}-${Math.random().toString(36).slice(2, 7)}`,
+            scheduleId: item.id,
+            scheduleName: item.name,
+            connectionKey: item.connectionKey,
+            startedAt,
+            completedAt: item.lastRunAt,
+            durationMs: item.lastRunAt - startedAt,
+            status: runError ? 'error' : 'success',
+            trigger: 'manual',
+            error: runError
+        });
+        if (item.kind !== 'once' && item.enabled) item.nextRunAt = calculateNextRun(item, item.lastRunAt);
+        await save(schedules());
+    }
 }
 
 export async function updateSqlSchedule(id: string, patch: Partial<SqlSchedule>): Promise<void> {
