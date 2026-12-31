@@ -29,7 +29,6 @@ export interface VisualEtlSourceNode extends VisualEtlNodeBase {
         selectedColumns?: string[];
         filters?: VisualEtlSourceFilter[];
         filterLogic?: 'and' | 'or';
-        derivedColumns?: Array<{ outputColumn: string; expression: string }>;
         orderBy?: Array<{ column: string; direction: 'asc' | 'desc' }>;
         rowLimit?: number;
         batchSize?: number;
@@ -52,6 +51,7 @@ export interface VisualEtlTransformNode extends VisualEtlNodeBase {
         aggregates?: Array<{ column: string; operation: 'sum' | 'count' | 'min' | 'max' | 'avg'; outputColumn: string }>;
         filters?: VisualEtlSourceFilter[];
         filterLogic?: 'and' | 'or';
+        derivedColumns?: Array<{ outputColumn: string; expression: string }>;
     };
 }
 
