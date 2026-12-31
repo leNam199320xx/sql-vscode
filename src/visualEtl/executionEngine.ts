@@ -106,7 +106,7 @@ export async function executeVisualEtlWorkflow(
 
             const incomingEdges = workflow.edges.filter(edge => edge.targetNodeId === node.id);
             const inputBlocks = incomingEdges.flatMap(edge => outputs.get(edge.sourceNodeId) ?? []);
-            let result: { rowsRead?: number; rowsWritten?: number; blocksCreated?: number; blocks?: VisualEtlDataBlock[] };
+            let result: { rowsRead?: number; rowsWritten?: number; blocksCreated?: number; blocks?: VisualEtlDataBlock[] } = {};
 
             if (node.type === 'source') {
                 result = await executeVisualEtlNodeWithLogging(workflow.id, run.runId, node, () =>
