@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
-import { GroupMember, getGroups } from '../database/tableGroups';
+import { GroupMember, getGroups } from '../database/tableGroups.js';
 import type { NamedSqlConfig } from '../database/types.js';
 
 export interface ProjectConnectionRef {
