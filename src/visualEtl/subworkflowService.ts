@@ -96,6 +96,8 @@ export async function saveVisualEtlSubworkflow(subworkflow: VisualEtlSubworkflow
     }
     validatePorts(subworkflow.inputs, 'Inputs');
     validatePorts(subworkflow.outputs, 'Outputs');
+    const validationIssues = await validateVisualEtlSubworkflow(subworkflow);
+    if (validationIssues.length) throw new Error('Subworkflow chưa hợp lệ:\n' + validationIssues.map(issue => '- ' + issue.message).join('\n'));
     const nodeIds = new Set(subworkflow.workflow.nodes.map(node => node.id));
     for (const port of [...subworkflow.inputs, ...subworkflow.outputs]) {
         if (port.nodeId && !nodeIds.has(port.nodeId)) throw new Error('Port "' + port.name + '" tham chiếu node không tồn tại.');
@@ -182,6 +184,30 @@ export async function validateVisualEtlSubworkflow(
             if (port.column !== undefined && (!port.nodeId || !port.column.trim())) {
                 issues.push({ code: 'port-column-binding', message: label + ': Khai báo column cần nodeId và tên cột hợp lệ.', portId: port.id, nodeId: port.nodeId });
             }
+        }
+    }
+
+    const boundaryNodes = subworkflow.workflow.nodes.filter(node => node.type === 'subworkflowInput' || node.type === 'subworkflowOutput');
+    const contracts = [
+        ...subworkflow.inputs.map(port => ({ port, expectedType: 'subworkflowInput' as const, label: 'Input' })),
+        ...subworkflow.outputs.map(port => ({ port, expectedType: 'subworkflowOutput' as const, label: 'Output' }))
+    ];
+    for (const { port, expectedType, label } of contracts) {
+        const matches = boundaryNodes.filter(node => node.type === expectedType && node.config.portId === port.id);
+        if (matches.length !== 1) {
+            issues.push({ code: 'port-boundary-node-count', message: label + ' port "' + port.name + '" phải liên kết chính xác một boundary node có cùng portId.', portId: port.id });
+        }
+        if (port.nodeId && (!matches.some(node => node.id === port.nodeId))) {
+            issues.push({ code: 'port-boundary-node-mismatch', message: label + ' port "' + port.name + '" không khớp nodeId đã khai báo.', portId: port.id, nodeId: port.nodeId });
+        }
+        if (matches.length === 1 && port.nodeId && matches[0].id !== port.nodeId) {
+            issues.push({ code: 'port-node-binding-mismatch', message: label + ' port đang trỏ đến boundary node khác.', portId: port.id, nodeId: port.nodeId });
+        }
+    }
+    for (const node of boundaryNodes) {
+        const ports = node.type === 'subworkflowInput' ? subworkflow.inputs : subworkflow.outputs;
+        if (!ports.some(port => port.id === node.config.portId)) {
+            issues.push({ code: 'boundary-port-undeclared', message: 'Boundary node tham chiếu port chưa khai báo trong contract.', nodeId: node.id });
         }
     }
 
