@@ -3,7 +3,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { deflateRawSync, inflateRawSync } from 'zlib';
 import { randomUUID } from 'crypto';
-import { GroupMember, getGroups } from '../database/tableGroups.js';
+import { GroupMember, getGroups, createGroup, addMember } from '../database/tableGroups.js';
 import type { NamedSqlConfig } from '../database/types.js';
 
 export interface ProjectConnectionRef {
@@ -512,6 +512,61 @@ export function resolveSqlResourcePath(manifestPath: string, resource: ProjectSq
     return resource.mode === 'copy'
         ? path.resolve(path.dirname(manifestPath), resource.path)
         : resource.path;
+}
+
+
+/** Create a group through the existing global Business Groups store and link it to this Project. */
+export async function createProjectBusinessGroup(groupName: string): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const name = groupName.trim();
+    if (!name) throw new Error('Tên nhóm không được để trống.');
+    const groups = getGroups();
+    if (!Object.hasOwn(groups, name)) {
+        const created = await createGroup(name);
+        if (!created) throw new Error('Không thể tạo nhóm nghiệp vụ.');
+    }
+    if (!active.manifest.legacyGroups.includes(name)) {
+        active.manifest.legacyGroups.push(name);
+        await writeManifest(active.manifestPath, active.manifest);
+    }
+}
+
+/** Add a Project Table or SQL Script to a shared legacy Business Group. */
+export async function addProjectResourceToBusinessGroup(
+    groupName: string,
+    resourceType: 'table' | 'sqlFile',
+    resourceId: string
+): Promise<boolean> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    if (!Object.hasOwn(getGroups(), groupName)) throw new Error('Nhóm nghiệp vụ không còn tồn tại.');
+    let member: GroupMember;
+    if (resourceType === 'table') {
+        const resource = active.manifest.tables.find(item => item.id === resourceId);
+        if (!resource) throw new Error('Không tìm thấy Table trong Project.');
+        member = {
+            connectionKey: resource.connectionKey,
+            connectionName: resource.connectionName,
+            table: resource.table,
+            objectType: resource.objectType
+        };
+    } else {
+        const resource = active.manifest.sqlFiles.find(item => item.id === resourceId);
+        if (!resource) throw new Error('Không tìm thấy SQL Script trong Project.');
+        member = {
+            connectionKey: '__sql_files__',
+            connectionName: 'Project SQL Scripts',
+            table: resolveSqlResourcePath(active.manifestPath, resource),
+            objectType: 'sqlFile'
+        };
+    }
+    const added = await addMember(groupName, member);
+    if (!active.manifest.legacyGroups.includes(groupName)) {
+        active.manifest.legacyGroups.push(groupName);
+        await writeManifest(active.manifestPath, active.manifest);
+    }
+    return added;
 }
 
 export function getLegacyGroupMembers(groupName: string): GroupMember[] {
