@@ -457,6 +457,21 @@
         "command": "sql-table-reader.removeProjectSqlFolder",
         "title": "SQL Project: Delete Folder",
         "icon": "$(trash)"
+      },
+      {
+        "command": "sql-table-reader.setProjectDefaultConnection",
+        "title": "SQL Project: Set Default Connection",
+        "icon": "$(database)"
+      },
+      {
+        "command": "sql-table-reader.setProjectDefaultSchema",
+        "title": "SQL Project: Set Default Schema",
+        "icon": "$(symbol-namespace)"
+      },
+      {
+        "command": "sql-table-reader.configureProjectSqlExecution",
+        "title": "SQL Project: Configure Script Execution",
+        "icon": "$(settings-gear)"
       }
     ],
     "menus": {
@@ -622,6 +637,16 @@
           "command": "sql-table-reader.createProjectSqlFolder",
           "when": "view == sqlProjectsView",
           "group": "navigation@3"
+        },
+        {
+          "command": "sql-table-reader.setProjectDefaultConnection",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@7"
+        },
+        {
+          "command": "sql-table-reader.setProjectDefaultSchema",
+          "when": "view == sqlProjectsView",
+          "group": "navigation@8"
         }
       ],
       "view/item/context": [
@@ -779,6 +804,11 @@
           "command": "sql-table-reader.createProjectSqlFile",
           "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFolder",
           "group": "inline@0"
+        },
+        {
+          "command": "sql-table-reader.configureProjectSqlExecution",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectSqlFile",
+          "group": "inline@5"
         }
       ]
     }
