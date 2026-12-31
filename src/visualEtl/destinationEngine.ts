@@ -221,6 +221,7 @@ export async function executeVisualEtlDestination(
                 for (let offset = 0; offset < rows.length; offset += batchSize) {
                     throwIfCancelled(options.cancellationToken);
                     const batch = rows.slice(offset, offset + batchSize);
+                    const sqlTemplates = new Set<string>();
                     for (const row of batch) {
                         if (row.length !== mapping.length) throw new Error('Dòng dữ liệu có số cột không khớp schema.');
                         const targetColumns = mapping.map(item => item.target);
@@ -228,12 +229,13 @@ export async function executeVisualEtlDestination(
                         const statement = node.config.writeMode === 'upsert'
                             ? buildUpsertStatement(providerType, tableSql, targetColumns, values, canonicalKeyColumns)
                             : buildInsertStatement(providerType, tableSql, targetColumns, values);
+                        sqlTemplates.add(statement.sql.replace(/\s+/g, ' ').trim());
                         await executor.execute(statement.sql, statement.parameters);
                         pendingWritten++;
                     }
                     await logVisualEtlNodeProgress(workflow.id, runId, node, 'Destination batch executed.', {
                         rowsRead: batch.length,
-                        details: { batchSize: batch.length, writeMode: node.config.writeMode, provider: providerType, table: table.name }
+                        details: { batchSize: batch.length, writeMode: node.config.writeMode, provider: providerType, table: table.name, sqlTemplates: [...sqlTemplates] }
                     });
                 }
                 if (!replaceMode) {
