@@ -297,7 +297,6 @@
             host.append(makeField(label, el));
         };
         if (node.type === 'source') {
-            const resource = byId('sourceResource');
             host.append(makeField('Table Resource', makeSelect(config.resourceId, state.resources.map(item => [item.id, item.connectionName + ' / ' + item.table]), value => {
                 config.resourceId = value; commitStructured(node);
             })));
@@ -403,8 +402,8 @@
         byId('nodeName').value = node.name || '';
         byId('nodeConfig').value = JSON.stringify(node.config || {}, null, 2);
         byId('propertyError').classList.add('hidden');
-        byId('sourceResourceField').classList.toggle('hidden', node.type !== 'source');
-        byId('destinationConnectionField').classList.toggle('hidden', node.type !== 'destination');
+        byId('sourceResourceField').classList.add('hidden');
+        byId('destinationConnectionField').classList.add('hidden');
         if (node.type === 'source') {
             const select = byId('sourceResource');
             select.replaceChildren();
