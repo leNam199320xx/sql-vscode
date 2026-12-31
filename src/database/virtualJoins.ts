@@ -30,7 +30,7 @@ function splitQualifiedName(input: string): string[] {
     const text = input.trim();
     const parts: string[] = [];
     let part = '';
-    let quote: '[' | '"' | null = null;
+    let quote: string | null = null;
     const tick = String.fromCharCode(96);
     for (let i = 0; i < text.length; i++) {
         const char = text[i];
@@ -44,7 +44,7 @@ function splitQualifiedName(input: string): string[] {
         }
         if (char === '[' || char === '"' || char === tick) {
             if (part.trim()) throw new Error('Tên bảng join ảo không hợp lệ.');
-            quote = char === '[' ? '[' : '"';
+            quote = char;
         } else if (char === '.') {
             if (!part.trim()) throw new Error('Tên bảng join ảo không hợp lệ.');
             parts.push(part.trim()); part = '';
