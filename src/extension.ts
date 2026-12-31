@@ -21,6 +21,7 @@ import { openSqlScheduleConfig } from './schedule/sqlScheduleConfigPanel';
 import { openSqlScheduleDashboard } from './schedule/sqlScheduleDashboard';
 import { openQueryHistoryDashboard } from './commands/queryHistoryDashboard';
 import { openSchemaDesigner } from './commands/schemaDesignerPanel';
+import { openDataImportWizard } from './commands/dataImportWizard';
 import { openCustomQueryEditor } from './commands/queryEditorPanel';
 
 export function activate(context: vscode.ExtensionContext) {
@@ -45,6 +46,10 @@ export function activate(context: vscode.ExtensionContext) {
 
     context.subscriptions.push(
         vscode.commands.registerCommand('sql-table-reader.openSchemaDesigner', () => openSchemaDesigner())
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand('sql-table-reader.openDataImportWizard', () => openDataImportWizard())
     );
 
     context.subscriptions.push(
