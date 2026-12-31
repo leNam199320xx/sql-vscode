@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { encryptData, decryptData } from '../security/securityService';
 
 let resultsRoot: vscode.Uri | undefined;
 
@@ -13,13 +14,18 @@ export async function saveScheduleResult(scheduleName: string, runId: string, pa
     const folder = vscode.Uri.joinPath(resultsRoot, safeName, date);
     await vscode.workspace.fs.createDirectory(folder);
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const file = vscode.Uri.joinPath(folder, stamp + '_' + runId + '.json');
-    await vscode.workspace.fs.writeFile(file, Buffer.from(JSON.stringify(payload, (_key, value) => typeof value === 'bigint' ? value.toString() : value, 2), 'utf8'));
+    const file = vscode.Uri.joinPath(folder, stamp + '_' + runId + '.enc');
+    const serialized = JSON.stringify(payload, (_key, value) => typeof value === 'bigint' ? value.toString() : value, 2);
+    await vscode.workspace.fs.writeFile(file, await encryptData(serialized));
     return file.fsPath;
 }
 
 export async function openScheduleResult(filePath: string): Promise<void> {
     if (!filePath) return;
-    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+    const uri = vscode.Uri.file(filePath);
+    const encrypted = await vscode.workspace.fs.readFile(uri);
+    const plainText = await decryptData(Buffer.from(encrypted));
+    // Open decrypted content in an untitled in-memory document; never write plaintext to disk.
+    const document = await vscode.workspace.openTextDocument({ language: 'json', content: plainText });
     await vscode.window.showTextDocument(document, { preview: false });
 }
