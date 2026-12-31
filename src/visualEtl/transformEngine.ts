@@ -356,7 +356,7 @@ export async function executeVisualEtlTransform(
             outputBlocks.push(block);
             rowsWritten += rows.length;
             await logVisualEtlNodeProgress(workflow.id, runId, node, 'Transform output block persisted.', {
-                rowsRead, rowsWritten,
+                rowsWritten: rows.length,
                 details: { outputBlockId: block.blockId, blockRows: rows.length, storageType: block.storageType }
             });
         }
@@ -413,7 +413,7 @@ export async function executeVisualEtlTransform(
                 rowsRead += rows.length;
                 await writeRowsToBuckets(rows, aggregateFolder, rootPrefix, 0, keyForRow);
                 await logVisualEtlNodeProgress(workflow.id, runId, node, 'Aggregate input block partitioned to disk.', {
-                    rowsRead, details: { inputBlockId: block.blockId, partitionCount: 16 }
+                    rowsRead: rows.length, details: { inputBlockId: block.blockId, partitionCount: 16 }
                 });
             }
 
