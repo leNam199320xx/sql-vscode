@@ -33,6 +33,8 @@ export interface ProjectSqlResource {
     displayName: string;
     path: string;
     mode: 'copy' | 'link';
+    connectionKey?: string;
+    schema?: string;
 }
 
 export interface ProjectManifest {
@@ -42,6 +44,8 @@ export interface ProjectManifest {
     createdAt: string;
     updatedAt: string;
     connections: ProjectConnectionRef[];
+    defaultConnectionKey?: string;
+    defaultSchema?: string;
     tables: ProjectTableResource[];
     sqlFiles: ProjectSqlResource[];
     legacyGroups: string[];
@@ -172,6 +176,41 @@ export async function closeActiveProject(): Promise<void> {
     await requireContext().workspaceState.update(ACTIVE_KEY, undefined);
 }
 
+export async function setProjectDefaultConnection(config: NamedSqlConfig): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const { getConnectionKey } = await import('../database/connectionPool.js');
+    const connectionKey = getConnectionKey(config);
+    if (!active.manifest.connections.some(item => item.connectionKey === connectionKey)) {
+        active.manifest.connections.push({ id: randomUUID(), connectionKey, name: config.name || config.database || config.server || 'Database' });
+    }
+    active.manifest.defaultConnectionKey = connectionKey;
+    await writeManifest(active.manifestPath, active.manifest);
+}
+
+export async function setProjectDefaultSchema(schema: string): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const value = schema.trim();
+    if (!value || /[\[\]`;\r\n]/.test(value)) throw new Error('Schema không hợp lệ.');
+    active.manifest.defaultSchema = value;
+    await writeManifest(active.manifestPath, active.manifest);
+}
+
+export async function setProjectSqlExecutionOptions(resourceId: string, connectionKey: string, schema: string): Promise<void> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const resource = active.manifest.sqlFiles.find(item => item.id === resourceId);
+    if (!resource) throw new Error('Không tìm thấy SQL Script.');
+    if (connectionKey && !active.manifest.connections.some(item => item.connectionKey === connectionKey)) {
+        throw new Error('Connection chưa được đăng ký trong Project.');
+    }
+    const value = schema.trim();
+    if (value && /[\[\]`;\r\n]/.test(value)) throw new Error('Schema không hợp lệ.');
+    resource.connectionKey = connectionKey || undefined;
+    resource.schema = value || undefined;
+    await writeManifest(active.manifestPath, active.manifest);
+}
 export async function addTableResource(
     treeItem: { dbConfig?: any; tableName?: string; itemType?: string }
 ): Promise<void> {
