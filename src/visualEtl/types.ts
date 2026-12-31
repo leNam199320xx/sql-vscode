@@ -1,5 +1,19 @@
 export type VisualEtlNodeType = 'source' | 'transform' | 'join' | 'destination';
 
+export type VisualEtlFilterOperator =
+    | 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte'
+    | 'contains' | 'startsWith' | 'endsWith'
+    | 'isNull' | 'isNotNull' | 'in' | 'notIn' | 'between';
+
+export interface VisualEtlSourceFilter {
+    id: string;
+    column: string;
+    operator: VisualEtlFilterOperator;
+    value?: string | number | boolean | null;
+    secondValue?: string | number | boolean | null;
+    values?: Array<string | number | boolean | null>;
+}
+
 export interface VisualEtlNodeBase {
     id: string;
     type: VisualEtlNodeType;
@@ -7,11 +21,20 @@ export interface VisualEtlNodeBase {
     position: { x: number; y: number };
 }
 
+/**
+ * A Source reads one Project Table Resource only.
+ * Connection/database/schema are resolved through resourceId from project.json.
+ * It never performs joins, transformations, or writes.
+ */
 export interface VisualEtlSourceNode extends VisualEtlNodeBase {
     type: 'source';
     config: {
         resourceId: string;
-        resourceType: 'table' | 'view' | 'sqlFile';
+        selectedColumns?: string[];
+        filters?: VisualEtlSourceFilter[];
+        filterLogic?: 'and' | 'or';
+        orderBy?: Array<{ column: string; direction: 'asc' | 'desc' }>;
+        rowLimit?: number;
     };
 }
 
