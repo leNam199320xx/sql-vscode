@@ -68,6 +68,10 @@ export async function streamQueryRows(
 
     const request = pool.request();
 
+    for (const parameter of options.parameters ?? []) {
+        request.input(parameter.name, parameter.value as any);
+    }
+
     request.stream = true;
 
     return new Promise<SqlStreamResult>((resolve, reject) => {
