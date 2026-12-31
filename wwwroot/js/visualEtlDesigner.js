@@ -3,7 +3,7 @@
     const byId = (id) => document.getElementById(id);
     const state = {
         workflow: null, resources: [], connections: [], selectedNodeId: null,
-        selectedEdgeId: null, connectMode: false, connectFrom: null, dirty: false
+        selectedEdgeId: null, connectMode: false, connectFrom: null, dirty: false, metadataByNode: {}, metadataPending: {}
     };
     const labels = {
         source: 'Physical Source', transform: 'Transform', join: 'Join',
@@ -220,6 +220,56 @@
         markDirty();
         renderNodes();
     }
+
+    function nodeColumns(nodeId) {
+        return (state.metadataByNode[nodeId]?.columns || []).map(column => column.name);
+    }
+    function requestNodeMetadata(node) {
+        if (!node || !['source','destination'].includes(node.type)) return;
+        const key = node.id + ':' + JSON.stringify(node.config || {});
+        if (state.metadataByNode[node.id]?.requestKey === key || state.metadataPending[node.id] === key) return;
+        state.metadataPending[node.id] = key;
+        vscode.postMessage({ command: 'getMetadata', nodeId: node.id, workflow: clone(state.workflow) });
+    }
+    function upstreamNodes(node) {
+        return state.workflow.edges.filter(edge => edge.targetNodeId === node.id)
+            .map(edge => state.workflow.nodes.find(item => item.id === edge.sourceNodeId)).filter(Boolean);
+    }
+    function columnSelect(value, columns, placeholder, onChange) {
+        const choices = [['', placeholder || 'Chọn cột'], ...columns.map(name => [name, name])];
+        return makeSelect(value, choices, onChange);
+    }
+    function addMappingEditor(host, node, sourceColumns, targetColumns) {
+        const config = node.config;
+        if (!Array.isArray(config.columnMappings)) config.columnMappings = [];
+        const rows = document.createElement('div'); rows.className = 'repeat-list';
+        const renderRows = () => {
+            rows.replaceChildren();
+            config.columnMappings.forEach((mapping,index) => {
+                const row = document.createElement('div'); row.className='repeat-card';
+                const source = sourceColumns.length
+                    ? columnSelect(mapping.sourceColumn, sourceColumns, 'Cột nguồn', value=>{mapping.sourceColumn=value;commitStructured(node);})
+                    : makeInput(mapping.sourceColumn || '', 'text', value=>{mapping.sourceColumn=value;commitStructured(node);});
+                const target = targetColumns.length
+                    ? columnSelect(mapping.targetColumn, targetColumns, 'Cột đích', value=>{mapping.targetColumn=value;commitStructured(node);})
+                    : makeInput(mapping.targetColumn || '', 'text', value=>{mapping.targetColumn=value;commitStructured(node);});
+                const remove=document.createElement('button');remove.className='button danger';remove.textContent='Xóa';
+                remove.addEventListener('click',()=>{config.columnMappings.splice(index,1);commitStructured(node);renderRows();});
+                row.append(source,target,remove);rows.append(row);
+            });
+        };
+        renderRows();
+        const add=document.createElement('button');add.className='button secondary';add.textContent='+ Thêm ánh xạ';
+        add.addEventListener('click',()=>{
+            const used=new Set(config.columnMappings.map(item=>item.sourceColumn));
+            const source=sourceColumns.find(item=>!used.has(item)) || '';
+            const target=targetColumns.includes(source)?source:'';
+            config.columnMappings.push({sourceColumn:source,targetColumn:target});
+            commitStructured(node);renderRows();
+        });
+        host.append(rows,add);
+    }
+
     function renderFilterEditor(host, node, configKey) {
         const config = node.config;
         if (!Array.isArray(config[configKey])) config[configKey] = [];
@@ -237,7 +287,8 @@
             config[configKey].forEach((filter, index) => {
                 const row = document.createElement('div');
                 row.className = 'repeat-card';
-                const column = makeInput(filter.column, 'text', value => { filter.column = value; commitStructured(node); });
+                const availableColumns = node.type === 'source' ? nodeColumns(node.id) : upstreamNodes(node).flatMap(parent => nodeColumns(parent.id));
+                const column = availableColumns.length ? columnSelect(filter.column, availableColumns, 'Chọn cột', value => { filter.column = value; commitStructured(node); }) : makeInput(filter.column, 'text', value => { filter.column = value; commitStructured(node); });
                 column.placeholder = 'Tên cột';
                 const operator = makeSelect(filter.operator || 'eq', [
                     ['eq','='],['neq','<>'],['gt','>'],['gte','>='],['lt','<'],['lte','<='],
@@ -300,7 +351,13 @@
             host.append(makeField('Table Resource', makeSelect(config.resourceId, state.resources.map(item => [item.id, item.connectionName + ' / ' + item.table]), value => {
                 config.resourceId = value; commitStructured(node);
             })));
-            addTextList('Cột cần đọc (để trống = tất cả)', 'selectedColumns', 'Mỗi dòng một tên cột');
+            const sourceCols = nodeColumns(node.id);
+            if (sourceCols.length) {
+                const selected = document.createElement('select'); selected.className='input'; selected.multiple=true; selected.size=Math.min(7,Math.max(3,sourceCols.length));
+                sourceCols.forEach(name=>{const option=document.createElement('option');option.value=name;option.textContent=name;option.selected=(config.selectedColumns||[]).includes(name);selected.append(option);});
+                selected.addEventListener('change',()=>{config.selectedColumns=Array.from(selected.selectedOptions).map(option=>option.value);commitStructured(node);});
+                host.append(makeField('Cột cần đọc (để trống = tất cả)',selected));
+            } else addTextList('Cột cần đọc (để trống = tất cả)', 'selectedColumns', 'Metadata chưa tải; nhập mỗi dòng một tên cột');
             renderFilterEditor(host, node, 'filters');
             addNumber('Giới hạn số dòng (0 = không giới hạn)', 'rowLimit', 0, 0, 100000000);
             addNumber('Batch size', 'batchSize', 10000, 1, 100000);
@@ -351,22 +408,27 @@
             }
         } else if (node.type === 'join') {
             host.append(makeField('Join type', makeSelect(config.joinType || 'inner', [['inner','Inner'],['left','Left'],['right','Right'],['full','Full']], value => { config.joinType = value; commitStructured(node); })));
-            const heading = document.createElement('div'); heading.className = 'subsection-title'; heading.textContent = 'Cặp khóa Join'; host.append(heading);
-            const rows = document.createElement('div'); rows.className = 'repeat-list';
-            const renderKeys = () => {
+            const parents=upstreamNodes(node);
+            parents.slice(0,2).forEach(parent=>requestNodeMetadata(parent));
+            const leftColumns=parents[0]?nodeColumns(parents[0].id):[];
+            const rightColumns=parents[1]?nodeColumns(parents[1].id):[];
+            const heading=document.createElement('div');heading.className='subsection-title';heading.textContent='Cặp khóa Join';host.append(heading);
+            if(parents.length<2){const note=document.createElement('div');note.className='field-hint';note.textContent='Nối ít nhất hai node đầu vào để chọn cột theo metadata.';host.append(note);}
+            const rows=document.createElement('div');rows.className='repeat-list';
+            const renderKeys=()=>{
                 rows.replaceChildren();
-                (config.keys || []).forEach((key,index) => {
-                    const row = document.createElement('div'); row.className = 'repeat-card';
-                    const left = makeInput(key.leftColumn, 'text', value => { key.leftColumn=value; commitStructured(node); }); left.placeholder='Cột nhánh trái';
-                    const right = makeInput(key.rightColumn, 'text', value => { key.rightColumn=value; commitStructured(node); }); right.placeholder='Cột nhánh phải';
-                    const remove = document.createElement('button'); remove.className='button danger'; remove.textContent='Xóa';
+                (config.keys||[]).forEach((key,index)=>{
+                    const row=document.createElement('div');row.className='repeat-card';
+                    const left=leftColumns.length?columnSelect(key.leftColumn,leftColumns,parents[0]?.name||'Cột trái',value=>{key.leftColumn=value;commitStructured(node);}):makeInput(key.leftColumn||'','text',value=>{key.leftColumn=value;commitStructured(node);});
+                    const right=rightColumns.length?columnSelect(key.rightColumn,rightColumns,parents[1]?.name||'Cột phải',value=>{key.rightColumn=value;commitStructured(node);}):makeInput(key.rightColumn||'','text',value=>{key.rightColumn=value;commitStructured(node);});
+                    const remove=document.createElement('button');remove.className='button danger';remove.textContent='Xóa';
                     remove.addEventListener('click',()=>{config.keys.splice(index,1);commitStructured(node);renderKeys();});
-                    row.append(left,right,remove); rows.append(row);
+                    row.append(left,right,remove);rows.append(row);
                 });
             };
             renderKeys();
-            const add = document.createElement('button'); add.className='button secondary'; add.textContent='+ Thêm cặp khóa';
-            add.addEventListener('click',()=>{config.keys=config.keys||[];config.keys.push({leftColumn:'',rightColumn:''});commitStructured(node);renderKeys();});
+            const add=document.createElement('button');add.className='button secondary';add.textContent='+ Thêm cặp khóa';
+            add.addEventListener('click',()=>{config.keys=config.keys||[];config.keys.push({leftColumn:leftColumns[0]||'',rightColumn:rightColumns[0]||''});commitStructured(node);renderKeys();});
             host.append(rows,add);
         } else if (node.type === 'derivedSource') {
             host.append(makeField('Materialization', makeSelect(config.materialization || 'auto', [['auto','Auto'],['memory','Memory'],['disk','Disk']], value => { config.materialization=value; commitStructured(node); })));
@@ -375,16 +437,28 @@
             host.append(makeField('Cho phép tái sử dụng', reuse));
             host.append(makeField('Mô tả', makeInput(config.description || '', 'text', value=>{config.description=value;commitStructured(node);})));
         } else if (node.type === 'destination') {
-            host.append(makeField('Connection đích', makeSelect(config.connectionKey, state.connections.map(item=>[item.connectionKey,item.name+' · '+item.provider]), value=>{config.connectionKey=value;commitStructured(node);})));
-            host.append(makeField('Schema', makeInput(config.schema || '', 'text', value=>{config.schema=value;commitStructured(node);})));
-            host.append(makeField('Table', makeInput(config.table || '', 'text', value=>{config.table=value;commitStructured(node);})));
+            host.append(makeField('Connection đích', makeSelect(config.connectionKey, state.connections.map(item=>[item.connectionKey,item.name+' · '+item.provider]), value=>{config.connectionKey=value;state.metadataByNode[node.id]=null;requestNodeMetadata(node);commitStructured(node);renderStructuredConfig(node);})));
+            host.append(makeField('Schema', makeInput(config.schema || '', 'text', value=>{config.schema=value;state.metadataByNode[node.id]=null;commitStructured(node);requestNodeMetadata(node);})));
+            host.append(makeField('Table', makeInput(config.table || '', 'text', value=>{config.table=value;state.metadataByNode[node.id]=null;commitStructured(node);requestNodeMetadata(node);})));
             host.append(makeField('Write mode', makeSelect(config.writeMode || 'append', [['append','Append'],['replace','Replace (xóa dữ liệu cũ)'],['upsert','Upsert']], value=>{config.writeMode=value;commitStructured(node);renderStructuredConfig(node);})));
             addNumber('Batch size', 'batchSize', 500, 1, 10000);
-            if (config.writeMode === 'upsert') addTextList('Key columns', 'keyColumns', 'Mỗi dòng một cột khóa (Primary / Unique)');
-            const mapping = makeTextarea(JSON.stringify(config.columnMappings || [], null, 2), '[{"sourceColumn":"left.Id","targetColumn":"CustomerId"}]', value=>{
-                try { config.columnMappings=JSON.parse(value || '[]'); commitStructured(node); } catch(error) { showStructuredError(host,error.message); }
-            });
-            host.append(makeField('Column mappings (JSON)', mapping));
+            const destinationMeta=state.metadataByNode[node.id];
+            const targetColumns=(destinationMeta?.columns||[]).map(column=>column.name);
+            if(config.writeMode==='upsert'){
+                const keys=document.createElement('select');keys.className='input';keys.multiple=true;keys.size=Math.min(6,Math.max(3,targetColumns.length||3));
+                targetColumns.forEach(name=>{const option=document.createElement('option');option.value=name;option.textContent=name;option.selected=(config.keyColumns||[]).includes(name);keys.append(option);});
+                keys.addEventListener('change',()=>{config.keyColumns=Array.from(keys.selectedOptions).map(option=>option.value);commitStructured(node);});
+                host.append(makeField('Key columns (Primary / Unique)',keys));
+                if(destinationMeta?.uniqueIndexes?.length){
+                    const note=document.createElement('div');note.className='field-hint';note.textContent='Unique indexes: '+destinationMeta.uniqueIndexes.map(item=>item.name+' ('+item.columns.join(', ')+')').join('; ');host.append(note);
+                }
+            }
+            const parents=upstreamNodes(node);
+            parents.forEach(parent=>requestNodeMetadata(parent));
+            const sourceColumns=parents.flatMap(parent=>nodeColumns(parent.id));
+            host.append(makeField('Column mappings',document.createElement('div')));
+            addMappingEditor(host, node, sourceColumns, targetColumns);
+            if(!destinationMeta || !sourceColumns.length){const note=document.createElement('div');note.className='field-hint';note.textContent='Chọn bảng đích và nối node nguồn để tải metadata cột. Khi metadata chưa có, ánh xạ sẽ chưa thể chọn từ danh sách.';host.append(note);}
         }
     }
     function showStructuredError(host, message) {
@@ -427,6 +501,8 @@
             select.value = node.config.connectionKey || '';
         }
         renderStructuredConfig(node);
+        if (node.type === 'source' || (node.type === 'destination' && node.config.table)) requestNodeMetadata(node);
+        if (node.type === 'join' || node.type === 'destination') upstreamNodes(node).forEach(parent => requestNodeMetadata(parent));
     }
     function render() {
         renderNodes();
@@ -586,11 +662,17 @@
             state.workflow = message.workflow;
             state.resources = message.resources || [];
             state.connections = message.connections || [];
+            state.metadataByNode = {};
+            state.metadataPending = {};
             byId('workflowTitle').textContent = state.workflow.name;
             byId('workflowMeta').textContent = state.workflow.nodes.length + ' nodes · ' + state.workflow.edges.length + ' edges';
             renderResources();
             render();
             clearDirty();
+        } else if (message.command === 'metadataResult') {
+            state.metadataPending[message.nodeId] = null;
+            const currentNode=state.workflow.nodes.find(item=>item.id===message.nodeId);
+            if(currentNode){state.metadataByNode[message.nodeId]={...message.metadata,requestKey:message.nodeId+':'+JSON.stringify(currentNode.config||{})};if(state.selectedNodeId===message.nodeId)renderProperties();else {const joinNode=state.workflow.nodes.find(item=>item.type==='join'&&upstreamNodes(item).some(parent=>parent.id===message.nodeId));if(joinNode&&state.selectedNodeId===joinNode.id)renderProperties();}}
         } else if (message.command === 'saved') {
             clearDirty();
             byId('workflowMeta').textContent = state.workflow.nodes.length + ' nodes · ' + state.workflow.edges.length + ' edges · Saved';
