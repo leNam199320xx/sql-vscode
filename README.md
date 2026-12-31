@@ -1,165 +1,170 @@
-# SQL Explorer & Data Grid
+# SQL Server Explorer & Data Grid
 
-Extension hỗ trợ kết nối, truy vấn và quản lý dữ liệu trên nhiều loại cơ sở dữ liệu trực tiếp ngay trong Visual Studio Code: SQL Server, SQLite, MySQL và PostgreSQL.
+Extension quản trị và khai thác dữ liệu nhiều hệ quản trị cơ sở dữ liệu ngay trong Visual Studio Code. Cung cấp một không gian làm việc tích hợp gồm Database Explorer, Data Grid, SQL Editor, Schema Designer, Import/Export, SQL Scheduler và công cụ theo dõi thực thi.
+
+> **Providers:** SQL Server · SQLite · MySQL · PostgreSQL
+
+---
+
+## Mục lục
+
+- [Tổng quan](#tổng-quan)
+- [Database providers](#database-providers)
+- [Tính năng](#tính-năng)
+  - [Database Explorer và kết nối](#1-database-explorer-và-kết-nối)
+  - [Data Grid](#2-data-grid)
+  - [SQL Editor và Query Result](#3-sql-editor-và-query-result)
+  - [Relationship và Schema Designer](#4-relationship-và-schema-designer)
+  - [Virtual Join và nhãn dữ liệu](#5-virtual-join-và-nhãn-dữ-liệu)
+  - [Nhóm nghiệp vụ](#6-nhóm-nghiệp-vụ)
+  - [SQL Script Manager](#7-sql-script-manager)
+  - [Import và Export](#8-import-và-export)
+  - [SQL Scheduler](#9-sql-scheduler)
+  - [Query History và Execution Monitor](#10-query-history-và-execution-monitor)
+  - [Table Watcher và Data Check](#11-table-watcher-và-data-check)
+  - [Mock Data Generator](#12-mock-data-generator)
+  - [Bảo mật](#13-bảo-mật-và-lưu-trữ)
+- [Cài đặt và cấu hình](#cài-đặt-và-cấu-hình)
+- [Phím tắt](#phím-tắt)
+- [Các lệnh chính](#các-lệnh-chính)
+- [Kiến trúc dự án](#kiến-trúc-dự-án)
+- [Giới hạn hiện tại](#giới-hạn-hiện-tại)
+
+---
+
+## Tổng quan
+
+SQL Server Explorer & Data Grid hướng tới việc đưa các thao tác quản trị dữ liệu thường ngày vào VS Code:
+
+- Kết nối đồng thời tới nhiều database và nhiều provider.
+- Duyệt database object, mở bảng thành Data Grid và chỉnh sửa dữ liệu.
+- Viết SQL với syntax highlighting, autocomplete, formatter và nhiều Result Set.
+- Đọc quan hệ Foreign Key thật hoặc tự cấu hình Virtual Join.
+- Tổ chức bảng, View, Stored Procedure và SQL Script theo nhóm nghiệp vụ.
+- Import/Export dữ liệu, tạo mock data và lên lịch chạy SQL.
+- Theo dõi lịch sử truy vấn và một phần hoạt động thực thi SQL.
+
+## Database providers
+
+Extension sử dụng kiến trúc **provider abstraction**. Các chức năng dùng contract chung; từng provider triển khai kết nối, SQL dialect, metadata, CRUD và transaction theo đặc điểm của database.
+
+| Database | Provider | Node.js driver | Mặc định |
+|---|---|---|---|
+| Microsoft SQL Server | `mssql` | `mssql` | Port `1433` |
+| SQLite | `sqlite` | `better-sqlite3` | Đường dẫn file `.db` |
+| MySQL | `mysql` | `mysql2` | Port `3306` |
+| PostgreSQL | `postgres` | `pg` | Port `5432` |
+
+Nếu không khai báo `provider`, extension mặc định sử dụng `mssql` để tương thích cấu hình SQL Server cũ.
+
+### Provider capability matrix
+
+Matrix phản ánh capability được provider công bố trong implementation hiện tại, không đại diện cho mọi khả năng của database engine.
+
+| Capability | SQL Server | SQLite | MySQL | PostgreSQL |
+|---|:---:|:---:|:---:|:---:|
+| Kết nối và CRUD cơ bản | ✓ | ✓ | ✓ | ✓ |
+| Transaction | ✓ | ✓ | ✓ | ✓ |
+| Tables và Views metadata | ✓ | ✓ | ✓ | ✓ |
+| Foreign Key metadata | ✓ | ✓ | ✓ | ✓ |
+| Stored Procedure metadata | ✓ | — | ✓ | ✓ |
+| Function metadata/provider support | ✓ | — | ✓ | ✓ |
+| Multiple Result Sets | ✓ | — | — | — |
+| Batch SQL qua `GO` | ✓ | — | — | — |
+| `RETURNING` | — | ✓ | — | ✓ |
+| Parameterized queries | ✓ | ✓ | ✓ | ✓ |
+| Connection pooling capability | ✓ | — | ✓ | — |
+
+**Ghi chú:**
+- `—` nghĩa là provider hiện không công bố capability tương ứng qua contract.
+- SQL Editor có thể gửi yêu cầu hủy truy vấn, nhưng provider chưa công bố cancellation capability đồng nhất; việc server dừng thực thi còn phụ thuộc driver.
+- Export dữ liệu lớn có streaming ở tầng export của extension. Điều này không đồng nghĩa provider có streaming API.
+- SQLite sử dụng đường dẫn file trong trường `database`, không cần server hoặc port.
+
+---
 
 ## Tính năng
 
-### Kết nối và Sidebar
+### 1. Database Explorer và kết nối
 
-- Quản lý nhiều kết nối tới SQL Server, SQLite, MySQL và PostgreSQL qua VS Code Settings; mỗi kết nối chọn provider riêng.
-- Duyệt **Tables**, **Views** và **Stored Procedures** trực tiếp trên Sidebar.
-- Xem định nghĩa View và Stored Procedure trong SQL Editor.
-- Xem danh sách các bảng được một Stored Procedure tham chiếu.
-- Tìm nhanh đối tượng trong Sidebar; tự động làm mới giao diện khi cấu hình kết nối thay đổi.
-- Cache danh sách đối tượng và metadata cột để giảm số lần truy vấn database.
-- Mở nhanh SQL Editor từ database đang chọn.
+- Quản lý nhiều kết nối trong cùng workspace.
+- Duyệt Tables, Views và Stored Procedures trên Sidebar.
+- Xem định nghĩa View/Stored Procedure và các bảng được procedure tham chiếu.
+- Tìm kiếm/lọc tên bảng và làm mới cây database.
+- Cache danh sách object và metadata cột để giảm truy vấn lặp.
+- Mở SQL Editor theo database đang chọn.
+- Xóa cache và đóng connection pool khi cần.
+- Hỗ trợ cấu hình SSL, timeout và các tùy chọn riêng của provider.
 
-### Data Grid
+### 2. Data Grid
 
-- Xem dữ liệu bảng hoặc View trong Data Grid.
-- Phân trang dữ liệu truy vấn để tránh tải quá nhiều dòng cùng lúc.
-- Chỉnh sửa dữ liệu trực tiếp: thêm, nhân bản, sửa và xóa dòng.
-- Gán nhanh các giá trị đặc biệt như `NULL` và `GETDATE()`.
-- Lưu các thay đổi Thêm/Sửa/Xóa trong một transaction.
-- Tự động tải lại dữ liệu sau khi lưu thành công.
-- Chạy SQL tùy chọn ngay trong Data Grid và hủy truy vấn đang chạy.
-- Sinh nhanh `SELECT`, `INSERT`, `UPDATE`, `DELETE` hoặc `CREATE TABLE`.
-- Bảo vệ thao tác chỉnh sửa: dữ liệu chỉ được cập nhật khi xác định được bảng nguồn, schema và khóa chính phù hợp.
+- Mở Table hoặc View thành một tab Data Grid.
+- Phân trang dữ liệu.
+- Thêm, nhân bản, sửa và xóa dòng.
+- Gán nhanh giá trị `NULL` và biểu thức ngày giờ như `GETDATE()`.
+- Chọn dòng/cột và thao tác copy/paste giá trị trong vùng dữ liệu.
+- Sinh SQL `SELECT`, `INSERT`, `UPDATE`, `DELETE` và `CREATE TABLE`.
+- Chạy SQL tùy chọn ngay trong Grid.
+- Lưu thay đổi theo transaction của provider.
+- Export snapshot đang hiển thị hoặc export toàn bộ dữ liệu.
 
-### SQL Editor
+**Bảo vệ CRUD:** extension kiểm tra bảng nguồn, metadata, khóa định danh và khả năng ánh xạ cột trước khi bật chỉnh sửa. Các Result Set không đủ điều kiện được chuyển sang read-only. Không nên xem việc hiển thị được dữ liệu là bảo đảm dữ liệu đó có thể chỉnh sửa an toàn.
 
-- Tô màu từ khóa, chuỗi, comment và đối tượng SQL.
-- Gợi ý bảng, cột và từ khóa dựa trên metadata của kết nối hiện tại.
-- Chạy toàn bộ câu SQL hoặc chỉ vùng đang chọn.
-- Hỗ trợ câu SQL chứa `GO`, được tách thành nhiều batch và chạy lần lượt.
-- Hiển thị nhiều Result Set riêng biệt khi provider hỗ trợ (hiện tại capability này được bật cho SQL Server).
-- Gửi yêu cầu hủy truy vấn đang chạy; khả năng dừng thực thi thực tế phụ thuộc provider/driver.
-- Chỉnh sửa, lưu và làm mới từng Result Set khi Result Set đó được xác định là có thể sửa.
-- Các `SELECT` đơn bảng có `WHERE` vẫn giữ khả năng chỉnh sửa nếu chứa đủ khóa chính; `JOIN` cấp ngoài cùng và truy vấn tổng hợp vẫn là chỉ đọc.
-- Format câu SQL bằng `sql-formatter`.
-- Ghi nhận lịch sử truy vấn gồm trạng thái thành công, lỗi hoặc bị hủy.
+### 3. SQL Editor và Query Result
 
-### Database Relationships & Schema Designer
+- Syntax highlighting cho SQL keyword, string, comment và identifier.
+- Autocomplete bảng, cột và từ khóa dựa trên metadata.
+- Gợi ý bảng sau `FROM`, `JOIN`, `UPDATE`, `INTO`; gợi ý cột theo ngữ cảnh.
+- Format SQL bằng `sql-formatter`.
+- Chạy toàn bộ SQL hoặc chỉ vùng được chọn.
+- Hỗ trợ `GO` để chia batch trên SQL Server.
+- Gửi yêu cầu hủy truy vấn.
+- Hiển thị nhiều Result Set thành các tab riêng (hiện capability Multiple Result Sets được bật cho SQL Server).
+- Lưu và mở lại câu SQL.
+- Mở Schedule trực tiếp từ SQL Editor.
+- Lưu SQL thành file `.sql`.
 
-- Đọc **Foreign Key Relationship thật** trực tiếp từ metadata database; không suy luận quan hệ chỉ từ tên cột.
-- Hỗ trợ SQL Server, PostgreSQL, MySQL và SQLite thông qua metadata provider tương ứng.
-- Xem quan hệ theo từng bảng trong Schema Designer hoặc tải toàn bộ Foreign Key của database.
-- Hiển thị tên constraint, bảng/schema nguồn, các cột nguồn và bảng/schema đích cùng các cột được tham chiếu.
-- Hỗ trợ quan hệ composite Foreign Key (nhiều cặp cột trong cùng constraint) và nhiều Foreign Key cùng trỏ tới một bảng.
-- **Virtual Join** vẫn là cơ chế riêng: người dùng tự cấu hình lookup/hiển thị giá trị, không yêu cầu constraint Foreign Key trong database.
-- Schema Designer chỉ đọc metadata; không tạo, sửa hoặc xóa constraint trong database.
+**Query Result CRUD**
+- Có thể sửa Result Set khi xác định được bảng nguồn và khóa định danh phù hợp.
+- Hỗ trợ Primary Key và Unique Key trong luồng xác định dòng cần cập nhật.
+- Kiểm tra metadata cột, cột computed, identity, default và rowversion.
+- Save thay đổi bằng transaction.
+- Refresh riêng Result Set khi cần.
+- JOIN ngoài cùng, aggregate hoặc kết quả không ánh xạ an toàn về một bảng sẽ chỉ đọc.
 
-### Nhóm đối tượng nghiệp vụ
+### 4. Relationship và Schema Designer
 
-- Tạo nhóm dùng chung cho nhiều kết nối.
-- Gom **Table**, **View** và **Stored Procedure** vào cùng một nhóm nghiệp vụ.
-- Thêm hoặc bỏ đối tượng khỏi nhóm trực tiếp từ Sidebar.
-- Mở các đối tượng trong nhóm như tại cây database: bảng mở Data Grid, View/SP mở SQL Editor.
-- Các đối tượng vẫn được hiển thị dù kết nối tương ứng chưa có trong cấu hình hiện tại.
-- Xuất và nhập cấu trúc nhóm bằng JSON.
-- Khi nhập, dữ liệu hiện có được giữ lại và chỉ thêm nhóm/thành viên mới; các thành viên trùng được bỏ qua.
+**Real Foreign Key**
+- Đọc Foreign Key thật từ metadata database, không suy luận chỉ dựa vào tên cột.
+- Hỗ trợ SQL Server, PostgreSQL, MySQL và SQLite.
+- Hiển thị constraint, schema/bảng nguồn, cặp cột nguồn và schema/bảng đích.
+- Hỗ trợ Composite Foreign Key và nhiều Foreign Key cùng trỏ tới một bảng.
+- Xem quan hệ theo bảng hoặc toàn database.
 
-### Theo dõi dữ liệu
+**Schema Designer**
+- Trực quan hóa các bảng và quan hệ đã đọc từ database.
+- Phục vụ việc tìm hiểu cấu trúc và phụ thuộc dữ liệu.
+- Chức năng hiện tại tập trung vào đọc metadata; không tự tạo, sửa hoặc xóa constraint trong database.
 
-- Theo dõi bảng và nhận thông báo khi số dòng tăng hoặc giá trị cột `IDENTITY` mới được phát hiện.
-- Mở nhanh bảng vừa có dữ liệu mới ngay từ thông báo.
-- Bật/tắt theo dõi từ menu ngữ cảnh hoặc Command Palette.
-- Kiểm tra theo chu kỳ, mặc định mỗi 60 giây và tối thiểu 10 giây.
+### 5. Virtual Join và nhãn dữ liệu
 
-### Mock Data Generator
+Virtual Join là quan hệ lookup do người dùng cấu hình, không cần Foreign Key thật.
 
-- Sinh dữ liệu giả lập theo metadata thực tế của bảng trên SQL Server, SQLite, MySQL và PostgreSQL.
-- Tự bỏ qua cột identity, computed, rowversion và cột có default; nhận diện kiểu số, chuỗi, ngày giờ, boolean, UUID và JSON.
-- Chọn số dòng từ 1 đến 10.000; mặc định 100 dòng.
-- Mở SQL INSERT trong editor để xem và chỉnh sửa trước khi thực thi; có thể lưu thành file `.sql`.
-- Chỉ ghi dữ liệu khi người dùng chọn **Insert vào database** và xác nhận modal.
-- Có thể mở từ menu chuột phải của bảng trong Sidebar hoặc Command Palette (**SQL: Generate Mock Data**).
+- Chọn target connection, database, table, key column và display column.
+- Có thể lookup chéo connection và chéo provider.
+- Hiển thị nhãn nghiệp vụ thay cho mã/ID.
+- Click giá trị liên kết để mở bảng đích theo khóa tương ứng.
+- Cache lookup được phân vùng theo source/target connection và cấu hình.
+- Reload nhãn lookup khi dữ liệu đích thay đổi.
 
-**Lưu ý:** dữ liệu được insert trực tiếp vào database thật sau khi xác nhận. Generator không tự xóa dữ liệu và không tự xử lý các ràng buộc nghiệp vụ/foreign key đặc thù; hãy xem lại SQL preview trước khi chạy.
+**Display Labels**
+- Đặt nhãn nghiệp vụ/tiếng Việt cho tên cột.
+- Đặt nhãn cho giá trị mã, ví dụ `Status = A` hiển thị `Hoạt động (A)`.
+- Nhãn không thay đổi tên cột hoặc giá trị thật trong database.
+- Cấu hình theo Table/View, database và connection.
+- Lưu cấu hình trong `sql-labels.json`.
 
-### Data Import Wizard
-
-- Import dữ liệu từ file `CSV`, `JSON`, `XLSX` và `XLS` vào Table.
-- Preview tối đa 8 dòng đầu tiên trước khi ghi dữ liệu.
-- Mapping cột nguồn sang cột đích theo metadata thực tế của bảng.
-- Tự loại các cột `IDENTITY`, computed và rowversion khỏi danh sách mapping.
-- Chọn batch size 100, 250 hoặc 500 dòng; hiển thị tiến độ import.
-- Hỗ trợ SQL Server, SQLite, MySQL và PostgreSQL qua provider CRUD hiện có.
-
-**Lưu ý:** mỗi batch được commit riêng. Nếu batch sau lỗi, các batch đã hoàn tất vẫn giữ nguyên trong database; hãy kiểm tra kết quả trước khi chạy lại để tránh import trùng dữ liệu. Các ràng buộc `NOT NULL`, unique và foreign key vẫn do database kiểm tra.
-
-### Export dữ liệu
-
-- Export **Grid snapshot** đang hiển thị ra `CSV` hoặc `JSON`, bao gồm các thay đổi đang chờ lưu nhưng chưa bao gồm dòng đã xóa.
-- Export toàn bộ dữ liệu bảng hoặc toàn bộ kết quả truy vấn bằng streaming để xử lý tập dữ liệu lớn.
-- Cho phép hủy Full Export đang chạy.
-- Full Export ghi vào file tạm rồi mới chuyển thành file đích để tránh tạo file kết quả chưa hoàn chỉnh.
-
-### Quản lý SQL Script
-
-- Sidebar riêng cho các thư mục và tệp `.sql` trong workspace.
-- Tạo file, tạo thư mục, đổi tên, xóa và làm mới danh sách script.
-- Chạy file `.sql` ngay bằng **Run Now**.
-- Chọn kết nối và schema trước khi chạy script.
-- Thêm `GO` để phân tách các batch.
-
-### Kiểm tra dữ liệu hôm nay
-
-- Cấu hình một hoặc nhiều nguồn kiểm tra cho mỗi bảng đích.
-- Với kết nối SQL Server, chuột phải vào bảng ở Sidebar và chọn **SQL Server: Kiểm tra dữ liệu hôm nay**.
-- Có thể chọn **SQL Server: Kiểm tra dữ liệu theo ngày...** và nhập ngày `DD/MM/YYYY` để kiểm tra dữ liệu lịch sử.
-- Tính năng kiểm tra dữ liệu hiện dành cho SQL Server. Mỗi câu SQL có thể dùng `@today` và `@tomorrow`; hai biến được tính từ `GETDATE()` của SQL Server để tránh lệch ngày/múi giờ với máy chạy VS Code. Cột đầu tiên của dòng đầu tiên phải trả về số.
-- Giá trị lớn hơn `0` được xem là nguồn đã có dữ liệu thành công hôm nay.
-- Khi tất cả nguồn thành công, item bảng hiện icon tick xanh. Nếu còn nguồn chưa đủ dữ liệu, item hiện cảnh báo và tooltip chi tiết.
-- Cấu hình được lưu trong `sql-data-checks.json`.
-
-Ví dụ:
-
-```json
-{
-  "version": 1,
-  "targets": [
-    {
-      "database": "RawDb",
-      "table": "dbo.AggregatedOrders",
-      "connection": "Local Dev",
-      "checks": [
-        {
-          "name": "Nguồn POS",
-          "database": "PosRawDb",
-          "query": "SELECT COUNT_BIG(*) FROM dbo.ImportLog WHERE SourceName = 'POS' AND IsSuccess = 1 AND LogDate >= @today AND LogDate < @tomorrow"
-        },
-        {
-          "name": "Nguồn ERP",
-          "database": "ErpRawDb",
-          "query": "SELECT COUNT_BIG(*) FROM dbo.ImportLog WHERE SourceName = 'ERP' AND IsSuccess = 1 AND LogDate >= @today AND LogDate < @tomorrow"
-        }
-      ]
-    }
-  ]
-}
-```
-
-Mỗi `check` bắt buộc có `database`; câu SQL được chạy sau `USE [database]` nên có thể kiểm tra log từ nhiều database khác nhau trên cùng server/connection SQL Server. Chạy lệnh **SQL Server: Cấu hình kiểm tra dữ liệu hôm nay** để tạo/mở file. Khi kiểm tra theo ngày cụ thể, trạng thái trên Sidebar hiển thị ngày đã chọn để phân biệt với kết quả hôm nay.
-
-### Nhãn hiển thị cho cột và giá trị
-
-- Gắn nhãn tiếng Việt/nghiệp vụ cho cột theo từng Table hoặc View.
-- Gắn nhãn cho các mã dữ liệu như `Status = A`.
-- Hiển thị tên cột theo dạng `Nhãn (TênCột)` và giá trị theo dạng `Nhãn (Giá trị gốc)`.
-- Double-click vào tiêu đề cột trong Grid để nhập/sửa/xóa nhãn; thay đổi được lưu trực tiếp vào file cấu hình và áp dụng ngay.
-- Chuột phải vào giá trị trong Grid để nhập/sửa/xóa nhãn cho giá trị đó; cả các ô đang hiển thị cùng giá trị được cập nhật ngay.
-- Không thay đổi tên cột hoặc giá trị thực khi sửa, lưu, sinh SQL và export.
-- Có thể giới hạn cấu hình theo kết nối; bỏ trống `connection` để áp dụng cho mọi kết nối có cùng tên Table/View.
-- Nếu mở nhiều workspace, cấu hình được lấy từ workspace chứa file đang mở; nếu chưa mở workspace, file được lưu trong kho dữ liệu chung của extension.
-- `virtualJoin` cho phép liên kết ảo một cột tới cột khóa của bảng khác mà không cần Foreign Key; hỗ trợ SQL Server, SQLite, MySQL và PostgreSQL thông qua provider abstraction.
-- Truy vấn lookup, metadata bảng/cột và mở bảng đích đều đi qua provider đang chọn; cú pháp quote identifier và schema mặc định được xử lý theo từng dialect.
-- Giá trị join ảo hiển thị nhãn từ `displayColumn`; bấm vào liên kết để mở bảng đích với đúng giá trị khóa.
-- Cache lookup được tách theo provider, server/host, database, user và cấu hình bảng/cột đích để không trộn kết quả giữa các kết nối.
-- Chuột phải vào tiêu đề hoặc giá trị của cột và chọn **Cấu hình join ảo...** để chọn nhanh database, bảng, cột khóa và cột hiển thị; cấu hình được ghi tự động vào `sql-labels.json`.
-- Nhãn `displayColumn` được cache lâu dài. Chuột phải vào giá trị của cột join ảo và chọn **Reload nhãn join ảo** để tải lại chỉ cột đó.
-
-Chạy lệnh **SQL Server: Cấu hình nhãn cột và giá trị** để tạo/mở `sql-labels.json` trong workspace hoặc kho dữ liệu chung của extension. Tên lệnh được giữ để tương thích; Virtual Join dùng được với cả bốn provider.
+Ví dụ cấu hình:
 
 ```json
 {
@@ -192,19 +197,189 @@ Chạy lệnh **SQL Server: Cấu hình nhãn cột và giá trị** để tạo
 }
 ```
 
-Trong mẫu trên, cột `Status` hiển thị là `Trạng thái (Status)`; giá trị `A` hiển thị là `Hoạt động (A)`. `CustomerId = 12` sẽ tìm `dbo.Customers.Id = 12`, hiển thị `Tên khách hàng (12)` và mở `Customers` đã lọc theo khóa khi bấm vào. Nếu bỏ `displayColumn`, giá trị chỉ hiển thị khóa/ID gốc nhưng vẫn có link khi tìm thấy bản ghi. Mỗi object yêu cầu `database` để phân biệt các bảng cùng tên ở database khác nhau. `connection` có thể dùng tên kết nối, tên database hoặc connection key. Sau khi sửa file, đóng và mở lại Data Grid/SQL Editor để áp dụng cấu hình mới.
+### 6. Nhóm nghiệp vụ
 
-## Cấu hình kết nối
+- Tạo nhiều nhóm nghiệp vụ dùng chung cho các kết nối.
+- Gom Table, View, Stored Procedure và SQL Script vào nhóm.
+- Thêm/bỏ đối tượng từ Sidebar hoặc menu ngữ cảnh.
+- Mở đối tượng trực tiếp từ nhóm.
+- Import/Export cấu trúc nhóm bằng JSON.
+- Import giữ lại dữ liệu hiện có và bỏ qua thành viên trùng lặp.
 
-Mở **SQL Server: Cấu hình kết nối (Settings)** và thêm các kết nối vào `sql-table-reader.connections`. Tên lệnh và setting giữ namespace cũ để tương thích; danh sách kết nối có thể chứa nhiều provider.
+### 7. SQL Script Manager
+
+- Sidebar riêng cho thư mục và file `.sql` trong workspace.
+- Tạo file/thư mục, đổi tên, xóa và làm mới.
+- Chạy file bằng **Run Now**.
+- Chọn connection và schema trước khi chạy.
+- Hỗ trợ batch `GO` trên SQL Server.
+- Lưu câu SQL từ Query Editor thành file.
+- Có thể tổ chức SQL Script trong nhóm nghiệp vụ.
+
+### 8. Import và Export
+
+**Data Import Wizard**
+- Import `CSV`, `JSON`, `XLSX`, `XLS` vào Table.
+- Preview dữ liệu trước khi ghi.
+- Mapping cột nguồn sang cột đích dựa trên metadata.
+- Loại cột Identity, Computed và Rowversion khỏi mapping.
+- Chọn batch size và theo dõi tiến độ.
+- Hỗ trợ bốn provider.
+
+> Mỗi batch import được commit riêng. Nếu batch sau lỗi, các batch đã hoàn tất vẫn được giữ trong database. Hãy kiểm tra kết quả trước khi chạy lại để tránh dữ liệu trùng.
+
+**Export**
+- Export Grid snapshot ra CSV hoặc JSON.
+- Export toàn bộ dữ liệu bảng.
+- Export toàn bộ kết quả truy vấn.
+- Streaming để xử lý tập dữ liệu lớn.
+- Hủy Full Export đang chạy.
+- Dùng file tạm trước khi hoàn tất file đích.
+
+File do người dùng chủ động export là file đầu ra cuối cùng, giữ định dạng thông thường và **không bị mã hóa**.
+
+### 9. SQL Scheduler
+
+Tạo và quản lý SQL chạy tự động theo lịch ngay trong VS Code.
+
+- Tạo Schedule từ SQL đang mở trong Editor hoặc từ luồng mở bảng.
+- Cấu hình SQL, connection, tên lịch và biến trong Webview.
+- Chạy thủ công ngay lập tức.
+- Bật/tắt, chỉnh sửa và xóa lịch.
+- Dashboard theo dõi lịch, lần chạy gần nhất, trạng thái và lỗi.
+- Hỗ trợ lịch theo khoảng phút, hằng ngày, hằng tuần và chạy một lần.
+- Lưu lịch và tối đa 200 bản ghi lịch sử chạy.
+
+**Schedule Variables**
+
+Biến hệ thống có sẵn:
+
+```text
+${CURRENT_DATE}
+${CURRENT_DATETIME}
+${CURRENT_TIME}
+${YESTERDAY}
+${TOMORROW}
+${CURRENT_YEAR}
+${CURRENT_MONTH}
+${CURRENT_DAY}
+${SCHEDULE_ID}
+${SCHEDULE_NAME}
+${RUN_ID}
+```
+
+Ngoài ra có:
+- **Static Variable:** giá trị do người dùng khai báo.
+- **Dynamic Variable:** chạy một câu SELECT để lấy giá trị từ database. Extension lấy giá trị ở dòng đầu tiên/cột đầu tiên.
+- Có thể khai báo `defaultValue` khi Dynamic Variable không trả về giá trị.
+- Biến được thay thành SQL literal đã escape; dùng cho giá trị dữ liệu, không dùng thay tên bảng/schema/identifier. Không đặt biến trong dấu nháy SQL.
 
 Ví dụ:
+
+```sql
+SELECT *
+FROM dbo.Transactions
+WHERE CAST(TransactionDate AS date) = ${BATCH_DATE}
+  AND SourceSystem = ${SOURCE_SYSTEM}
+  AND CAST(CreatedDate AS date) = ${CURRENT_DATE};
+```
+
+**Read-only SQL và hạn chế locking**
+- SQL chính và SQL lấy Dynamic Variable chỉ chấp nhận một câu `SELECT` hoặc `WITH ... SELECT`.
+- Chặn lệnh ghi, DDL, procedure execution, nhiều câu lệnh, `GO`, sequence mutation và locking hints/clauses.
+- SQL Server chạy với isolation level `READ UNCOMMITTED` trong luồng Schedule và reset về `READ COMMITTED` sau khi chạy.
+- Với provider khác, câu SELECT tuân theo cơ chế đọc/locking của database engine. Không thể bảo đảm tuyệt đối không phát sinh mọi loại lock.
+- Bộ kiểm tra SQL là lớp bảo vệ bổ sung, không thay thế quyền database. Nên dùng tài khoản chỉ có quyền SELECT trên các bảng/View cần thiết.
+
+**Schedule Result Files**
+- Mỗi lần chạy tạo một file kết quả riêng.
+- Lưu SQL gốc, SQL sau khi resolve biến, biến đã resolve, trạng thái, thời gian và dữ liệu trả về/lỗi.
+- File nội bộ được mã hóa và mở bằng cách giải mã trong bộ nhớ.
+- Kết quả hiện mở dưới dạng JSON trong Text Editor; chưa phải Data Grid tương tác.
+
+> Scheduler chạy trong Extension Host. VS Code phải đang mở và extension phải hoạt động thì lịch mới được thực thi; đây không phải dịch vụ chạy nền độc lập.
+
+### 10. Query History và Execution Monitor
+
+**Query History**
+- Lưu lịch sử câu truy vấn.
+- Ghi nhận trạng thái thành công/lỗi/bị hủy.
+- Xem và mở lại SQL đã chạy.
+- Có giao diện Query History & Favorites.
+
+**SQL Execution Monitor**
+- Ghi nhận câu SQL, thời gian, connection, database, provider, nguồn thực thi, trạng thái và lỗi.
+- Lưu tối đa 5.000 log trong global state.
+- Có Output Channel và giao diện xem nhanh log.
+- Có lệnh xóa log.
+
+> Execution Monitor hiện mới được tích hợp vào một số luồng Query Editor/multi-result. Chưa phải audit log bao phủ toàn bộ Data Grid CRUD, Import, Scheduler và mọi truy vấn nội bộ của provider.
+
+### 11. Table Watcher và Data Check
+
+**Table Watcher**
+- Theo dõi số dòng và phát hiện giá trị IDENTITY mới.
+- Thông báo khi phát hiện dữ liệu mới.
+- Mở nhanh bảng từ thông báo.
+- Bật/tắt theo dõi từ menu ngữ cảnh.
+- Chu kỳ mặc định 60 giây, tối thiểu 10 giây.
+
+**Data Check**
+- Cấu hình nhiều nguồn kiểm tra cho một bảng đích.
+- Kiểm tra dữ liệu hôm nay hoặc một ngày lịch sử.
+- Hỗ trợ biến `@today` và `@tomorrow` trong câu SQL.
+- Hiển thị trạng thái nguồn dữ liệu trên Sidebar.
+- Cấu hình lưu trong `sql-data-checks.json`.
+
+> Data Check hiện dành cho SQL Server. Cột đầu tiên của dòng đầu tiên trong mỗi câu kiểm tra phải trả về số; giá trị lớn hơn 0 được xem là nguồn đã có dữ liệu.
+
+### 12. Mock Data Generator
+
+- Sinh dữ liệu giả lập theo metadata bảng trên bốn provider.
+- Nhận diện kiểu số, chuỗi, ngày giờ, Boolean, UUID và JSON.
+- Bỏ qua cột Identity, Computed, Rowversion và cột có Default.
+- Sinh từ 1 đến 10.000 dòng.
+- Preview SQL INSERT trước khi chạy.
+- Cho phép chỉnh sửa và lưu SQL thành file.
+- Chỉ ghi vào database khi người dùng xác nhận.
+
+> Mock Data Generator ghi dữ liệu vào database thật sau khi xác nhận. Hãy kiểm tra SQL preview và các ràng buộc nghiệp vụ/Foreign Key trước khi chạy.
+
+### 13. Bảo mật và lưu trữ
+
+- Mật khẩu kết nối được hỗ trợ lưu trong VS Code SecretStorage thay vì plaintext trong Settings.
+- Extension có migration mật khẩu cũ từ cấu hình sang SecretStorage.
+- Dữ liệu Schedule Result nội bộ được mã hóa AES-256-GCM.
+- Khóa mã hóa được lưu trong SecretStorage của VS Code.
+- File export do người dùng chủ động tạo không bị mã hóa.
+
+**Phạm vi mã hóa hiện tại:** Schedule Result Files đã được mã hóa. Query History và SQL Execution Monitor chưa được chuyển sang cơ chế mã hóa này.
+
+**Lưu ý khôi phục:** khóa mã hóa hiện gắn với SecretStorage trên máy/OS. Chưa có quy trình backup/restore khóa chuyên dụng; nếu mất SecretStorage hoặc chuyển máy mà không có khóa cũ, các file đã mã hóa có thể không giải mã được.
+
+---
+
+## Cài đặt và cấu hình
+
+### Yêu cầu
+
+- Visual Studio Code `1.103.0` trở lên.
+- Node.js/npm chỉ cần khi phát triển hoặc build từ source.
+- Database server/file có thể truy cập từ máy chạy VS Code.
+- Tài khoản database cần quyền phù hợp với thao tác muốn sử dụng.
+
+### Cấu hình connection
+
+Mở Command Palette và chạy **SQL Server: Cấu hình kết nối (Settings)**, hoặc chỉnh setting `sql-table-reader.connections`.
+
+Ví dụ SQL Server:
 
 ```json
 {
   "sql-table-reader.connections": [
     {
-      "name": "Local Dev",
+      "name": "Local SQL Server",
+      "provider": "mssql",
       "server": "localhost",
       "port": 1433,
       "database": "MyDatabase",
@@ -218,186 +393,13 @@ Ví dụ:
 }
 ```
 
-Nên sử dụng lệnh **SQL Server: Đặt mật khẩu kết nối** để lưu mật khẩu trong `SecretStorage` của VS Code thay vì ghi mật khẩu trực tiếp vào Settings.
-
-Tùy chọn chu kỳ theo dõi bảng:
-
-```json
-{
-  "sql-table-reader.followIntervalSeconds": 60
-}
-```
-
-## Phím tắt trong SQL Command
-
-| Phím | Chức năng |
-| --- | --- |
-| `Ctrl + Enter` (`Cmd + Enter` trên macOS) | Chạy câu SQL. Nếu có vùng chọn thì chỉ chạy phần được chọn. |
-| `Ctrl + Space` | Mở gợi ý bảng, cột và từ khóa. |
-| `↑` / `↓` | Di chuyển trong danh sách gợi ý. |
-| `Tab` hoặc `Enter` | Chọn gợi ý đang được đánh dấu. |
-| `Esc` | Đóng danh sách gợi ý. |
-| `Ctrl + /` | Bật/tắt comment cho dòng hoặc vùng chọn. |
-| `Ctrl + Shift + F` | Format câu SQL (hoặc vùng chọn). |
-
-## Các lệnh thường dùng
-
-- **SQL Server: Đọc dữ liệu Table**: chọn kết nối và nhập tên bảng cần mở.
-- **SQL Server: Mở cửa sổ truy vấn SQL**: mở SQL Editor cho một kết nối.
-- **SQL Server: Tạo nhóm nghiệp vụ**: tạo nhóm mới trên Sidebar.
-- **SQL Server: Nhập/Xuất nhóm nghiệp vụ**: chia sẻ cấu trúc nhóm qua file JSON.
-- **SQL Server: Theo dõi bảng**: nhận thông báo khi bảng có dữ liệu mới.
-- **SQL Server: Cấu hình nhãn cột và giá trị**: tạo/mở `sql-labels.json` trong workspace.
-- **SQL Server: Cấu hình kiểm tra dữ liệu hôm nay**: tạo/mở `sql-data-checks.json`.
-- **SQL Server: Lịch sử truy vấn**: xem và mở lại các câu đã chạy.
-- **SQL Server: Đặt mật khẩu kết nối**: lưu mật khẩu trong SecretStorage của VS Code.
-- **SQL Server: Xóa Cache & Ngắt kết nối**: xóa metadata cache và đóng các connection pool.
-- **Nút CREATE TABLE** trên thanh "Sinh SQL" của Data Grid: sinh lệnh `CREATE TABLE` của bảng đang mở.
-- **Nút Hủy** cạnh nút Chạy SQL: dừng truy vấn đang chạy.
-
-## Cơ sở dữ liệu được hỗ trợ
-
-Extension sử dụng kiến trúc **provider abstraction**. Các chức năng chung gọi qua contract thống nhất; từng provider chịu trách nhiệm kết nối, SQL dialect, metadata, CRUD và transaction theo đặc điểm của database tương ứng. Provider được chọn bằng trường `provider` trong từng phần tử của `sql-table-reader.connections`. Nếu bỏ trống, extension mặc định dùng `mssql` để giữ tương thích với cấu hình cũ.
-
-| Database | Giá trị `provider` | Node.js driver | Cổng/định danh mặc định | Ghi chú |
-|---|---|---|---|---|
-| SQL Server | `mssql` | `mssql` | `1433` | Provider mặc định; hỗ trợ nhiều Result Set và batch mode trong capability hiện tại. |
-| SQLite | `sqlite` | `better-sqlite3` | Đường dẫn file `.db` | Embedded database, không cần server; hỗ trợ `RETURNING`. |
-| MySQL | `mysql` | `mysql2` | `3306` | Hỗ trợ pooling và transaction. |
-| PostgreSQL | `postgres` | `pg` | `5432` | Hỗ trợ `RETURNING` và transaction. |
-
-### Provider capability matrix
-
-Bảng dưới đây phản ánh các cờ capability được khai báo trong implementation hiện tại của extension, không phải toàn bộ tính năng mà hệ quản trị database có thể hỗ trợ ở cấp engine.
-
-| Capability | SQL Server | SQLite | MySQL | PostgreSQL |
-|---|:---:|:---:|:---:|:---:|
-| Multiple Result Sets | ✓ | — | — | — |
-| Transactions | ✓ | ✓ | ✓ | ✓ |
-| Stored Procedures | ✓ | — | ✓ | ✓ |
-| Functions (metadata/provider support) | ✓ | — | ✓ | ✓ |
-| Schemas (provider capability) | ✓ | ✓ | ✓ | ✓ |
-| Views | ✓ | ✓ | ✓ | ✓ |
-| Materialized Views | — | — | — | — |
-| `RETURNING` clause | — | ✓ | — | ✓ |
-| Parameterized Queries | ✓ | ✓ | ✓ | ✓ |
-| Connection Pooling | ✓ | — | ✓ | — |
-| Provider-level Streaming | — | — | — | — |
-| Provider-level Cancellation | — | — | — | — |
-| Batch Mode | ✓ | — | — | — |
-
-**Lưu ý khi đọc matrix:**
-- `—` nghĩa là provider hiện không công bố capability đó qua contract; không nhất thiết có nghĩa database engine hoàn toàn không có tính năng tương tự.
-- Export lớn vẫn có streaming ở tầng export của extension; điều đó khác với capability streaming trực tiếp của provider.
-- Giao diện có thể gửi yêu cầu hủy truy vấn, nhưng các provider hiện chưa công bố khả năng cancellation ở cấp provider. Không nên hiểu nút Hủy là bảo đảm server đã dừng câu SQL.
-- SQLite dùng đường dẫn file ở trường `database`; không cần `server`, `port` hoặc dịch vụ database riêng.
-
-### Cấu trúc dự án
-
-```text
-sql-vscode/
-├── .github/
-│   └── workflows/                 # CI: cài dependencies, compile và test
-├── .vscode/                       # Cấu hình debug, task và workspace
-├── src/
-│   ├── commands/                  # Command handlers và các panel
-│   │   ├── mockDataCommands.ts    # UI/command cho Mock Data Generator
-│   │   └── queryEditor/           # SQL Editor: session, execution, export và Result Set
-│   │       ├── queryMessageHandler.ts
-│   │       ├── queryMessageHandlerTypes.ts
-│   │       ├── queryMessageQueryActions.ts
-│   │       ├── queryMessageLabelActions.ts
-│   │       └── queryMessageMetadataActions.ts
-│   ├── database/                  # Database services và provider abstraction
-│   │   ├── mockDataGenerator.ts    # Sinh SQL INSERT dữ liệu giả lập đa provider
-│   │   ├── providers/
-│   │   │   ├── contracts/         # Interface/type contracts
-│   │   │   ├── common/            # Tiện ích dùng chung
-│   │   │   ├── mssql/             # SQL Server provider
-│   │   │   ├── sqlite/            # SQLite provider
-│   │   │   ├── mysql/             # MySQL provider
-│   │   │   └── postgres/          # PostgreSQL provider
-│   │   └── query/                 # Query execution và query helpers
-│   ├── export/                    # Full export và streaming writer
-│   ├── grid/                      # Escape HTML, format cell và dựng Grid HTML
-│   ├── test/                      # Unit/integration tests
-│   ├── extension.ts               # Extension activation và đăng ký command/provider
-│   ├── dbTreeProvider.ts          # Database Explorer tree
-│   ├── fileTreeProvider.ts        # SQL Script tree
-│   ├── gridView.ts                # Ghép dữ liệu và render Webview Data Grid
-│   └── sqlService.ts              # Facade tương thích cho database services
-├── wwwroot/
-│   ├── js/
-│   │   ├── core/                  # Grid state, cell helpers, labels và row snapshot
-│   │   ├── toolbar/               # Toolbar actions, save, filter, export, navigation
-│   │   ├── sqlEditor/             # Lexer, highlighter, autocomplete, editor UI/actions
-│   │   ├── vendor/                # Thư viện vendor (sql-formatter)
-│   │   └── *.js                   # Row/cell actions và compatibility entry points
-│   ├── index.html                 # Webview markup và thứ tự nạp script
-│   └── grid.css                   # Webview styles
-├── package.json                   # Extension manifest, scripts và dependencies
-├── package-lock.json
-├── esbuild.js                     # Build configuration
-├── eslint.config.mjs              # ESLint configuration
-└── README.md
-```
-
-Các file `stateAndHelpers.js` và `toolbarActions.js` vẫn được giữ làm compatibility entry points; phần triển khai thực tế đã được chuyển vào `wwwroot/js/core/` và `wwwroot/js/toolbar/`. Tương tự, `gridView.ts` giữ vai trò điều phối và sử dụng các hàm dựng HTML trong `src/grid/`.
-
-### Luồng xử lý SQL Editor
-
-```mermaid
-flowchart TD
-    A["Webview: index.html + JS modules"] -->|"postMessage"| B["QueryMessageHandler"]
-    B --> C["QueryMessageQueryActions"]
-    B --> D["QueryMessageLabelActions"]
-    B --> E["QueryMessageMetadataActions"]
-    C --> F["QueryEditorRunner / SaveHandler / ExportHandler"]
-    D --> G["Label & Virtual Join callbacks"]
-    E --> H["Table schema lookup"]
-    F --> I["Database services"]
-    G --> I
-    H --> I
-    I --> J["ProviderFactory / ProviderRegistry"]
-    J --> K["IDatabaseProvider contracts"]
-    K --> L["mssql / sqlite / mysql / postgres"]
-    F -->|"postMessage"| A
-    D -->|"postMessage"| A
-    E -->|"postMessage"| A
-```
-
-**Luồng kiến trúc database:** `commands / webview` → `database services` → `ProviderFactory / ProviderRegistry` → `IDatabaseProvider` contracts → provider cụ thể (`mssql`, `sqlite`, `mysql`, `postgres`). SQL dialect, metadata, CRUD và transaction được triển khai riêng theo provider; các service phía trên dùng contract chung khi có thể.
-
-Tên command hiện vẫn dùng tiền tố `SQL Server:` và setting vẫn là `sql-table-reader.*` để tránh phá vỡ trải nghiệm/cấu hình cũ. Tiền tố này là tên hiển thị/namespace lịch sử, không có nghĩa mọi provider đều là SQL Server.
-
-### Cấu hình kết nối cho từng provider
-
-#### SQL Server (mssql) — mặc định
-
-```json
-{
-  "name": "Local Dev",
-  "provider": "mssql",
-  "server": "localhost",
-  "port": 1433,
-  "database": "MyDatabase",
-  "user": "sa",
-  "options": {
-    "encrypt": false,
-    "trustServerCertificate": true
-  }
-}
-```
-
-#### SQLite (sqlite)
-
-`database` là đường dẫn đến file `.db` (có thể là đường dẫn tuyệt đối hoặc tương đối). Nếu không có file, extension sẽ tạo database mới.
+Ví dụ SQLite:
 
 ```json
 {
   "name": "Local SQLite",
   "provider": "sqlite",
-  "database": "D:/data/mydb.db",
+  "database": "C:/data/sample.db",
   "options": {
     "readOnly": false,
     "busyTimeoutMs": 5000
@@ -405,10 +407,7 @@ Tên command hiện vẫn dùng tiền tố `SQL Server:` và setting vẫn là 
 }
 ```
 
-- `readOnly`: mở database ở chế độ chỉ đọc (mặc định `false`).
-- `busyTimeoutMs`: thời gian chờ khi database bị khóa (mặc định `5000` ms).
-
-#### MySQL (mysql)
+Ví dụ MySQL:
 
 ```json
 {
@@ -418,16 +417,13 @@ Tên command hiện vẫn dùng tiền tố `SQL Server:` và setting vẫn là 
   "port": 3306,
   "database": "MyDatabase",
   "user": "root",
-  "password": "your-password",
   "options": {
     "ssl": false
   }
 }
 ```
 
-- `ssl`: `true`/`false` hoặc đối tượng SSL options (mặc định `undefined`).
-
-#### PostgreSQL (postgres)
+Ví dụ PostgreSQL:
 
 ```json
 {
@@ -437,78 +433,146 @@ Tên command hiện vẫn dùng tiền tố `SQL Server:` và setting vẫn là 
   "port": 5432,
   "database": "testdb",
   "user": "postgres",
-  "password": "your-password",
   "options": {
     "ssl": false
   }
 }
 ```
 
-- `ssl`: `true`/`false` hoặc đối tượng SSL options (mặc định `undefined`).
+Không nên lưu mật khẩu trực tiếp trong file Settings. Dùng lệnh **SQL Server: Đặt mật khẩu kết nối (lưu an toàn)** để lưu vào SecretStorage.
 
-Nên sử dụng lệnh **SQL Server: Đặt mật khẩu kết nối** để lưu mật khẩu trong `SecretStorage` của VS Code thay vì ghi mật khẩu trực tiếp vào Settings.
-
-## Yêu cầu
-
-- Visual Studio Code `1.103.0` trở lên.
-- Có thể kết nối tới SQL Server và tài khoản có quyền cần thiết cho các đối tượng/thao tác sử dụng.
-
-### Cross-provider Virtual Join
-
-Virtual Join có thể lấy nhãn từ một connection khác với connection nguồn, kể cả khi hai bên sử dụng provider khác nhau (SQL Server, SQLite, MySQL, PostgreSQL). Wizard cho phép chọn Target Connection, database, table, key column và display column. Cấu hình lưu định danh connection đích (targetConnection) thay vì thông tin đăng nhập; mật khẩu được lấy từ VS Code SecretStorage. Các cấu hình Virtual Join cũ không có targetConnection tiếp tục sử dụng connection nguồn. Lookup được thực hiện tại Extension Host theo từng batch và cache được phân vùng theo cả source/target connection.
-
-
-## SQL Schedule
-
-SQL Schedule cho phép lưu và tự động thực thi SQL theo lịch trong VS Code.
-
-- Tạo lịch từ nội dung SQL đang mở trong editor bằng lệnh **SQL: Tạo lịch chạy SQL**.
-- Chọn connection đã cấu hình trong `sql-table-reader.connections`.
-- Hỗ trợ lặp theo số phút, hằng ngày, hằng tuần hoặc chạy một lần tại thời điểm chỉ định.
-- Cấu hình lịch bằng **SQL: Cấu hình Schedule**: giao diện Webview để tạo/chỉnh sửa SQL, connection, tần suất và thời điểm chạy.
-- Quản lý nhanh bằng **SQL: Quản lý lịch chạy**: bật/tắt, chạy ngay, xem SQL và xóa lịch.
-- Cấu hình lịch được lưu trong VS Code `globalState`; thông tin đăng nhập tiếp tục được lấy từ cấu hình/SecretStorage hiện có.
-- Lịch chạy bằng provider hiện tại, hỗ trợ SQL Server, SQLite, MySQL và PostgreSQL.
-
-### Schedule Variables và Read-only SQL
-
-Schedule hỗ trợ biến hệ thống và biến do người dùng cấu hình:
-
-- Biến hệ thống: `CURRENT_DATE`, `CURRENT_DATETIME`, `CURRENT_TIME`, `YESTERDAY`, `TOMORROW`, `CURRENT_YEAR`, `CURRENT_MONTH`, `CURRENT_DAY`, `SCHEDULE_ID`, `SCHEDULE_NAME`, `RUN_ID`.
-- Biến tĩnh: khai báo `source: "static"` cùng `value`.
-- Dynamic Variable: khai báo `source: "query"` cùng một câu SELECT. Extension lấy giá trị ở dòng đầu tiên/cột đầu tiên; có thể dùng các biến đã resolve trước đó.
-- Nếu kết quả query là NULL/không có dòng, Schedule dùng `defaultValue` nếu được cấu hình; nếu không sẽ dừng lần chạy.
-- Biến được thay thế thành SQL literal đã escape; phiên bản hiện tại dành cho giá trị dữ liệu, không dùng để thay tên schema/table/identifier. Không đặt biến trong dấu nháy SQL vì extension tự tạo literal (ví dụ `WHERE BatchDate = ${BATCH_DATE}`).
-
-Ví dụ cấu hình Variables:
+Tùy chọn chu kỳ Table Watcher:
 
 ```json
-[
-  {
-    "name": "BATCH_DATE",
-    "source": "query",
-    "query": "SELECT TOP 1 BatchDate FROM dbo.BatchControl WHERE Status = 'READY' ORDER BY CreatedDate DESC"
-  },
-  {
-    "name": "SOURCE_SYSTEM",
-    "source": "static",
-    "value": "CORE_BANKING"
-  }
-]
+{
+  "sql-table-reader.followIntervalSeconds": 60
+}
 ```
 
-SQL chính:
+### Cấu hình bổ sung
 
-```sql
-SELECT *
-FROM dbo.Transactions
-WHERE CAST(TransactionDate AS date) = ${BATCH_DATE}
-  AND SourceSystem = ${SOURCE_SYSTEM}
-  AND CAST(CreatedDate AS date) = ${CURRENT_DATE};
+Một số file cấu hình được extension tạo/mở từ Command Palette:
+
+| File | Mục đích |
+|---|---|
+| `sql-labels.json` | Nhãn cột, nhãn giá trị và Virtual Join |
+| `sql-data-checks.json` | Cấu hình kiểm tra dữ liệu |
+| `sql-table-reader.connections` | Danh sách kết nối trong VS Code Settings |
+
+---
+
+## Phím tắt
+
+| Phím | Chức năng |
+|---|---|
+| `Ctrl + Enter` / `Cmd + Enter` trên macOS | Chạy SQL; nếu có vùng chọn thì chỉ chạy vùng đó |
+| `Ctrl + Space` | Mở autocomplete |
+| `↑` / `↓` | Di chuyển trong danh sách gợi ý |
+| `Tab` / `Enter` | Chọn gợi ý |
+| `Esc` | Đóng autocomplete |
+| `Ctrl + /` | Bật/tắt comment dòng hoặc vùng chọn |
+| `Ctrl + Shift + F` | Format SQL hoặc vùng chọn |
+
+---
+
+## Các lệnh chính
+
+Các lệnh có thể tìm qua Command Palette (`Ctrl + Shift + P`). Một số tên lệnh vẫn giữ tiền tố **SQL Server** để tương thích ngược dù extension hỗ trợ nhiều provider.
+
+| Lệnh | Chức năng |
+|---|---|
+| SQL Server: Cấu hình kết nối (Settings) | Mở cấu hình connection |
+| SQL Server: Đặt mật khẩu kết nối (lưu an toàn) | Lưu password vào SecretStorage |
+| SQL Server: Đọc dữ liệu Table | Mở Data Grid |
+| SQL Server: Mở cửa sổ truy vấn SQL | Mở SQL Editor |
+| SQL: Database Schema Designer | Xem quan hệ database |
+| SQL: Data Import Wizard | Import dữ liệu |
+| SQL: Tạo lịch chạy SQL | Tạo Schedule từ SQL Editor |
+| SQL: Cấu hình Schedule | Tạo/chỉnh sửa Schedule |
+| SQL: Schedule Dashboard | Theo dõi lịch và lịch sử chạy |
+| SQL: Execution Monitor | Xem log thực thi SQL |
+| SQL: Query History & Favorites | Xem lịch sử và truy vấn yêu thích |
+| SQL: Generate Mock Data | Sinh dữ liệu giả lập |
+| SQL Server: Tạo nhóm nghiệp vụ | Tạo nhóm đối tượng |
+| SQL Server: Nhập/Xuất nhóm nghiệp vụ | Import/Export nhóm JSON |
+| SQL Server: Theo dõi bảng | Bật theo dõi dữ liệu |
+| SQL Server: Cấu hình nhãn cột và giá trị | Mở cấu hình nhãn/Virtual Join |
+| SQL Server: Cấu hình kiểm tra dữ liệu hôm nay | Mở cấu hình Data Check |
+| SQL Server: Xóa Cache & Ngắt kết nối | Xóa cache và đóng pool |
+
+---
+
+## Kiến trúc dự án
+
+Cấu trúc được chia theo domain và trách nhiệm chính:
+
+```text
+sql-vscode/
+├── .github/
+│   └── workflows/              # GitHub Actions
+├── src/
+│   ├── commands/                # VS Code commands, panels và message handlers
+│   │   └── queryEditor/         # SQL Editor, execution, Result Set, export
+│   ├── database/                # Provider abstraction và database services
+│   │   ├── providers/           # MSSQL, SQLite, MySQL, PostgreSQL
+│   │   └── query/               # Query execution
+│   ├── export/                  # Streaming export và file writers
+│   ├── import/                  # Data Import Wizard và import pipeline
+│   ├── schedule/                # Scheduler, config/dashboard, result storage
+│   ├── security/                # SecretStorage và mã hóa dữ liệu nội bộ
+│   ├── sqlMonitor/              # SQL Execution Monitor
+│   ├── history/                 # Query History
+│   └── ...                      # Explorer, Grid, labels, relationships, watcher
+├── wwwroot/
+│   ├── js/                      # Webview JavaScript
+│   ├── css/                     # Webview styles
+│   └── index.html               # Data Grid / SQL Editor Webview
+├── package.json
+├── esbuild.js
+└── tsconfig.json
 ```
 
-**Read-only:** SQL chính và SQL lấy biến đều chỉ chấp nhận một câu `SELECT` hoặc `WITH ... SELECT`. Các lệnh ghi, DDL, procedure execution, nhiều câu lệnh, sequence mutation và locking hints bị chặn trước khi chạy. SQL Server chạy với isolation level `READ UNCOMMITTED` và reset về `READ COMMITTED` sau mỗi lần chạy để tránh shared data locks thông thường. PostgreSQL/MySQL sử dụng SELECT thông thường theo cơ chế MVCC của engine; SQLite vẫn có thể giữ read lock ngắn trong lúc statement chạy tùy journal mode. Không có cách nào bảo đảm tuyệt đối không phát sinh mọi loại lock ở mọi database.
+### Build từ source
 
-Bộ kiểm tra SQL là lớp bảo vệ bổ sung, không thay thế quyền database. Nên cấu hình connection Schedule bằng tài khoản chỉ có quyền SELECT trên các bảng/view cần thiết. Các biến chỉ thay thế giá trị dữ liệu, không thay thế identifier.
+```bash
+npm install
+npm run compile
+```
 
-**Giới hạn:** scheduler chạy trong tiến trình extension. VS Code phải đang mở để lịch được thực thi; lịch không phải dịch vụ chạy nền của hệ điều hành hoặc máy chủ. Lịch bị trễ khi VS Code đóng/máy ngủ sẽ được kiểm tra khi extension hoạt động trở lại. Câu lệnh được thực thi tự động theo đúng SQL đã lưu, vì vậy chỉ bật lịch tự động cho câu lệnh đáng tin cậy.
+Các script chính:
+
+| Script | Mục đích |
+|---|---|
+| `npm run check-types` | Kiểm tra TypeScript |
+| `npm run lint` | Chạy ESLint |
+| `npm run compile` | Type-check, lint và bundle |
+| `npm run package` | Build production |
+| `npm test` | Chạy test suite VS Code |
+
+---
+
+## Giới hạn hiện tại
+
+Các điểm sau cần được hiểu rõ khi sử dụng:
+
+1. **Scheduler không chạy độc lập:** VS Code/Extension Host phải hoạt động để thực thi lịch.
+2. **SQL Execution Monitor chưa bao phủ toàn bộ:** một số luồng Query Editor đã được ghi log; chưa phải audit log toàn extension.
+3. **Mã hóa chưa áp dụng cho mọi dữ liệu nội bộ:** Schedule Result đã mã hóa; Query History và Execution Monitor chưa mã hóa.
+4. **Chưa có backup/restore encryption key:** cần giữ môi trường SecretStorage cũ để giải mã dữ liệu đã lưu.
+5. **Schedule Result chưa có Grid viewer:** kết quả hiện mở dạng JSON trong Text Editor.
+6. **Multiple Result Sets:** capability hiện bật cho SQL Server.
+7. **Cancellation:** giao diện hỗ trợ gửi yêu cầu hủy nhưng không bảo đảm mọi driver/server dừng truy vấn ngay.
+8. **Data Check:** hiện chỉ hỗ trợ SQL Server.
+9. **Import theo batch:** batch đã commit không tự rollback nếu batch tiếp theo thất bại.
+10. **Read-only Schedule:** kiểm tra SQL ở extension chỉ là defense-in-depth; quyền SELECT-only của database user vẫn là lớp bảo vệ quan trọng nhất.
+
+---
+
+## Đóng góp và báo lỗi
+
+Khi báo lỗi, vui lòng cung cấp:
+- Provider và phiên bản database.
+- Phiên bản VS Code và extension.
+- Các bước tái hiện.
+- Thông báo lỗi trong Output/Developer Tools (nhớ loại bỏ password, token và dữ liệu nhạy cảm).
+
