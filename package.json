@@ -321,6 +321,11 @@
           "command": "sql-table-reader.runSqlFileNow",
           "when": "resourceExtname == .sql",
           "group": "navigation@1"
+        },
+        {
+          "command": "sql-table-reader.createSqlSchedule",
+          "when": "resourceLangId == sql",
+          "group": "navigation@2"
         }
       ],
       "view/title": [
