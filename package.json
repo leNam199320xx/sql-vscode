@@ -881,6 +881,11 @@
           "command": "sql-table-reader.addProjectResourceToBusinessGroup",
           "when": "view == sqlProjectsView && (viewItem == sqlProjectTable || viewItem == sqlProjectSqlFile)",
           "group": "inline@6"
+        },
+        {
+          "command": "sql-table-reader.removeTableFromGroup",
+          "when": "view == sqlProjectsView && viewItem == sqlProjectLegacyMember",
+          "group": "inline@1"
         }
       ]
     }
