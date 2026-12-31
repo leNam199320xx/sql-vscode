@@ -1,0 +1,159 @@
+import * as vscode from 'vscode';
+import type { VisualEtlDataBlock } from './blockTypes.js';
+import { VisualEtlBlockManager } from './blockManager.js';
+import {
+    executeVisualEtlNodeWithLogging,
+    finishVisualEtlNode,
+    finishVisualEtlRun,
+    startVisualEtlRun
+} from './executionLogService.js';
+import { readPhysicalSourceToBlocks } from './sourceReader.js';
+import { executeVisualEtlTransform } from './transformEngine.js';
+import { executeVisualEtlDerivedSource } from './derivedSourceEngine.js';
+import { validateVisualEtlWorkflow } from './visualEtlService.js';
+import type { VisualEtlNode, VisualEtlWorkflow } from './types.js';
+
+export interface VisualEtlExecutionOptions {
+    triggeredBy?: 'manual' | 'schedule' | 'system';
+    cancellationToken?: vscode.CancellationToken;
+    memoryThresholdBytes?: number;
+    outputBatchSize?: number;
+}
+
+export interface VisualEtlExecutionResult {
+    runId: string;
+    status: 'succeeded' | 'failed' | 'cancelled';
+    nodeCount: number;
+    succeededNodeCount: number;
+    rowsRead: number;
+    rowsWritten: number;
+    blocksCreated: number;
+}
+
+function getTopologicalOrder(workflow: VisualEtlWorkflow): VisualEtlNode[] {
+    const nodes = new Map(workflow.nodes.map(node => [node.id, node]));
+    const incoming = new Map(workflow.nodes.map(node => [node.id, 0]));
+    const outgoing = new Map<string, string[]>();
+    for (const edge of workflow.edges) {
+        if (!nodes.has(edge.sourceNodeId) || !nodes.has(edge.targetNodeId)) {
+            throw new Error('Workflow có edge tham chiếu node không tồn tại.');
+        }
+        incoming.set(edge.targetNodeId, (incoming.get(edge.targetNodeId) ?? 0) + 1);
+        const targets = outgoing.get(edge.sourceNodeId) ?? [];
+        targets.push(edge.targetNodeId);
+        outgoing.set(edge.sourceNodeId, targets);
+    }
+
+    const ready = workflow.nodes.filter(node => incoming.get(node.id) === 0);
+    const ordered: VisualEtlNode[] = [];
+    while (ready.length) {
+        const node = ready.shift()!;
+        ordered.push(node);
+        for (const targetId of outgoing.get(node.id) ?? []) {
+            const remaining = (incoming.get(targetId) ?? 0) - 1;
+            incoming.set(targetId, remaining);
+            if (remaining === 0) {
+                const target = nodes.get(targetId);
+                if (target) ready.push(target);
+            }
+        }
+    }
+    if (ordered.length !== workflow.nodes.length) {
+        throw new Error('Workflow chứa vòng lặp hoặc dependency không thể sắp xếp.');
+    }
+    return ordered;
+}
+
+/**
+ * Executes the currently supported Visual ETL DAG nodes in dependency order.
+ * Every run has mandatory logs and one shared run-scoped block manager.
+ * Join and Destination are deliberately rejected until their dedicated engines exist.
+ */
+export async function executeVisualEtlWorkflow(
+    workflow: VisualEtlWorkflow,
+    options: VisualEtlExecutionOptions = {}
+): Promise<VisualEtlExecutionResult> {
+    const issues = await validateVisualEtlWorkflow(workflow);
+    if (issues.length) {
+        throw new Error('Workflow chưa hợp lệ:\n' + issues.map(issue => '- ' + issue.message).join('\n'));
+    }
+
+    const order = getTopologicalOrder(workflow);
+    const run = await startVisualEtlRun(workflow, options.triggeredBy ?? 'manual');
+    const blockManager = new VisualEtlBlockManager(workflow.id, run.runId, {
+        memoryThresholdBytes: options.memoryThresholdBytes
+    });
+    const outputs = new Map<string, VisualEtlDataBlock[]>();
+    let status: VisualEtlExecutionResult['status'] = 'succeeded';
+    let rowsRead = 0;
+    let rowsWritten = 0;
+    let blocksCreated = 0;
+    let succeededNodeCount = 0;
+    let runFinished = false;
+
+    try {
+        for (let index = 0; index < order.length; index++) {
+            const node = order[index];
+            if (options.cancellationToken?.isCancellationRequested) {
+                status = 'cancelled';
+                for (const skipped of order.slice(index)) {
+                    await finishVisualEtlNode(workflow.id, run.runId, skipped, 'skipped');
+                }
+                break;
+            }
+
+            const incomingEdges = workflow.edges.filter(edge => edge.targetNodeId === node.id);
+            const inputBlocks = incomingEdges.flatMap(edge => outputs.get(edge.sourceNodeId) ?? []);
+            let result: { rowsRead?: number; rowsWritten?: number; blocksCreated?: number; blocks?: VisualEtlDataBlock[] };
+
+            if (node.type === 'source') {
+                result = await executeVisualEtlNodeWithLogging(workflow.id, run.runId, node, () =>
+                    readPhysicalSourceToBlocks(workflow, node, run.runId, {
+                        cancellationToken: options.cancellationToken,
+                        memoryThresholdBytes: options.memoryThresholdBytes,
+                        blockManager
+                    })
+                );
+            } else if (node.type === 'transform') {
+                result = await executeVisualEtlTransform(workflow, node, inputBlocks, blockManager, run.runId, {
+                    outputBatchSize: options.outputBatchSize
+                });
+            } else if (node.type === 'derivedSource') {
+                result = await executeVisualEtlDerivedSource(workflow, node, inputBlocks, blockManager, run.runId);
+            } else {
+                result = await executeVisualEtlNodeWithLogging(workflow.id, run.runId, node, async () => {
+                    throw new Error(node.type === 'join'
+                        ? 'Join Engine chưa được triển khai.'
+                        : 'Destination Engine chưa được triển khai.');
+                });
+            }
+
+            outputs.set(node.id, result.blocks ?? []);
+            rowsRead += result.rowsRead ?? 0;
+            rowsWritten += result.rowsWritten ?? 0;
+            blocksCreated += result.blocksCreated ?? 0;
+            succeededNodeCount++;
+        }
+
+        await finishVisualEtlRun(workflow.id, run.runId, status);
+        runFinished = true;
+        return {
+            runId: run.runId,
+            status,
+            nodeCount: workflow.nodes.length,
+            succeededNodeCount,
+            rowsRead,
+            rowsWritten,
+            blocksCreated
+        };
+    } catch (error) {
+        status = options.cancellationToken?.isCancellationRequested ? 'cancelled' : 'failed';
+        if (!runFinished) {
+            try { await finishVisualEtlRun(workflow.id, run.runId, status); }
+            catch { /* Preserve the original execution error. */ }
+        }
+        throw error;
+    } finally {
+        await blockManager.cleanup();
+    }
+}
