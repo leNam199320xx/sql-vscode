@@ -241,7 +241,7 @@ export async function executeVisualEtlDestination(
                     }
                     await logVisualEtlNodeProgress(workflow.id, runId, node, 'Destination batch executed.', {
                         rowsRead: batch.length,
-                        details: { batchSize: batch.length, writeMode: node.config.writeMode, provider: providerType, table: table.name, sqlTemplates: [...sqlTemplates] }
+                        details: { batchSize: batch.length, writeMode: node.config.writeMode, provider: providerType, table: table.name, sqlTemplates: [...sqlTemplates].join(' ; ') }
                     });
                 }
                 if (!replaceMode) {
