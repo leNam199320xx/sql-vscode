@@ -185,7 +185,7 @@ async function readImportFile(uri: vscode.Uri): Promise<ImportPreview> {
 function renderHtml(cfg: NamedSqlConfig, tables: string[], preview: ImportPreview): string {
     const nonce = getNonce();
     const provider = escapeHtml(cfg.provider ?? 'mssql');
-    const connection = escapeHtml(cfg.name || cfg.server || cfg.database);
+    const connection = escapeHtml(String(cfg.name || cfg.server || cfg.database || 'Database'));
     const serialized = JSON.stringify({ tables, headers: preview.headers, rows: preview.rows.slice(0, 8), total: preview.rows.length, fileName: preview.fileName }).replace(/</g, '\\u003c');
     const csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-" + nonce + "';";
     return '<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="' + csp + '">' +
