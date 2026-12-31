@@ -197,17 +197,19 @@ export async function setProjectDefaultSchema(schema: string): Promise<void> {
     await writeManifest(active.manifestPath, active.manifest);
 }
 
-export async function setProjectSqlExecutionOptions(resourceId: string, connectionKey: string, schema: string): Promise<void> {
+export async function setProjectSqlExecutionOptions(resourceId: string, config: NamedSqlConfig, schema: string): Promise<void> {
     const active = await getActiveProject();
     if (!active) throw new Error('Hãy mở một Project trước.');
     const resource = active.manifest.sqlFiles.find(item => item.id === resourceId);
     if (!resource) throw new Error('Không tìm thấy SQL Script.');
-    if (connectionKey && !active.manifest.connections.some(item => item.connectionKey === connectionKey)) {
-        throw new Error('Connection chưa được đăng ký trong Project.');
+    const { getConnectionKey } = await import('../database/connectionPool.js');
+    const connectionKey = getConnectionKey(config);
+    if (!active.manifest.connections.some(item => item.connectionKey === connectionKey)) {
+        active.manifest.connections.push({ id: randomUUID(), connectionKey, name: config.name || config.database || config.server || 'Database' });
     }
     const value = schema.trim();
     if (value && /[\[\]`;\r\n]/.test(value)) throw new Error('Schema không hợp lệ.');
-    resource.connectionKey = connectionKey || undefined;
+    resource.connectionKey = connectionKey;
     resource.schema = value || undefined;
     await writeManifest(active.manifestPath, active.manifest);
 }
