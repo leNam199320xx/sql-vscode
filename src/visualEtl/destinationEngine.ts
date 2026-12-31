@@ -210,7 +210,11 @@ export async function executeVisualEtlDestination(
         if (replaceMode) {
             transaction = await provider.beginTransaction();
             throwIfCancelled(options.cancellationToken);
-            await (transaction as unknown as CrudStatementExecutor).execute('DELETE FROM ' + tableSql, []);
+            const deleteSql = 'DELETE FROM ' + tableSql;
+            await (transaction as unknown as CrudStatementExecutor).execute(deleteSql, []);
+            await logVisualEtlNodeProgress(workflow.id, runId, node, 'Destination Replace cleared the target table inside its transaction.', {
+                details: { writeMode: 'replace', provider: providerType, table: table.name, sqlTemplate: deleteSql }
+            });
         }
         for (const block of inputBlocks) {
             throwIfCancelled(options.cancellationToken);
@@ -286,6 +290,7 @@ export async function executeVisualEtlDestination(
         });
         throw error;
     } finally {
-        await provider.disconnect().catch(() => undefined);
+        // SQL Server provider uses the extension-wide shared pool; do not close it after this node.
+        if (providerType !== 'mssql') await provider.disconnect().catch(() => undefined);
     }
 }
