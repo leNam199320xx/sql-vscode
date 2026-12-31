@@ -23,12 +23,26 @@ import { openQueryHistoryDashboard } from './commands/queryHistoryDashboard';
 import { openSchemaDesigner } from './commands/schemaDesignerPanel';
 import { openDataImportWizard } from './commands/dataImportWizard';
 import { openCustomQueryEditor } from './commands/queryEditorPanel';
+import { initializeSqlExecutionMonitor, openSqlExecutionMonitor, clearSqlExecutionLogs, showSqlExecutionOutput } from './sqlMonitor/sqlExecutionMonitor';
 
 export function activate(context: vscode.ExtensionContext) {
     if (activationStarted) {
         return;
     }
     activationStarted = true;
+
+    initializeSqlExecutionMonitor(context);
+    context.subscriptions.push(
+        vscode.commands.registerCommand('sql-table-reader.openSqlExecutionMonitor', () => openSqlExecutionMonitor()),
+        vscode.commands.registerCommand('sql-table-reader.clearSqlExecutionLogs', async () => {
+            const answer = await vscode.window.showWarningMessage('Xóa toàn bộ SQL execution logs?', { modal: true }, 'Xóa');
+            if (answer === 'Xóa') {
+                clearSqlExecutionLogs();
+                vscode.window.showInformationMessage('Đã xóa SQL execution logs.');
+            }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.showSqlExecutionOutput', () => showSqlExecutionOutput())
+    );
 
     initSecretStorage(context.secrets);
     initQueryHistory(context.globalState);
