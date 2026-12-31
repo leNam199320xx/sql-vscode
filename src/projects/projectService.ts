@@ -250,7 +250,7 @@ export async function createProjectSqlFile(fileName: string): Promise<ProjectSql
     if (!active) throw new Error('Hãy mở một Project trước.');
     const safeName = path.basename(fileName.trim()).replace(/[<>:"/\\|?*]/g, '-');
     if (!safeName || safeName === '.' || safeName === '..') throw new Error('Tên SQL Script không hợp lệ.');
-    const finalName = /\\.sql$/i.test(safeName) ? safeName : `${safeName}.sql`;
+    const finalName = /\.sql$/i.test(safeName) ? safeName : `${safeName}.sql`;
     const projectRoot = path.dirname(active.manifestPath);
     const sqlRoot = path.join(projectRoot, 'resources', 'sql');
     await fs.mkdir(sqlRoot, { recursive: true });
@@ -261,7 +261,7 @@ export async function createProjectSqlFile(fileName: string): Promise<ProjectSql
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
-    await fs.writeFile(target, '-- SQL Script\\n\\n', { encoding: 'utf8', flag: 'wx' });
+    await fs.writeFile(target, '-- SQL Script\n\n', { encoding: 'utf8', flag: 'wx' });
     const resource: ProjectSqlResource = {
         id: randomUUID(),
         displayName: finalName,
