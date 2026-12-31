@@ -13,6 +13,12 @@ import {
     syncProjectTableResource,
     syncAllProjectTableResources,
     createProjectSqlFile,
+    createProjectSqlFolder,
+    renameProjectSqlResource,
+    renameProjectSqlFolder,
+    moveProjectSqlResource,
+    moveProjectSqlFolder,
+    removeProjectSqlFolder,
     resolveSqlResourcePath,
     getRecentProjects
 } from './projectService.js';
@@ -172,7 +178,49 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
                 vscode.window.showErrorMessage(`Không thể thêm SQL Script: ${error instanceof Error ? error.message : String(error)}`);
             }
         }),
-        vscode.commands.registerCommand('sql-table-reader.createProjectSqlFile', async () => {
+        vscode.commands.registerCommand('sql-table-reader.createProjectSqlFolder', async (treeItem?: any) => {
+            const parent = treeItem?.kind === 'sqlFolder' ? String(treeItem.payload) : 'resources/sql';
+            const name = await vscode.window.showInputBox({ prompt: 'Tên thư mục SQL mới', placeHolder: 'Reports' });
+            if (!name) return;
+            try { await createProjectSqlFolder(name, parent); refresh(); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.renameProjectSqlResource', async (treeItem?: any) => {
+            if (treeItem?.kind !== 'sqlFile' || !treeItem.payload?.id) return;
+            const name = await vscode.window.showInputBox({ prompt: 'Tên SQL Script mới', value: treeItem.payload.displayName });
+            if (!name) return;
+            try { await renameProjectSqlResource(treeItem.payload.id, name); refresh(); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.renameProjectSqlFolder', async (treeItem?: any) => {
+            if (treeItem?.kind !== 'sqlFolder') return;
+            const name = await vscode.window.showInputBox({ prompt: 'Tên thư mục mới', value: String(treeItem.payload).split('/').pop() });
+            if (!name) return;
+            try { await renameProjectSqlFolder(String(treeItem.payload), name); refresh(); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.moveProjectSqlResource', async (treeItem?: any) => {
+            if (treeItem?.kind !== 'sqlFile' || !treeItem.payload?.id) return;
+            const destination = await vscode.window.showInputBox({ prompt: 'Đường dẫn thư mục đích tương đối trong Project', value: 'resources/sql', placeHolder: 'resources/sql/Reports' });
+            if (!destination) return;
+            try { await moveProjectSqlResource(treeItem.payload.id, destination); refresh(); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.moveProjectSqlFolder', async (treeItem?: any) => {
+            if (treeItem?.kind !== 'sqlFolder') return;
+            const destination = await vscode.window.showInputBox({ prompt: 'Đường dẫn thư mục đích tương đối trong Project', value: 'resources/sql', placeHolder: 'resources/sql/Archive' });
+            if (!destination) return;
+            try { await moveProjectSqlFolder(String(treeItem.payload), destination); refresh(); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.removeProjectSqlFolder', async (treeItem?: any) => {
+            if (treeItem?.kind !== 'sqlFolder') return;
+            const answer = await vscode.window.showWarningMessage(`Xóa thư mục SQL "${String(treeItem.payload)}" và các file copy bên trong?`, { modal: true }, 'Xóa thư mục');
+            if (answer !== 'Xóa thư mục') return;
+            try { const count = await removeProjectSqlFolder(String(treeItem.payload)); refresh(); vscode.window.showInformationMessage(`Đã xóa thư mục và bỏ ${count} resource khỏi Project.`); }
+            catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+        }),
+        vscode.commands.registerCommand('sql-table-reader.createProjectSqlFile', async (treeItem?: any) => {
             const name = await vscode.window.showInputBox({
                 prompt: 'Tên SQL Script mới trong Project',
                 placeHolder: 'report.sql',
@@ -180,7 +228,8 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
             });
             if (!name) return;
             try {
-                const resource = await createProjectSqlFile(name);
+                const parent = treeItem?.kind === 'sqlFolder' ? String(treeItem.payload) : 'resources/sql';
+                const resource = await createProjectSqlFile(name, parent);
                 refresh();
                 const active = await (await import('./projectService.js')).getActiveProject();
                 if (!active) return;
