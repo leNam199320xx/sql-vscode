@@ -135,6 +135,7 @@ export async function executeVisualEtlWorkflow(
             succeededNodeCount++;
         }
 
+        if (options.cancellationToken?.isCancellationRequested && status === 'succeeded') status = 'cancelled';
         await finishVisualEtlRun(workflow.id, run.runId, status);
         runFinished = true;
         return {
@@ -149,8 +150,13 @@ export async function executeVisualEtlWorkflow(
     } catch (error) {
         status = options.cancellationToken?.isCancellationRequested ? 'cancelled' : 'failed';
         if (!runFinished) {
-            try { await finishVisualEtlRun(workflow.id, run.runId, status); }
-            catch { /* Preserve the original execution error. */ }
+            try {
+                await finishVisualEtlRun(workflow.id, run.runId, status);
+                runFinished = true;
+            } catch { /* Preserve the original execution error. */ }
+        }
+        if (status === 'cancelled') {
+            return { runId: run.runId, status, nodeCount: workflow.nodes.length, succeededNodeCount, rowsRead, rowsWritten, blocksCreated };
         }
         throw error;
     } finally {
