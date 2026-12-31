@@ -311,7 +311,7 @@ export function registerProjectManagement(context: vscode.ExtensionContext): voi
                 let query = document.getText();
                 if (!query.trim()) { vscode.window.showWarningMessage('SQL Script đang trống.'); return; }
                 const schema = resource.schema || active.manifest.defaultSchema || 'dbo';
-                query = query.replace(/\\{\\{schema\\}\\}/gi, schema);
+                query = query.replace(/\{\{schema\}\}/gi, schema);
                 if (schema !== 'dbo' && !query.toLowerCase().includes(`${schema.toLowerCase()}.`)) query = `-- Schema ngữ cảnh: [${schema}]\\n${query}`;
                 await openCustomQueryEditor(context, selectedConfig, query, true);
             } catch (error) {
