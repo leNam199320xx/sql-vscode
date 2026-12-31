@@ -2,6 +2,8 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs/promises';
 import { onDidChangeTableGroups } from '../database/tableGroups.js';
+import { listVisualEtlWorkflows } from '../visualEtl/visualEtlService.js';
+import type { VisualEtlWorkflow } from '../visualEtl/types.js';
 import { loadConfigsFromFile } from '../database/configService.js';
 import { getConnectionKey } from '../database/connectionPool.js';
 import {
@@ -18,8 +20,8 @@ export class ProjectTreeItem extends vscode.TreeItem {
     constructor(
         label: string,
         collapsibleState: vscode.TreeItemCollapsibleState,
-        public readonly kind: 'project' | 'category' | 'table' | 'sqlFile' | 'sqlFolder' | 'legacyGroup' | 'recent' | 'documentation',
-        public readonly payload?: ProjectTableResource | ProjectSqlResource | string,
+        public readonly kind: 'project' | 'category' | 'table' | 'sqlFile' | 'sqlFolder' | 'legacyGroup' | 'recent' | 'documentation' | 'visualEtlWorkflow',
+        public readonly payload?: ProjectTableResource | ProjectSqlResource | VisualEtlWorkflow | string,
         public readonly manifestPath?: string
     ) {
         super(label, collapsibleState);
@@ -84,6 +86,18 @@ export class ProjectTreeItem extends vscode.TreeItem {
             this.contextValue = 'sqlProjectSqlFolder';
             this.id = `sqlProjectSqlFolder:${String(payload)}`;
             this.tooltip = String(payload);
+        } else if (kind === 'visualEtlWorkflow') {
+            const workflow = payload as VisualEtlWorkflow;
+            this.iconPath = new vscode.ThemeIcon('workflow');
+            this.contextValue = 'sqlProjectVisualEtlWorkflow';
+            this.id = `sqlProjectVisualEtlWorkflow:${workflow.id}`;
+            this.description = `${workflow.nodes.length} nodes • ${workflow.edges.length} edges`;
+            this.tooltip = workflow.description || `Visual ETL Workflow • ${workflow.id}`;
+            this.command = {
+                command: 'sql-table-reader.openVisualEtlWorkflow',
+                title: 'Open Visual ETL Workflow',
+                arguments: [workflow.id]
+            };
         } else if (kind === 'documentation') {
             this.iconPath = new vscode.ThemeIcon('book');
             this.contextValue = 'sqlProjectDocumentationResource';
@@ -138,7 +152,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
                 new ProjectTreeItem(`Connections (${m.connections.length})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'connections', active.manifestPath),
                 new ProjectTreeItem(`Resource Catalog (${resourceCount})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'catalog', active.manifestPath),
                 new ProjectTreeItem(`Business Groups (${groupCount})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'groups', active.manifestPath),
-                new ProjectTreeItem('Visual ETL', vscode.TreeItemCollapsibleState.None, 'category'),
+                new ProjectTreeItem(`Visual ETL (${(await listVisualEtlWorkflows()).length})`, vscode.TreeItemCollapsibleState.Collapsed, 'category', 'visual-etl', active.manifestPath),
                 new ProjectTreeItem('Schedules', vscode.TreeItemCollapsibleState.None, 'category'),
                 new ProjectTreeItem('Documentation', vscode.TreeItemCollapsibleState.Collapsed, 'category', 'documentation', active.manifestPath)
             ];
@@ -147,6 +161,11 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<ProjectTreeI
         if (element.kind === 'category') {
             const active = await getActiveProject();
             if (!active) return [];
+            if (element.payload === 'visual-etl') {
+                return (await listVisualEtlWorkflows()).map(workflow =>
+                    new ProjectTreeItem(workflow.name, vscode.TreeItemCollapsibleState.None, 'visualEtlWorkflow', workflow, active.manifestPath)
+                );
+            }
             if (element.payload === 'documentation') {
                 const overview = new ProjectTreeItem('Project Overview', vscode.TreeItemCollapsibleState.None, 'category', 'documentation-overview', active.manifestPath);
                 overview.contextValue = 'sqlProjectDocumentationOverview';
