@@ -25,6 +25,8 @@ export interface VisualEtlExecutionOptions {
     /** Shared by nested executions so blocks are not copied or prematurely cleaned up. */
     blockManager?: VisualEtlBlockManager;
     ownsBlockManager?: boolean;
+    /** Parent workflow consumers that must retain each returned output port block. */
+    outputConsumerNodeIds?: Record<string, string[]>;
 }
 
 export interface VisualEtlExecutionResult {
@@ -120,12 +122,19 @@ export async function executeVisualEtlWorkflow(
                 result = await executeVisualEtlNodeWithLogging(workflow.id, run.runId, node, async () => {
                     const blocks = options.inputPorts?.[node.config.portId];
                     if (!blocks) throw new Error('Không có input block stream cho port: ' + node.config.portId);
+                    const consumerIds = workflow.edges.filter(edge => edge.sourceNodeId === node.id).map(edge => edge.targetNodeId);
+                    for (const block of blocks) await blockManager.registerConsumers(block.blockId, consumerIds);
                     return { blocks };
                 });
             } else if (node.type === 'subworkflowOutput') {
                 result = await executeVisualEtlNodeWithLogging(workflow.id, run.runId, node, async () => {
                     if (!inputBlocks.length) throw new Error('Output Node không nhận được block stream từ upstream.');
                     if (outputPorts[node.config.portId]) throw new Error('Output port bị khai báo nhiều lần: ' + node.config.portId);
+                    const parentConsumers = options.outputConsumerNodeIds?.[node.config.portId] ?? [];
+                    for (const block of inputBlocks) {
+                        await blockManager.registerConsumers(block.blockId, parentConsumers);
+                        await blockManager.acknowledge(block.blockId, node.id);
+                    }
                     outputPorts[node.config.portId] = inputBlocks;
                     return { blocks: [] };
                 });
