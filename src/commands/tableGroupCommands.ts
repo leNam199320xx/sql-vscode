@@ -35,6 +35,10 @@ function memberFromTreeItem(treeItem: any): GroupMember | undefined {
         return treeItem.groupMember as GroupMember;
     }
 
+    if (treeItem?.fullPath && !treeItem.isDirectory && /\.sql$/i.test(String(treeItem.fullPath))) {
+        const filePath = String(treeItem.fullPath);
+        return { connectionKey: '__sql_files__', connectionName: 'SQL Scripts & Files', table: filePath, objectType: 'sqlFile' };
+    }
     if (!treeItem?.dbConfig || !treeItem?.tableName) {
         return undefined;
     }
@@ -82,7 +86,7 @@ async function addTableToGroupCommand(treeItem?: any): Promise<void> {
     const items = Object.keys(getGroups()).map(name => ({ label: name, value: name }));
     const picked = await vscode.window.showQuickPick(
         [...items, { label: '$(add) Tạo nhóm mới...', value: NEW_GROUP_VALUE }],
-        { placeHolder: `Thêm ${member.table} (${member.connectionName}) vào nhóm` }
+        { placeHolder: `Thêm ${member.objectType === 'sqlFile' ? member.table.split(/[\\/]/).pop() : member.table} (${member.connectionName}) vào nhóm` }
     );
 
     if (!picked) {
@@ -250,7 +254,8 @@ function parseGroupsPayload(text: string): GroupMap | null {
             if (
                 objectType !== 'table' &&
                 objectType !== 'view' &&
-                objectType !== 'procedure'
+                objectType !== 'procedure' &&
+                objectType !== 'sqlFile'
             ) {
                 return null;
             }
