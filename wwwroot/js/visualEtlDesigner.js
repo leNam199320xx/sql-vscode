@@ -257,6 +257,19 @@
         return state.workflow.edges.filter(edge => edge.targetNodeId === node.id)
             .map(edge => state.workflow.nodes.find(item => item.id === edge.sourceNodeId)).filter(Boolean);
     }
+    function requestAncestorMetadata(node, visited = new Set()) {
+        if(!node || visited.has(node.id))return;
+        visited.add(node.id);
+        upstreamNodes(node).forEach(parent=>{
+            if(parent.type==='source'||parent.type==='destination')requestNodeMetadata(parent);
+            requestAncestorMetadata(parent,visited);
+        });
+    }
+    function isDownstreamOf(node, ancestorId, visited = new Set()) {
+        if(!node || visited.has(node.id))return false;
+        visited.add(node.id);
+        return upstreamNodes(node).some(parent=>parent.id===ancestorId||isDownstreamOf(parent,ancestorId,visited));
+    }
     function columnSelect(value, columns, placeholder, onChange) {
         const choices = [['', placeholder || 'Chọn cột'], ...columns.map(name => [name, name])];
         return makeSelect(value, choices, onChange);
@@ -525,7 +538,7 @@
         }
         renderStructuredConfig(node);
         if (node.type === 'source' || (node.type === 'destination' && node.config.table)) requestNodeMetadata(node);
-        if (node.type === 'join' || node.type === 'destination') upstreamNodes(node).forEach(parent => requestNodeMetadata(parent));
+        if (node.type === 'join' || node.type === 'destination') requestAncestorMetadata(node);
     }
     function render() {
         renderNodes();
@@ -699,7 +712,7 @@
             if(currentNode && message.requestKey===currentKey){
                 state.metadataByNode[message.nodeId]={...message.metadata,requestKey:currentKey};
                 if(state.selectedNodeId===message.nodeId)renderProperties();
-                else {const dependent=state.workflow.nodes.find(item=>['join','destination'].includes(item.type)&&upstreamNodes(item).some(parent=>parent.id===message.nodeId));if(dependent&&state.selectedNodeId===dependent.id)renderProperties();}
+                else {const selected=state.workflow.nodes.find(item=>item.id===state.selectedNodeId);if(selected&&isDownstreamOf(selected,message.nodeId))renderProperties();}
             } else if(currentNode) requestNodeMetadata(currentNode);
         } else if (message.command === 'metadataError') {
             if(state.metadataPending[message.nodeId]===message.requestKey) state.metadataPending[message.nodeId]=null;
