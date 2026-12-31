@@ -534,6 +534,10 @@
         "title": "Visual ETL: Open Workflow"
       },
       {
+        "command": "sql-table-reader.openVisualEtlWorkflowJson",
+        "title": "Visual ETL: Open Workflow JSON"
+      },
+      {
         "command": "sql-table-reader.renameVisualEtlWorkflow",
         "title": "Visual ETL: Rename Workflow"
       },
