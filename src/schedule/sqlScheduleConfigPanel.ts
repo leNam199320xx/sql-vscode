@@ -17,9 +17,9 @@ function escapeHtml(value: string): string {
 }
 
 export async function openSqlScheduleConfig(context: vscode.ExtensionContext, scheduleId?: string): Promise<void> {
-    const configs = loadConfigsFromFile().filter(config => Boolean(config.database) && (!config.provider || config.provider === 'mssql'));
+    const configs = loadConfigsFromFile().filter(config => Boolean(config.database));
     if (!configs.length) {
-        vscode.window.showWarningMessage('SQL Schedule hiện yêu cầu ít nhất một connection SQL Server (MSSQL).');
+        vscode.window.showWarningMessage('Chưa có connection. Hãy cấu hình sql-table-reader.connections trước.');
         return;
     }
 
