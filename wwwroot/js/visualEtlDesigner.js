@@ -190,8 +190,11 @@
                     const selected = new Set(state.selectedNodeIds);
                     if (selected.has(node.id)) selected.delete(node.id); else selected.add(node.id);
                     state.selectedNodeIds = Array.from(selected);
-                } else state.selectedNodeIds = [node.id];
-                state.selectedNodeId = node.id;
+                    state.selectedNodeId = selected.has(node.id) ? node.id : (state.selectedNodeIds[state.selectedNodeIds.length - 1] || null);
+                } else {
+                    state.selectedNodeIds = [node.id];
+                    state.selectedNodeId = node.id;
+                }
                 state.selectedEdgeId = null;
                 render();
             });
