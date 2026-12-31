@@ -20,6 +20,7 @@ import { registerSqlScheduleCommands } from './schedule/sqlScheduleCommands';
 import { openSqlScheduleConfig } from './schedule/sqlScheduleConfigPanel';
 import { openSqlScheduleDashboard } from './schedule/sqlScheduleDashboard';
 import { openQueryHistoryDashboard } from './commands/queryHistoryDashboard';
+import { openSchemaDesigner } from './commands/schemaDesignerPanel';
 import { openCustomQueryEditor } from './commands/queryEditorPanel';
 
 export function activate(context: vscode.ExtensionContext) {
@@ -40,6 +41,10 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         vscode.commands.registerCommand('sql-table-reader.openSqlScheduleConfig', (scheduleId?: string) => openSqlScheduleConfig(context, scheduleId)),
         vscode.commands.registerCommand('sql-table-reader.openSqlScheduleDashboard', () => openSqlScheduleDashboard(context))
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand('sql-table-reader.openSchemaDesigner', () => openSchemaDesigner())
     );
 
     context.subscriptions.push(
