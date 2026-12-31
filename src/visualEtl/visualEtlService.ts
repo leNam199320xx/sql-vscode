@@ -126,6 +126,21 @@ export async function validateVisualEtlWorkflow(workflow: VisualEtlWorkflow): Pr
                     if (!item.expression.trim()) issues.push({ code: 'derive-empty-expression', message: `Biểu thức của cột "${item.outputColumn}" không được để trống.`, nodeId: node.id });
                 }
             }
+            if (node.config.operation === 'sort') {
+                const sortBy = node.config.sortBy ?? [];
+                if (!sortBy.length) {
+                    issues.push({ code: 'sort-columns-empty', message: 'Sort cần ít nhất một cột sắp xếp.', nodeId: node.id });
+                }
+                const sortNames = sortBy.map(item => item.column);
+                if (sortNames.some(name => !name.trim()) || new Set(sortNames).size !== sortNames.length) {
+                    issues.push({ code: 'sort-columns-invalid', message: 'Cột Sort không được trống hoặc khai báo trùng.', nodeId: node.id });
+                }
+                for (const item of sortBy) {
+                    if (item.direction !== 'asc' && item.direction !== 'desc') {
+                        issues.push({ code: 'sort-direction-invalid', message: 'Sort direction chỉ nhận asc hoặc desc.', nodeId: node.id });
+                    }
+                }
+            }
             if (node.config.operation === 'filter' && (node.config.filters ?? []).length === 0) {
                 issues.push({ code: 'transform-filter-empty', message: 'Filter Transform cần ít nhất một điều kiện.', nodeId: node.id });
             }
