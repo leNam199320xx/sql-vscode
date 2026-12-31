@@ -16,7 +16,7 @@ function escapeHtml(value: string): string {
     })[char] ?? char);
 }
 
-export async function openSqlScheduleConfig(context: vscode.ExtensionContext, scheduleId?: string): Promise<void> {
+export async function openSqlScheduleConfig(context: vscode.ExtensionContext, scheduleId?: string, initial?: { sql?: string; connectionKey?: string; name?: string }): Promise<void> {
     const configs = loadConfigsFromFile().filter(config => Boolean(config.database));
     if (!configs.length) {
         vscode.window.showWarningMessage('Chưa có connection. Hãy cấu hình sql-table-reader.connections trước.');
@@ -82,6 +82,7 @@ function load(id){if(!id){reset();return}const item=schedules.find(x=>x.id===id)
 $('kind').addEventListener('change',syncKind);$('existing').addEventListener('change',e=>load(e.target.value));$('newBtn').addEventListener('click',reset);$('cancelBtn').addEventListener('click',()=>vscode.postMessage({type:'close'}));
 $('scheduleForm').addEventListener('submit',e=>{e.preventDefault();const kind=$('kind').value;let variables;try{variables=JSON.parse($('variables').value||'[]');if(!Array.isArray(variables))throw new Error('Variables phải là một JSON array.')}catch(error){alert('Variables JSON không hợp lệ: '+error.message);return}const data={id:editingId,name:$('name').value.trim(),connectionIndex:Number($('connection').value),sql:$('sql').value.trim(),variables,kind,enabled:$('enabled').checked};if(kind==='interval')data.intervalMinutes=Number($('interval').value);if(kind==='daily'||kind==='weekly')data.time=$('time').value;if(kind==='weekly')data.weekday=Number($('weekday').value);if(kind==='once')data.runAt=new Date($('runAt').value).getTime();vscode.postMessage({type:'save',data})});syncKind();
 if(${JSON.stringify(scheduleId ?? '')}) load(${JSON.stringify(scheduleId ?? '')});
+else if(${JSON.stringify(initial ?? null)}) { const seed=${JSON.stringify(initial ?? null)}; $('sql').value=seed.sql||''; $('name').value=seed.name||''; const index=configs.findIndex(c=>c.key===seed.connectionKey); if(index>=0)$('connection').selectedIndex=index; }
 </script></body></html>`;
 
     panel.webview.onDidReceiveMessage(async message => {
