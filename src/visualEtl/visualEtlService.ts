@@ -196,6 +196,30 @@ export async function validateVisualEtlWorkflow(workflow: VisualEtlWorkflow): Pr
     for (const node of workflow.nodes) {
         const incoming = workflow.edges.filter(edge => edge.targetNodeId === node.id).length;
         const outgoing = workflow.edges.filter(edge => edge.sourceNodeId === node.id).length;
+        if (node.type === 'destination') {
+            const incomingNodeIds = [...new Set(workflow.edges.filter(edge => edge.targetNodeId === node.id).map(edge => edge.sourceNodeId))];
+            if (incomingNodeIds.length !== 1) {
+                issues.push({ code: 'destination-input', message: 'Destination cần chính xác một nhánh đầu vào.', nodeId: node.id });
+            }
+            if (!node.config.connectionKey || !active.manifest.connections.some(connection => connection.connectionKey === node.config.connectionKey)) {
+                issues.push({ code: 'destination-connection', message: 'Destination phải tham chiếu Connection đã thêm vào Project.', nodeId: node.id });
+            }
+            if (!node.config.table?.trim() || /[./\\]/.test(node.config.table)) {
+                issues.push({ code: 'destination-table', message: 'Destination cần tên bảng hợp lệ; khai báo schema riêng.', nodeId: node.id });
+            }
+            if (!['append', 'replace', 'upsert'].includes(node.config.writeMode)) {
+                issues.push({ code: 'destination-mode', message: 'Write mode của Destination không hợp lệ.', nodeId: node.id });
+            }
+            if (node.config.batchSize !== undefined && (!Number.isInteger(node.config.batchSize) || node.config.batchSize < 1 || node.config.batchSize > 10000)) {
+                issues.push({ code: 'destination-batch-size', message: 'Batch size phải nằm trong khoảng 1–10.000.', nodeId: node.id });
+            }
+            if (node.config.writeMode === 'upsert' && !(node.config.keyColumns?.length)) {
+                issues.push({ code: 'destination-upsert-keys', message: 'Upsert cần khai báo Primary Key hoặc Unique Key.', nodeId: node.id });
+            }
+            if (node.config.keyColumns && new Set(node.config.keyColumns.map(key => key.toLowerCase())).size !== node.config.keyColumns.length) {
+                issues.push({ code: 'destination-upsert-keys-duplicate', message: 'Upsert keyColumns không được trùng.', nodeId: node.id });
+            }
+        }
         if (node.type === 'join') {
             const joinKeys = node.config.keys ?? [];
             const incomingNodeIds = [...new Set(workflow.edges.filter(edge => edge.targetNodeId === node.id).map(edge => edge.sourceNodeId))];
