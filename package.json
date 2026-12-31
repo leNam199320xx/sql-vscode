@@ -313,6 +313,11 @@
         "command": "sql-table-reader.manageSqlSchedules",
         "title": "SQL: Quản lý lịch chạy",
         "icon": "$(calendar)"
+      },
+      {
+        "command": "sql-table-reader.openSqlScheduleConfig",
+        "title": "SQL: Cấu hình Schedule",
+        "icon": "$(calendar-cog)"
       }
     ],
     "menus": {
@@ -326,6 +331,11 @@
           "command": "sql-table-reader.createSqlSchedule",
           "when": "resourceLangId == sql",
           "group": "navigation@2"
+        },
+        {
+          "command": "sql-table-reader.openSqlScheduleConfig",
+          "when": "resourceLangId == sql",
+          "group": "navigation@3"
         }
       ],
       "view/title": [
@@ -398,6 +408,11 @@
           "command": "sql-table-reader.manageSqlSchedules",
           "when": "view == sqlConnectionsView",
           "group": "navigation@8"
+        },
+        {
+          "command": "sql-table-reader.openSqlScheduleConfig",
+          "when": "view == sqlConnectionsView",
+          "group": "navigation@9"
         }
       ],
       "view/item/context": [
