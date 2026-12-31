@@ -5,6 +5,29 @@ let resultsRoot: vscode.Uri | undefined;
 
 export function initializeScheduleResultStore(context: vscode.ExtensionContext): void {
     resultsRoot = vscode.Uri.joinPath(context.globalStorageUri, 'schedule-results');
+    void migrateLegacyResultFiles(resultsRoot).catch(error => {
+        console.error('[SQL Schedule] Không thể mã hóa các file kết quả cũ:', error);
+    });
+}
+
+async function migrateLegacyResultFiles(root: vscode.Uri): Promise<void> {
+    const visit = async (folder: vscode.Uri): Promise<void> => {
+        let entries: [string, vscode.FileType][];
+        try { entries = await vscode.workspace.fs.readDirectory(folder); } catch { return; }
+        for (const [name, type] of entries) {
+            const uri = vscode.Uri.joinPath(folder, name);
+            if (type === vscode.FileType.Directory) {
+                await visit(uri);
+            } else if (type === vscode.FileType.File && name.toLowerCase().endsWith('.json')) {
+                const plain = await vscode.workspace.fs.readFile(uri);
+                const encrypted = await encryptData(Buffer.from(plain).toString('utf8'));
+                const encryptedUri = vscode.Uri.file(uri.fsPath.replace(/\.json$/i, '.enc'));
+                await vscode.workspace.fs.writeFile(encryptedUri, encrypted);
+                await vscode.workspace.fs.delete(uri);
+            }
+        }
+    };
+    await visit(root);
 }
 
 export async function saveScheduleResult(scheduleName: string, runId: string, payload: Record<string, unknown>): Promise<string> {
