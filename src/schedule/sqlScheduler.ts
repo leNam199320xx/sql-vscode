@@ -131,7 +131,7 @@ function systemVariables(item: SqlSchedule, runId: string, now = new Date()): Re
     const tomorrow = new Date(now); tomorrow.setDate(tomorrow.getDate() + 1);
     return {
         CURRENT_DATE: date(now),
-        CURRENT_DATETIME: now.toISOString(),
+        CURRENT_DATETIME: `${date(now)} ${now.toTimeString().slice(0, 8)}`,
         CURRENT_TIME: now.toTimeString().slice(0, 8),
         YESTERDAY: date(yesterday),
         TOMORROW: date(tomorrow),
