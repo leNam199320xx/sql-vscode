@@ -192,7 +192,11 @@
                 toggle.addEventListener('pointerdown', event => event.stopPropagation());
                 toggle.addEventListener('click', event => { event.stopPropagation(); group.collapsed = false; markDirty(); render(); });
                 proxy.append(title, count, toggle);
-                proxy.addEventListener('pointerdown', event => startGroupDrag(event, nodes[0].id));
+                proxy.addEventListener('pointerdown', event => {
+                    state.selectedNodeIds = nodes.map(node => node.id);
+                    state.selectedNodeId = nodes[0].id;
+                    startGroupDrag(event, nodes[0].id);
+                });
                 proxy.addEventListener('click', event => { event.stopPropagation(); state.selectedNodeIds = nodes.map(node => node.id); state.selectedNodeId = nodes[0].id; render(); });
                 layer.append(proxy);
             } else {
@@ -271,9 +275,10 @@
     function snapValue(value) { return state.snapToGrid ? Math.round(value / state.gridSize) * state.gridSize : value; }
     function startGroupDrag(event, nodeId) {
         state.suppressNodeClick = false;
-        if (event.button !== 0 || state.connectMode || !state.selectedNodeIds.includes(nodeId) || event.target.closest('.node-port')) return;
+        if (event.button !== 0 || state.connectMode || event.target.closest('.node-port')) return;
         const draggedNode = state.workflow.nodes.find(item => item.id === nodeId);
         const group = draggedNode ? groupForNode(draggedNode) : null;
+        if (!group && !state.selectedNodeIds.includes(nodeId)) return;
         const movingIds = group ? groupNodes(group.id).map(node => node.id) :
             (state.selectedNodeIds.includes(nodeId) ? state.selectedNodeIds : [nodeId]);
         if (!state.selectedNodeIds.includes(nodeId)) {
@@ -1120,9 +1125,11 @@
         const name = window.prompt('Tên nhóm node:', 'Nhóm mới');
         if (!name || !name.trim()) return;
         const groups = ensureWorkflowGroups();
+        const previousGroupIds = new Set(selected.map(node => node.groupId).filter(Boolean));
         const group = { id: makeId(), name: name.trim().slice(0, 100), collapsed: false };
         groups.push(group);
         selected.forEach(node => { node.groupId = group.id; });
+        state.workflow.groups = groups.filter(item => !previousGroupIds.has(item.id) || state.workflow.nodes.some(node => node.groupId === item.id));
         markDirty(); render();
     });
     byId('toggleGroupBtn').addEventListener('click', () => {
