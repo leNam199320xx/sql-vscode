@@ -384,7 +384,7 @@ Visual ETL là pipeline xử lý dữ liệu theo Workflow DAG, lưu cấu hình
 - Ghi log run, node, tiến độ, block, lỗi và thời gian thực thi.
 - Dữ liệu trung gian dùng Hybrid memory/disk spill và block consumer ACK.
 
-**Giới hạn hiện tại:** Visual Workflow Designer kéo-thả chưa hoàn thành; workflow hiện được mở/chỉnh sửa dưới dạng JSON. Keyset/Range/Hash partition cho Source, checkpoint/recovery, schema auto-create và xử lý Join skew nâng cao chưa được triển khai. Replace dùng một transaction xuyên suốt toàn bộ dữ liệu nên có thể giữ lock và transaction log lâu với bảng lớn; hãy thử trên môi trường phù hợp trước khi chạy production.
+**Visual Workflow Designer:** đã có canvas kéo-thả node, kéo Table Resource để tạo Source, kết nối node theo thứ tự, chỉnh sửa node config JSON, Validate, Save và Run. Có thể mở trực tiếp file JSON để chỉnh sửa nâng cao. Giao diện cấu hình từng field (filter builder, Join key picker, column mapping grid), zoom/pan, undo/redo và auto-layout sẽ được bổ sung ở các bước tiếp theo.\n\n**Giới hạn hiện tại:** Keyset/Range/Hash partition cho Source, checkpoint/recovery, schema auto-create và xử lý Join skew nâng cao chưa được triển khai. Replace dùng một transaction xuyên suốt toàn bộ dữ liệu nên có thể giữ lock và transaction log lâu với bảng lớn; hãy thử trên môi trường phù hợp trước khi chạy production.
 
 ### 15. Bảo mật và lưu trữ
 
@@ -534,6 +534,10 @@ Các lệnh có thể tìm qua Command Palette (`Ctrl + Shift + P`). Một số 
 | SQL: Execution Monitor | Xem log thực thi SQL |
 | SQL: Query History & Favorites | Xem lịch sử và truy vấn yêu thích |
 | SQL: Generate Mock Data | Sinh dữ liệu giả lập |
+| Visual ETL: Create Workflow | Tạo pipeline mới trong Project |
+| Visual ETL: Open Workflow | Mở canvas thiết kế pipeline |
+| Visual ETL: Open Workflow JSON | Mở file JSON để chỉnh sửa nâng cao |
+| Visual ETL: Run Workflow | Kiểm tra và chạy pipeline |
 | SQL Server: Tạo nhóm nghiệp vụ | Tạo nhóm đối tượng |
 | SQL Server: Nhập/Xuất nhóm nghiệp vụ | Import/Export nhóm JSON |
 | SQL Server: Theo dõi bảng | Bật theo dõi dữ liệu |
