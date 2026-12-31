@@ -245,16 +245,18 @@ export async function addSqlFileResource(filePath: string, copyIntoProject: bool
     await writeManifest(active.manifestPath, active.manifest);
 }
 
-export async function createProjectSqlFile(fileName: string): Promise<ProjectSqlResource> {
+export async function createProjectSqlFile(fileName: string, parentRelativePath = 'resources/sql'): Promise<ProjectSqlResource> {
     const active = await getActiveProject();
     if (!active) throw new Error('Hãy mở một Project trước.');
     const safeName = path.basename(fileName.trim()).replace(/[<>:"/\\|?*]/g, '-');
     if (!safeName || safeName === '.' || safeName === '..') throw new Error('Tên SQL Script không hợp lệ.');
     const finalName = /\.sql$/i.test(safeName) ? safeName : `${safeName}.sql`;
     const projectRoot = path.dirname(active.manifestPath);
-    const sqlRoot = path.join(projectRoot, 'resources', 'sql');
-    await fs.mkdir(sqlRoot, { recursive: true });
-    const target = path.join(sqlRoot, finalName);
+    const sqlRoot = path.resolve(projectRoot, 'resources', 'sql');
+    const targetFolder = path.resolve(projectRoot, parentRelativePath);
+    if (targetFolder !== sqlRoot && !targetFolder.startsWith(sqlRoot + path.sep)) throw new Error('Thư mục đích không thuộc vùng SQL của Project.');
+    await fs.mkdir(targetFolder, { recursive: true });
+    const target = path.join(targetFolder, finalName);
     try {
         await fs.access(target);
         throw new Error(`SQL Script "${finalName}" đã tồn tại.`);
