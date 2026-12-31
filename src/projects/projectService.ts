@@ -729,12 +729,43 @@ export async function importProjectZip(zipPath:string,destinationFolder:string):
     }catch(error){await fs.rm(root,{recursive:true,force:true});throw error;}
     return getProjectManifestPath(root);
 }
-export async function validateActiveProjectPortability():Promise<ProjectPortabilityIssue[]>{
-    const active=await getActiveProject();if(!active)throw new Error('Hãy mở một Project trước.');
-    const issues:ProjectPortabilityIssue[]=[];const configs=(await import('../database/configService.js')).loadConfigsFromFile() as NamedSqlConfig[];
-    const {getConnectionKey}=await import('../database/connectionPool.js');const keys=new Set(configs.map(c=>getConnectionKey(c)));
-    for(const ref of active.manifest.connections)if(!keys.has(ref.connectionKey))issues.push({kind:'missing-connection',resource:ref.name,message:'Không tìm thấy Connection trong VS Code Settings.'});
-    for(const script of active.manifest.sqlFiles){try{await fs.access(resolveSqlResourcePath(active.manifestPath,script));}catch{issues.push({kind:'missing-sql-file',resource:script.displayName,message:'Không tìm thấy SQL file: '+script.path});}}
-    for(const table of active.manifest.tables){if(!keys.has(table.connectionKey))continue;if(table.metadata?.status==='missing-object')issues.push({kind:'missing-object',resource:table.table,message:table.metadata.message||'Database object không tồn tại.'});else if(!table.metadata||table.metadata.status!=='ok')issues.push({kind:'unverified',resource:table.table,message:'Chưa xác minh; hãy đồng bộ metadata.'});}
+export async function validateActiveProjectPortability(): Promise<ProjectPortabilityIssue[]> {
+    const active = await getActiveProject();
+    if (!active) throw new Error('Hãy mở một Project trước.');
+    const issues: ProjectPortabilityIssue[] = [];
+    const configs = (await import('../database/configService.js')).loadConfigsFromFile() as NamedSqlConfig[];
+    const { getConnectionKey } = await import('../database/connectionPool.js');
+    const keys = new Set(configs.map(config => getConnectionKey(config)));
+
+    for (const ref of active.manifest.connections) {
+        if (!keys.has(ref.connectionKey)) issues.push({
+            kind: 'missing-connection', resource: ref.name,
+            message: 'Không tìm thấy Connection trong VS Code Settings.'
+        });
+    }
+    for (const script of active.manifest.sqlFiles) {
+        try { await fs.access(resolveSqlResourcePath(active.manifestPath, script)); }
+        catch {
+            issues.push({
+                kind: 'missing-sql-file', resource: script.displayName,
+                message: 'Không tìm thấy SQL file: ' + script.path
+            });
+        }
+    }
+    for (const table of active.manifest.tables) {
+        if (!keys.has(table.connectionKey)) continue;
+        const updated = await syncProjectTableResource(table.id);
+        if (updated.metadata?.status === 'missing-object') {
+            issues.push({
+                kind: 'missing-object', resource: table.table,
+                message: updated.metadata.message || 'Database object không tồn tại.'
+            });
+        } else if (updated.metadata?.status !== 'ok') {
+            issues.push({
+                kind: 'unverified', resource: table.table,
+                message: updated.metadata?.message || 'Không thể xác minh; hãy kiểm tra quyền và kết nối.'
+            });
+        }
+    }
     return issues;
 }
