@@ -136,7 +136,7 @@ export async function executeVisualEtlTransform(
     blockManager: VisualEtlBlockManager,
     runId: string,
     options: { outputBatchSize?: number } = {}
-): Promise<{ rowsRead: number; rowsWritten: number; blocksCreated: number }> {
+): Promise<{ rowsRead: number; rowsWritten: number; blocksCreated: number; blocks: VisualEtlDataBlock[] }> {
     const startedAt = Date.now();
     const batchSize = Math.max(1, Math.min(100000, options.outputBatchSize ?? 10000));
     const downstream = workflow.edges
@@ -175,12 +175,15 @@ export async function executeVisualEtlTransform(
             if (!aggregates.length) throw new Error('Aggregate cần ít nhất một phép tính.');
             const groupIndexes = getColumnIndexes(firstSchema, groupBy);
             const aggregateIndexes = aggregates.map(item => item.column === '*' ? -1 : getColumnIndexes(firstSchema, [item.column])[0]);
+            const outputNames = [...groupBy, ...aggregates.map(item => item.outputColumn)];
+            if (new Set(outputNames).size !== outputNames.length) throw new Error('Tên cột đầu ra Aggregate bị trùng.');
             for (const item of aggregates) {
                 if (item.operation !== 'count' && item.column === '*') throw new Error(`${item.operation.toUpperCase()} không hỗ trợ cột *.`);
                 if (!item.outputColumn.trim()) throw new Error('Tên cột output của Aggregate không được để trống.');
             }
             const groups = new Map<string, GroupState>();
             for (const block of inputBlocks) {
+                if (block.workflowId !== workflow.id || block.runId !== runId) throw new Error('Input block không thuộc Workflow Run hiện tại.');
                 if (block.schema.map(c => c.name).join('\u001f') !== firstSchema.map(c => c.name).join('\u001f')) {
                     throw new Error('Schema của các input block không đồng nhất.');
                 }
@@ -203,6 +206,7 @@ export async function executeVisualEtlTransform(
                         }
                         if (value === null || value === undefined) return;
                         if (definition.operation === 'sum' || definition.operation === 'avg') {
+                            if (!decimalParts(value)) throw new Error(`Giá trị "${String(value)}" trong cột "${definition.column}" không phải số hợp lệ.`);
                             addDecimal(state, value);
                             return;
                         }
@@ -247,6 +251,7 @@ export async function executeVisualEtlTransform(
             const selectedIndexes = getColumnIndexes(firstSchema, selected);
             outputSchema = selectedIndexes.map(index => firstSchema[index]);
             for (const block of inputBlocks) {
+                if (block.workflowId !== workflow.id || block.runId !== runId) throw new Error('Input block không thuộc Workflow Run hiện tại.');
                 if (block.schema.map(c => c.name).join('\u001f') !== firstSchema.map(c => c.name).join('\u001f')) {
                     throw new Error('Schema của các input block không đồng nhất.');
                 }
@@ -263,6 +268,7 @@ export async function executeVisualEtlTransform(
                     outputRows.push(selectedIndexes.map(index => row[index]));
                     await emit();
                 }
+                await emit(true);
                 await blockManager.acknowledge(block.blockId, node.id);
             }
         } else {
@@ -277,7 +283,7 @@ export async function executeVisualEtlTransform(
         await finishVisualEtlNode(workflow.id, runId, node, 'succeeded', {
             rowsRead, rowsWritten, durationMs: Date.now() - startedAt
         });
-        return { rowsRead, rowsWritten, blocksCreated };
+        return { rowsRead, rowsWritten, blocksCreated, blocks: outputBlocks };
     } catch (error) {
         await finishVisualEtlNode(workflow.id, runId, node, 'failed', {
             rowsRead, rowsWritten, durationMs: Date.now() - startedAt,
