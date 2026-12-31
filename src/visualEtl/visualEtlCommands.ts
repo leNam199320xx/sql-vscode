@@ -3,6 +3,7 @@ import { createVisualEtlWorkflow, deleteVisualEtlWorkflow, getVisualEtlWorkflow,
 import { getVisualEtlRunDetails, listVisualEtlRuns } from './executionLogService.js';
 import { executeVisualEtlWorkflow } from './executionEngine.js';
 import { openVisualEtlDesigner } from './visualEtlDesignerPanel.js';
+import type { VisualEtlDestinationNode } from './types.js';
 
 export function registerVisualEtlCommands(context: vscode.ExtensionContext, refresh: () => void): void {
     context.subscriptions.push(
@@ -122,7 +123,7 @@ export function registerVisualEtlCommands(context: vscode.ExtensionContext, refr
                     ))?.value;
                 if (!workflow) return;
                 const replaceTargets = workflow.nodes
-                    .filter(node => node.type === 'destination' && node.config.writeMode === 'replace')
+                    .filter((node): node is VisualEtlDestinationNode => node.type === 'destination' && node.config.writeMode === 'replace')
                     .map(node => (node.config.schema ? node.config.schema + '.' : '') + (node.config.table || node.name));
                 if (replaceTargets.length) {
                     const answer = await vscode.window.showWarningMessage(
