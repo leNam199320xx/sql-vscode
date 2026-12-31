@@ -59,6 +59,7 @@ export interface SqlStreamOptions {
     ) => void | Promise<void>;
 
     cancellationToken?: vscode.CancellationToken;
+    parameters?: Array<{ name: string; value: unknown }>;
 }
 
 /**
