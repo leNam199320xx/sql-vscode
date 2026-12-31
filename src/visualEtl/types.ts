@@ -60,6 +60,12 @@ export interface VisualEtlJoinNode extends VisualEtlNodeBase {
     type: 'join';
     config: {
         joinType: 'inner' | 'left' | 'right' | 'full';
+        /** Upstream node IDs define deterministic left/right semantics. */
+        leftInputNodeId?: string;
+        rightInputNodeId?: string;
+        /** Composite equality keys; SQL NULL values never match. */
+        keys?: Array<{ leftColumn: string; rightColumn: string }>;
+        /** Legacy placeholder retained for forward compatibility; raw SQL is not executed. */
         condition?: string;
     };
 }
