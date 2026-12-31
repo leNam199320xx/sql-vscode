@@ -571,7 +571,7 @@
         {
           "command": "sql-table-reader.syncAllProjectMetadata",
           "when": "view == sqlProjectsView",
-          "group": "navigation@5"
+          "group": "navigation@6"
         }
       ],
       "view/item/context": [
